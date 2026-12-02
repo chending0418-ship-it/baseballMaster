@@ -11,9 +11,9 @@
 | 3.1.3 TestFlight 候选 | [3.1.3 发布功能计划](<plans/3.1.3 发布功能计划.md>)。候选分支整合 [PR #67](https://github.com/chending0418-ship-it/baseballMaster/pull/67) 的记分、直播、纠错、统计和滚动改动，以及 [PR #68](https://github.com/chending0418-ship-it/baseballMaster/pull/68) 的[比赛分析与品牌 PDF](plans/比赛分析.md)。整合验收完成。Build 4 加入四垒跑者确认图和守备栏排版调整。用户于 2026-11-17 确认 Build 4 已从 TestFlight 安装，四个主 Tab 仍有卡顿。Build 5 已修正主 Tab 重复刷新与共享比赛的无变化写入，Pro 击球后复用四垒确认图，签名归档已交付，待用户上传及真机复核。线上球队服务已启用比赛分析。 |
 | 3.1.3 Build 6 | 已完成 Release 签名归档。11 月 18 日 13:27（北京时间）上海球队服务已启用球队赛程。公网独立记分员和成员身份验证了发布、查看、改期、取消和重试去重。2026-11-18，用户确认已将 Build 6 上传至 TestFlight。Apple 构建处理、测试组分发及真机安装待确认。见[版本计划 I313-11](<plans/3.1.3 发布功能计划.md>) 与[草稿 PR #71](https://github.com/chending0418-ship-it/baseballMaster/pull/71)。 |
 | 捕手守备统计 | [3.1.3 的 Build 3](<plans/3.1.3 发布功能计划.md>) 已支持捕手阻杀 CCS 和捕逸 PB 的记分、守备统计与 PDF。 |
-| iOS 3.1.5 | 四项功能为固定转播源修复、投手限额、主屏幕全名和服务器保存的赛后 AI 报告。AI 实现待合入，生产服务与双端随本版发布。实际 OBS 联调按 12 月 2 日决定跳过。[发布计划与核对结果](<plans/3.1.5 发布功能计划.md>) |
+| iOS 3.1.5 | **12 月 2 日决定暂缓发布，恢复日期待定。** 四项功能为固定转播源修复、投手限额、主屏幕全名和服务器保存的赛后 AI 报告。AI 实现待合入，生产服务与双端随本版发布。实际 OBS 联调按 12 月 2 日决定跳过。[发布计划与核对结果](<plans/3.1.5 发布功能计划.md>) |
 | iOS 3.2.0 | 语音记分正式转入本版，含开启码、基础版和 Pro 录入、赛前与练习入口、现场准确率和操作效率验收。[发布功能计划](<plans/3.2.0 发布功能计划.md>) |
-| 3.1.5 送审材料 | 11 月 10 日已上传的 Build 2 含语音。新候选须与当前四项功能一致，赛后报告的公开隐私说明、生产部署及新包上传待完成。[送审清单](releases/3.1.5/APPSTORE-填写清单.md) |
+| 3.1.5 送审材料 | 11 月 10 日已上传的 Build 2 含语音。12 月 2 日官网已更新中英文赛后报告隐私说明。新版生产部署、新包上传和送审随版本暂缓。[官网变更](https://github.com/chending0418-ship-it/baseballmaster.cc/pull/8)[送审清单](releases/3.1.5/APPSTORE-填写清单.md) |
 | 发布资料 | [3.1.2 材料入口](releases/3.1.2/README-先看这里.md)、[正式归档证据](releases/3.1.2/ARCHIVE.md)、[开发与验收](releases/3.1.2/DEVELOPMENT.md)；其中按日期保留的“未上传／未上架”为历史阶段 |
 | 服务状态 | 上海球队服务于 2026-11-17 启用 `game-analysis`。球队健康检查通过，其他服务未重启。部署和在线验收见 3.1.3 计划 |
 | 共享服务维护 | [collaboration](../../collaboration/PROTOCOL.md)、[live](../../live/README.md)仍由 iOS／服务工作入口管理 |

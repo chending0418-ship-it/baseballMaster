@@ -1,10 +1,10 @@
 # 棒球比赛记录大师 3.1.5 送审材料
 
-2026-12-02 按本版四项功能更新。Bundle ID 为 `com.jasonchen.baseballmaster`。已上传的 Build 1、2 留作历史试测，新提交使用整合后的归档与构建号。
+2026-12-02 暂缓发布，恢复日期待定。以下材料按本版四项功能准备。Bundle ID 为 `com.jasonchen.baseballmaster`。已上传的 Build 1、2 留作历史试测，新提交使用整合后的归档与构建号。
 
 - 「此版本的新增内容」取 [简体中文更新说明](whats-new-zh-Hans.txt)。
 - 「App 审核信息 → 备注」取 [中文审核备注](review-notes-zh-Hans.txt) 或 [英文审核备注](review-notes-en.txt)。
-- 提交前更新 [中文隐私政策](https://baseballmaster.cc/scorekeeper/privacy.html#game-analysis) 和[英文隐私政策](https://baseballmaster.cc/scorekeeper/privacy-en.html#game-analysis) 的单场报告保存说明，并核对 Connect 隐私问卷。
+- 12 月 2 日已更新并从公网核对单场报告的保存与队内访问说明。恢复送审后仍需核对 App Store Connect 隐私问卷。[中文隐私政策](https://baseballmaster.cc/scorekeeper/privacy.html#game-analysis) · [英文隐私政策](https://baseballmaster.cc/scorekeeper/privacy-en.html#game-analysis)
 - 「截屏」使用与新候选可见界面一致的素材。以下为 11 月候选包制作的原始清单。
 
 | 目录 | 分辨率 | 图片数 |
