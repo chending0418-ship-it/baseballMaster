@@ -4136,6 +4136,23 @@ extension BaseballMasterUITests {
 }
 
 extension BaseballMasterUITests {
+    func testV315SettingsAndScorekeepingUseManualEntry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--profile-preview"]
+        app.launch()
+        let settings = app.buttons["open-app-settings"]
+        revealStatisticsControl(settings, in: app)
+        settings.tap()
+        XCTAssertTrue(app.buttons["default-recording-method"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["语音记分"].exists)
+
+        app.terminate()
+        app.launchArguments = ["--v111-bases-preview"]
+        app.launch()
+        XCTAssertTrue(app.buttons["ball-in-play"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["open-voice-scoring"].exists)
+    }
+
     func testV313NewGameUsesDefaultAndSupportsPerGameOverride() {
         let app = XCUIApplication()
         app.launchArguments = ["--profile-preview"]

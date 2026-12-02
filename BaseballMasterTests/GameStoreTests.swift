@@ -9574,6 +9574,7 @@ extension GameStoreTests {
     }
 }
 
+#if DEBUG
 extension GameStoreTests {
     func testV315VoiceProKeepsUnknownLandingAndSavesOneUndoablePlay() throws {
         let store = freshStore()
@@ -9701,6 +9702,8 @@ private final class VoiceContractURLProtocol: URLProtocol {
         }
     }
 }
+
+#endif
 
 extension GameStoreTests {
     func testV313RecordingMethodPersistsWithoutChangingTheActivePlateAppearance() throws {
