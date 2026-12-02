@@ -163,7 +163,7 @@ struct TeamArchiveLibraryView: View {
 
 struct TeamArchiveReaderView: View {
     let url: URL
-    private struct Presentation: Identifiable { let id = UUID(); let store: GameStore }
+    private struct Presentation: Identifiable { let id = UUID(); let store: GameStore; let analysisKey: GameAnalysisKey }
     @State private var archive: VerifiedTeamArchive?
     @State private var presentation: Presentation?
     @State private var error: String?
@@ -181,7 +181,7 @@ struct TeamArchiveReaderView: View {
                     if let game = record.payload {
                         Button { do {
                             let copy = GameStore(persistenceURL: nil); try copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-                            presentation = Presentation(store: copy)
+                            presentation = Presentation(store: copy, analysisKey: .teamArchive(record.id, revision: record.serverRevision))
                         } catch { self.error = error.localizedDescription } } label: {
                             VStack(alignment: .leading) { Text("\(game.state.awayTeam.name) vs \(game.state.homeTeam.name)"); Text(record.deleted ? "导出时已在回收站" : game.effectivePlayedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption) }
                         }
@@ -191,6 +191,6 @@ struct TeamArchiveReaderView: View {
             if let error { Text(error).foregroundStyle(BMTheme.orange) }
         }.navigationTitle("本机球队档案").navigationBarTitleDisplayMode(.inline)
             .task { do { archive = try PortableTeamArchive.validate(url) } catch { self.error = error.localizedDescription } }
-            .sheet(item: $presentation) { item in NavigationStack { BoxScoreView().environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
+            .sheet(item: $presentation) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
     }
 }

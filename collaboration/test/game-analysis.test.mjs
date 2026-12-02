@@ -4,12 +4,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createCollaborationServer } from '../server.mjs';
 
 const player = (id, side) => ({
-  id, side, games: 1, batting: [4, 3, 2, 5, 1, 2, 1, 0, 0, 0, 0], fielding: [2, 1, 0, 0]
+  id, side, games: 1, batting: [4, 3, 2, 5, 1, 3, 1, 0, 0, 0, 0], fielding: [2, 1, 0, 0]
 });
 const game = {
   mode: 'standard', ownHome: true, away: [0, 2, 0], home: [1, 0, 3], totals: [2, 3, 0, 4, 6, 0],
   incomplete: false, events: [{ inning: 3, top: false, kind: 'HR', batter: 'P1',
-    before: [3, 0, 2, 1, 0, 1], beforeScore: [2, 1], afterScore: [2, 4], pending: false }]
+    before: [3, 0, 2, 3, 0, 1], beforeScore: [2, 1], afterScore: [2, 4], pending: false }]
 };
 const input = { scope: 'single', games: [game], players: [player('P1', 1), player('P2', 0)] };
 
@@ -45,10 +45,12 @@ test('game analysis is device-scoped, asynchronous and sends only allowed baseba
       assert.equal(url.href, 'https://api.vveai.com/v1/chat/completions');
       const body = JSON.parse(request.body);
       assert.equal(request.headers.Authorization, 'Bearer fixture-key');
-      assert.deepEqual(JSON.parse(body.messages[1].content), input);
+      assert.deepEqual(JSON.parse(body.messages[1].content), {
+        ...input, scoreTurningPoint: { inning: 3, top: false, before: [2, 1], after: [2, 4], runs: 3 }
+      });
       await result;
       return Response.json({ choices: [{ message: { content: JSON.stringify({
-        overview: '主队第 3 局反超。', situations: ['P1击出本垒打。'],
+        reviewFocus: '回看第三局落后时的打席，核对领先分如何进垒。', overview: '主队第 3 局反超。', situations: ['P1击出本垒打。'],
         players: [{ id: 'P1', evaluation: '两支安打，贡献 5 个总垒数。' }, { id: 'P2', evaluation: '本场有 2 支安打。' }],
         mvp: { id: 'P1', reason: '第 3 局的长打改变了比分。' }, extra: 'ignored'
       }) } }] });
@@ -72,7 +74,36 @@ test('game analysis is device-scoped, asynchronous and sends only allowed baseba
   assert.equal(response.body.state, 'ready');
   assert.deepEqual(response.body.report.players.map(p => p.id), ['P1', 'P2']);
   assert.equal(response.body.report.mvp.id, 'P1');
+  assert.match(response.body.report.reviewFocus, /第三局/);
   assert.equal(response.body.report.extra, undefined);
+});
+
+test('turning points handle ties, scoreless games and incomplete line scores without inventing a play', async t => {
+  const evidence = [];
+  const { request, enroll } = await serverTest(t, { gameAnalysis: {
+    apiKey: 'fixture-key', fetcher: async (_, request) => {
+      const { scoreTurningPoint } = JSON.parse(JSON.parse(request.body).messages[1].content);
+      evidence.push(scoreTurningPoint);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        overview: '按逐局比分复盘。', situations: [], players: [], mvp: null
+      }) } }] });
+    }
+  } });
+  const token = await enroll();
+  for (const [away, home, totalAway, totalHome] of [
+    [[1, 2, 0], [1, 0, 2], 3, 3], [[0], [0], 0, 0], [[1], [0], 2, 0],
+    [[2, 0, 1], [0, 2, 0], 3, 2]
+  ]) {
+    const id = randomUUID();
+    const data = { scope: 'single', games: [{ ...game, away, home, totals: [totalAway, 0, 0, totalHome, 0, 0],
+      events: [], incomplete: true }], players: [] };
+    assert.equal((await request('POST', 'game-analysis', { requestID: id, input: data }, token)).status, 202);
+    assert.equal((await request('GET', 'game-analysis/' + id, null, token)).body.state, 'ready');
+  }
+  assert.deepEqual(evidence, [
+    { inning: 3, top: false, before: [3, 1], after: [3, 3], runs: 2 }, null, null,
+    { inning: 3, top: true, before: [2, 2], after: [3, 2], runs: 1 }
+  ]);
 });
 
 test('selected games are retained, incomplete provider output is rejected, and the daily bound applies', async t => {

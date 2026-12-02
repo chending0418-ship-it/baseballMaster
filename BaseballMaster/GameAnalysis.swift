@@ -64,7 +64,8 @@ struct GameAnalysisInput: Encodable {
         init(event: ScoringEventRecord, people: [UUID: String]) {
             inning = event.inning; top = event.isTop; pending = event.needsReview
             let notation = event.resolvedOutcome?.notation ?? event.notation
-            kind = notation.flatMap { Self.notations.contains($0) ? $0 : nil } ?? event.category.rawValue
+            let normalized = (notation == "ꓘ" || notation == "K-F") ? "K" : notation
+            kind = normalized.flatMap { Self.notations.contains($0) ? $0 : nil } ?? event.category.rawValue
             batter = event.plateAppearanceBatterID.flatMap { people[$0] }
             let secondary = event.secondaryPlayerID.flatMap { people[$0] }
             fielder = kind == "E-ADV" ? secondary : nil
@@ -84,11 +85,16 @@ struct GameAnalysisInput: Encodable {
         }
 
         var importance: Int {
+            guard !pending else { return -1 }
             guard let beforeScore, let afterScore else { return kind == "HR" ? 7 : 0 }
             let beforeLead = beforeScore[0] - beforeScore[1]
             let afterLead = afterScore[0] - afterScore[1]
             let runs = (afterScore[0] - beforeScore[0]) + (afterScore[1] - beforeScore[1])
-            return (beforeLead.signum() == afterLead.signum() ? 0 : 12) + max(0, runs) * 5
+            // Scoreless outs with runners in scoring position also matter in a close game.
+            let threat = before.map { $0[3] & 6 != 0 } == true && abs(beforeLead) <= 2
+            let retired = ["K", "K-BUNT", "GO", "FO", "LO", "FF", "IF", "DP", "TP", "CS", "TAG"].contains(kind)
+            let stop = threat && retired && runs == 0 ? 6 : 0
+            return stop + (beforeLead.signum() == afterLead.signum() ? 0 : 12) + max(0, runs) * 5
                 + (kind == "HR" ? 7 : 0) + (kind == "DP" || kind == "TP" ? 5 : 0)
         }
     }
@@ -127,16 +133,34 @@ struct GameAnalysisInput: Encodable {
     let players: [PlayerLine]
 }
 
+enum GameAnalysisKey: Hashable {
+    case game(UUID)
+    case draft(UUID)
+    case teamArchive(UUID, revision: Int)
+
+    var filename: String {
+        switch self {
+        case .game(let id): id.uuidString
+        case .draft(let id): "draft-" + id.uuidString
+        case let .teamArchive(id, revision): "archive-\(id.uuidString)-\(revision)"
+        }
+    }
+}
+
 struct GameAnalysisSource: Identifiable {
     let id = UUID()
+    let reportKey: GameAnalysisKey?
     let input: GameAnalysisInput
     let title: String
     let subtitle: String
     let metrics: [(String, String)]
     let names: [String: String]
     let teamNames: [String]
+    let battingComparison: [[String]]
+    static let battingHeaders = ["球队", "安打 / 打数", "总垒数", "四坏＋触身", "三振"]
 
-    init(single game: StoredGame) {
+    init(single game: StoredGame, reportKey: GameAnalysisKey? = nil) {
+        self.reportKey = reportKey ?? .game(game.sharedGameID ?? game.id)
         let state = game.state
         var lineups: [(Player, Int)] = []
         for (side, team) in [state.awayTeam, state.homeTeam].enumerated() {
@@ -173,9 +197,16 @@ struct GameAnalysisSource: Identifiable {
         ]
         names = labels
         teamNames = [state.awayTeam.shortName, state.homeTeam.shortName]
+        battingComparison = [state.awayTeam, state.homeTeam].compactMap { team in
+            let line = BattingLine.aggregate(team.players.compactMap { state.batting[$0.id] })
+            guard line.plateAppearances > 0 else { return nil }
+            return [team.shortName, "\(line.hits) / \(line.atBats)", String(line.totalBases),
+                    String(line.walks + line.hitByPitch), String(line.strikeouts)]
+        }
     }
 
     init(summary: TeamSeasonStatistics, teamName: String, year: String, filtered: Bool) {
+        reportKey = nil
         let rows = summary.players.filter { $0.gamesPlayed > 0 }.sorted { $0.player.id.uuidString < $1.player.id.uuidString }
         var aliases: [UUID: String] = [:], labels: [String: String] = [:]
         let players = rows.enumerated().map { index, row -> GameAnalysisInput.PlayerLine in
@@ -201,6 +232,7 @@ struct GameAnalysisSource: Identifiable {
         ]
         names = labels
         teamNames = []
+        battingComparison = []
     }
 
     func display(_ text: String) -> String {
@@ -231,6 +263,7 @@ struct GameAnalysisReport: Decodable {
     }
 
     let overview: String
+    let reviewFocus: String?
     let situations: [String]
     let players: [Evaluation]
     let mvp: MVP?
@@ -297,14 +330,17 @@ struct GameAnalysisPDFReport {
         }
     }
 
+    private let generatedAt = Date()
+
     private var disclosure: String {
-        let author = "AI 生成 · 请结合比赛记录核对"
+        let author = source.reportKey == nil ? "AI 生成 · 请结合比赛记录核对"
+            : "AI 生成于 " + ReportPDFCanvas.dateText(generatedAt, includesTime: true) + " · 依据当时的比赛记录"
         return source.input.games.contains(where: \.incomplete)
             ? author + "。部分比赛过程或统计记录不全。"
             : author
     }
 
-    func write() throws -> URL {
+    func document() -> GameAnalysisDocument {
         let data = ReportPDFCanvas.render(kind: source.input.scope.title, title: source.title,
                                          subtitle: source.subtitle, pageSize: ReportPDFCanvas.portraitPageSize,
                                          style: .scorekeeper) { canvas in
@@ -313,12 +349,17 @@ struct GameAnalysisPDFReport {
             canvas.highlight(title: mvp.title, detail: mvp.detail)
             canvas.section(title: "比赛综述", paragraphs: [source.display(report.overview)])
             canvas.section(title: source.input.scope.situationsTitle, paragraphs: report.situations.map(source.display))
+            if let focus = report.reviewFocus { canvas.section(title: "复盘重点", paragraphs: [source.display(focus)]) }
+            if !source.battingComparison.isEmpty {
+                canvas.table(title: "已记录打席对照", headers: GameAnalysisSource.battingHeaders,
+                             rows: source.battingComparison, weights: [1.4, 1.2, 1, 1.2, 0.8], leftAlignedColumns: [0])
+            }
             for group in playerGroups {
                 canvas.table(title: "球员评价 · " + group.name, headers: ["球员", "评价"], rows: group.rows,
                              weights: [1, 2.5], compact: true, leftAlignedColumns: [0, 1])
             }
         }
-        return try ReportExportFile.write(data, name: source.title + " · " + source.input.scope.title)
+        return GameAnalysisDocument(name: source.title + " · " + source.input.scope.title, pdf: data, plainText: plainText)
     }
 
     var plainText: String {
@@ -328,11 +369,82 @@ struct GameAnalysisPDFReport {
             lines += ["", source.input.scope.situationsTitle]
             lines += report.situations.map { "• " + source.display($0) }
         }
+        if let focus = report.reviewFocus { lines += ["", "复盘重点", source.display(focus)] }
+        if !source.battingComparison.isEmpty {
+            lines += ["", "已记录打席对照", GameAnalysisSource.battingHeaders.joined(separator: "｜")]
+            lines += source.battingComparison.map { $0.joined(separator: "｜") }
+        }
         for group in playerGroups {
             lines += ["", "球员评价 · " + group.name]
             for row in group.rows { lines += ["", row[0], row[1]] }
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+struct GameAnalysisDocument: Codable {
+    let name: String
+    let pdf: Data
+    let plainText: String
+}
+
+@MainActor
+final class GameAnalysisLibrary {
+    static let shared = GameAnalysisLibrary(directory: URL.applicationSupportDirectory
+        .appendingPathComponent("BaseballMaster/比赛分析", isDirectory: true))
+
+    private let directory: URL
+    private var jobs: [GameAnalysisKey: Task<GameAnalysisDocument, Error>] = [:]
+    private var awaitingSave: [GameAnalysisKey: GameAnalysisDocument] = [:]
+
+    init(directory: URL) { self.directory = directory }
+
+    private func file(for id: GameAnalysisKey) -> URL {
+        directory.appendingPathComponent(id.filename).appendingPathExtension("plist")
+    }
+
+    func saved(for id: GameAnalysisKey) throws -> GameAnalysisDocument? {
+        do {
+            return try PropertyListDecoder().decode(GameAnalysisDocument.self, from: Data(contentsOf: file(for: id)))
+        } catch CocoaError.fileReadNoSuchFile { return nil }
+        catch is DecodingError {
+            // An unreadable report can be replaced by an explicit new generation.
+            return nil
+        }
+    }
+
+    func remove(for id: GameAnalysisKey) throws {
+        jobs[id]?.cancel()
+        awaitingSave[id] = nil
+        do { try FileManager.default.removeItem(at: file(for: id)) }
+        catch CocoaError.fileNoSuchFile { }
+    }
+
+    func hasWork(for id: GameAnalysisKey) -> Bool { jobs[id] != nil || awaitingSave[id] != nil }
+
+    func report(for id: GameAnalysisKey, generate: @escaping @MainActor () async throws -> GameAnalysisDocument) async throws -> GameAnalysisDocument {
+        if let job = jobs[id] { return try await job.value }
+        if let saved = try saved(for: id) { return saved }
+        // The match owns the job. Dismissing its sheet only cancels the preview.
+        let job = Task { @MainActor in
+            defer { jobs[id] = nil }
+            try Task.checkCancellation()
+            let document: GameAnalysisDocument
+            if let ready = awaitingSave[id] {
+                document = ready
+            } else {
+                document = try await generate()
+                try Task.checkCancellation()
+                awaitingSave[id] = document
+            }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try PropertyListEncoder().encode(document)
+            try data.write(to: file(for: id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            awaitingSave[id] = nil
+            return document
+        }
+        jobs[id] = job
+        return try await job.value
     }
 }
 
@@ -348,6 +460,7 @@ struct GameAnalysisView: View {
     @State private var generation: Task<Void, Never>?
     @State private var error: String?
     @State private var requestID = UUID()
+    @State private var checkingSaved = true
 
     var body: some View {
         Group {
@@ -361,13 +474,16 @@ struct GameAnalysisView: View {
                                 Text(source.title).font(.headline)
                                 Text(source.subtitle).font(.subheadline).foregroundStyle(BMTheme.secondaryText)
                             }
-                            if generation != nil {
+                            if checkingSaved {
+                                ProgressView("正在打开报告…")
+                            } else if generation != nil {
                                 ProgressView("正在分析比赛…")
                             } else {
                                 Text("点击生成后，比赛统计、关键局面和球员代号会经球队服务器发送给第三方 AI 服务 V-API。球员姓名留在本机。")
                                     .foregroundStyle(BMTheme.secondaryText)
+                                if source.reportKey != nil { Text("生成后将保存在本机，之后可离线查看。").foregroundStyle(BMTheme.secondaryText) }
                                 if let error { Text(error).foregroundStyle(BMTheme.orange) }
-                                Button(error == nil ? "生成比赛分析" : "重新生成") { generate() }
+                                Button(error == nil ? "生成比赛分析" : "重试") { generate() }
                                     .buttonStyle(PrimaryButtonStyle())
                                     .accessibilityIdentifier("generate-game-analysis")
                             }
@@ -385,6 +501,17 @@ struct GameAnalysisView: View {
                 }
             }
         }
+        .task {
+            defer { checkingSaved = false }
+            guard let id = source.reportKey else { return }
+            do {
+                if let saved = try GameAnalysisLibrary.shared.saved(for: id) {
+                    try open(saved)
+                } else if GameAnalysisLibrary.shared.hasWork(for: id) {
+                    generate()
+                }
+            } catch { self.error = error.localizedDescription }
+        }
         .onDisappear { generation?.cancel() }
     }
 
@@ -394,11 +521,19 @@ struct GameAnalysisView: View {
         generation = Task { @MainActor in
             defer { generation = nil }
             do {
-                let client = try analysisClient()
-                let result = try await client.generateGameAnalysis(source.input, id: requestID)
-                guard !Task.isCancelled else { return }
-                let report = GameAnalysisPDFReport(source: source, report: result)
-                document = Document(url: try report.write(), plainText: report.plainText)
+                let create = { @MainActor [source, requestID] in
+                    let client = try Self.analysisClient()
+                    let result = try await client.generateGameAnalysis(source.input, id: requestID)
+                    return GameAnalysisPDFReport(source: source, report: result).document()
+                }
+                let ready: GameAnalysisDocument
+                if let id = source.reportKey {
+                    ready = try await GameAnalysisLibrary.shared.report(for: id, generate: create)
+                } else {
+                    ready = try await create()
+                }
+                try Task.checkCancellation()
+                try open(ready)
             } catch {
                 if !Task.isCancelled {
                     if let failure = error as? GameAnalysisFailure, case .provider = failure { requestID = UUID() }
@@ -408,7 +543,11 @@ struct GameAnalysisView: View {
         }
     }
 
-    private func analysisClient() throws -> TeamServiceClient {
+    private func open(_ ready: GameAnalysisDocument) throws {
+        document = Document(url: try ReportExportFile.write(ready.pdf, name: ready.name), plainText: ready.plainText)
+    }
+
+    private static func analysisClient() throws -> TeamServiceClient {
         #if DEBUG
         if let value = ProcessInfo.processInfo.environment["BM_GAME_ANALYSIS_LOCAL_TEST"], let id = UUID(uuidString: value) {
             return try TeamServiceClient(baseURL: URL(string: "http://127.0.0.1:18843/api/v3")!,

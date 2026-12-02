@@ -4300,6 +4300,38 @@ extension BaseballMasterUITests {
         captureHistory(app, name: "3.1.3-球队总垒数")
     }
 
+    func testPostgameAnalysisReopensAfterAppRelaunch() {
+        let app = XCUIApplication()
+        let runID = UUID().uuidString
+        let persistentStore = ["--live-production-persistent-test", "--live-integration-store=" + runID,
+                               "--v30-sharing-preview", "-demoIntroductionSeen", "YES"]
+        app.launchEnvironment["BM_GAME_ANALYSIS_LOCAL_TEST"] = runID
+        app.launchArguments = persistentStore + ["--v30-match-fixture", "--v30-match-final"]
+        app.launch()
+
+        func openFinishedReport() {
+            let games = app.tabBars.buttons["比赛"]
+            XCTAssertTrue(games.waitForExistence(timeout: 10))
+            games.tap()
+            let finished = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "completed-game-")).firstMatch
+            revealStatisticsControl(finished, in: app)
+            finished.tap()
+            let report = app.buttons["open-game-analysis"]
+            revealStatisticsControl(report, in: app)
+            report.tap()
+        }
+
+        openFinishedReport()
+        app.buttons["generate-game-analysis"].tap()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 20))
+        app.terminate()
+        app.launchArguments = persistentStore
+        app.launch()
+        openFinishedReport()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["generate-game-analysis"].exists)
+    }
+
     func testGameAnalysisGeneratesFromSingleYearAndFilteredResults() throws {
         let app = XCUIApplication()
         app.launchEnvironment["BM_GAME_ANALYSIS_LOCAL_TEST"] = UUID().uuidString
@@ -4329,6 +4361,10 @@ extension BaseballMasterUITests {
         app.launchArguments = ["--v30-date-preview"]
         app.launch()
         generate(from: "open-game-analysis", title: "比赛分析")
+        app.buttons["open-game-analysis"].tap()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["generate-game-analysis"].exists)
+        app.buttons["close-report-pdf"].tap()
         app.terminate()
 
         app.launchArguments = ["--v22-statistics-preview"]

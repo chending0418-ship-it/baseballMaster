@@ -10096,6 +10096,91 @@ extension GameStoreTests {
         XCTAssertFalse(wire.contains(saved.state.homeTeam.name))
     }
 
+    func testGameAnalysisHighlightsAConfirmedScorelessOutWithARunnerOnSecond() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.double))
+        for _ in 0..<3 { store.recordPitch(.calledStrike) }
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let onlyHighlight = GameAnalysisInput.Game(game, people: [:], eventLimit: 1).events.first
+        XCTAssertEqual(onlyHighlight?.kind, "K")
+        XCTAssertEqual(onlyHighlight?.before?[3], 2)
+        XCTAssertEqual(onlyHighlight?.beforeScore, onlyHighlight?.afterScore)
+    }
+
+    func testFinishedAnalysisReopensOfflineWithTheOriginalPDFAndText() async throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let source = GameAnalysisSource(single: game)
+        let id = try XCTUnwrap(source.reportKey)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = GameAnalysisLibrary(directory: directory)
+        let report = GameAnalysisReport(overview: "客队在一局上取得领先。", reviewFocus: "回看首局打席。",
+                                        situations: [], players: [], mvp: nil)
+        var requests = 0
+        let create = { @MainActor in
+            requests += 1
+            try await Task.sleep(nanoseconds: 20_000_000)
+            return GameAnalysisPDFReport(source: source, report: report).document()
+        }
+        async let first = library.report(for: id, generate: create)
+        async let second = library.report(for: id, generate: create)
+        let (original, duplicate) = try await (first, second)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(original.pdf, duplicate.pdf)
+        let pdf = try XCTUnwrap(PDFDocument(data: original.pdf))
+        XCTAssertTrue(try XCTUnwrap(pdf.string).contains("复盘重点"))
+        XCTAssertTrue(original.plainText.contains("已记录打席对照"))
+        XCTAssertEqual(source.battingComparison.first, [game.state.awayTeam.shortName, "1 / 1", "4", "0", "0"])
+
+        let relaunched = GameAnalysisLibrary(directory: directory)
+        XCTAssertNil(try relaunched.saved(for: .game(UUID())))
+        XCTAssertNil(try relaunched.saved(for: .draft(game.id)))
+        XCTAssertNil(try relaunched.saved(for: .teamArchive(game.id, revision: 2)))
+        let offline = try await relaunched.report(for: id) {
+            XCTFail("Reopening a finished report contacted the generator")
+            throw URLError(.notConnectedToInternet)
+        }
+        XCTAssertEqual(offline.pdf, original.pdf)
+        XCTAssertEqual(offline.plainText, original.plainText)
+        try relaunched.remove(for: id)
+        XCTAssertNil(try relaunched.saved(for: id))
+        try relaunched.remove(for: id)
+    }
+
+    func testFinishedAnalysisRetriesGenerationAndDiskWritesIndependently() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = GameAnalysisLibrary(directory: directory)
+        let id = GameAnalysisKey.game(UUID())
+        do {
+            _ = try await library.report(for: id) { throw URLError(.notConnectedToInternet) }
+            XCTFail("Expected a generation error")
+        } catch let failure as URLError { XCTAssertEqual(failure.code, .notConnectedToInternet) }
+        XCTAssertNil(try library.saved(for: id))
+
+        var requests = 0
+        let document = GameAnalysisDocument(name: "测试", pdf: Data([1]), plainText: "已生成")
+        do {
+            _ = try await library.report(for: id) {
+                requests += 1
+                try Data().write(to: directory)
+                return document
+            }
+            XCTFail("Expected the archive write to fail")
+        } catch { XCTAssertTrue(library.hasWork(for: id)) }
+        try FileManager.default.removeItem(at: directory)
+        let saved = try await library.report(for: id) {
+            requests += 1
+            return document
+        }
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(saved.plainText, document.plainText)
+    }
+
     func testGameAnalysisYearAndFilterUseExactlyTheSelectedCompletedMatches() throws {
         let store = GameStore(persistenceURL: nil)
         let team = try XCTUnwrap(store.currentTeam)
