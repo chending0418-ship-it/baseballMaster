@@ -1,5 +1,8 @@
 package cc.baseballmaster.scorekeeper
 
+import cc.baseballmaster.core.AnalysisSource
+import cc.baseballmaster.core.PostgameTarget
+import cc.baseballmaster.core.postgameStatus
 import cc.baseballmaster.core.AnalysisInput
 import cc.baseballmaster.core.AnalysisInvalidReport
 import cc.baseballmaster.core.AnalysisReport
@@ -34,4 +37,22 @@ internal suspend fun TeamDirectorySession.generateAnalysis(
         if (status.state == AnalysisState.failed) throw AnalysisProviderFailure()
         (status.report ?: throw AnalysisInvalidReport()).verify(input)
     } ?: throw AnalysisTimeout()
+}
+
+internal suspend fun TeamDirectorySession.savedAnalysis(target: PostgameTarget, source: AnalysisSource?, create: Boolean): AnalysisDocument? {
+    // withTimeoutOrNull must distinguish an absent report from an expired poll.
+    val status = withTimeoutOrNull(120_000) {
+        val device = runInterruptible(Dispatchers.IO) { analysisDevice() }
+        var result = runInterruptible(Dispatchers.IO) { postgameStatus(device, target, create, source) }
+        while (result.state == AnalysisState.pending) {
+            delay(2_000)
+            result = runInterruptible(Dispatchers.IO) { postgameStatus(device, target, false) }
+        }
+        result
+    } ?: throw AnalysisTimeout()
+    if (status.state == AnalysisState.missing && !create) return null
+    if (status.state != AnalysisState.ready) throw AnalysisProviderFailure()
+    val frozen = AnalysisSource.saved(status.snapshot ?: throw AnalysisInvalidReport(), target)
+    return AnalysisDocument(frozen, status.report?.verify(frozen.input) ?: throw AnalysisInvalidReport(),
+        status.generatedAt ?: throw AnalysisInvalidReport())
 }
