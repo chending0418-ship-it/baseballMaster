@@ -4664,6 +4664,10 @@ extension BaseballMasterUITests {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "フェア地域")).firstMatch.exists)
         let rulePage = XCTAttachment(screenshot: app.screenshot())
         rulePage.name = "Japanese rules"; rulePage.lifetime = .keepAlways; add(rulePage)
+        app.buttons["rule-category-守备"].tap()
+        let infieldFly = app.staticTexts["インフィールドフライ"]
+        if !infieldFly.exists { app.swipeUp() }
+        XCTAssertTrue(infieldFly.exists, app.debugDescription)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["open-practice-inning"].tap()
         app.buttons["start-practice-inning"].tap()

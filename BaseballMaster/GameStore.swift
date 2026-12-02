@@ -160,7 +160,7 @@ final class GameStore: ObservableObject {
             try? openedStore?.close()
             NSLog("Unable to open the local Core Data store: %@", String(describing: error))
             databaseStore = try! CoreDataRosterStore(storeURL: nil)
-            initialStorageError = "本地数据无法完整读取，原文件已保留。请从备份恢复后继续使用。"
+            initialStorageError = String(localized: "本地数据无法完整读取，原文件已保留。请从备份恢复后继续使用。")
         }
 
         var waves = Self.makeWaves()
@@ -173,7 +173,7 @@ final class GameStore: ObservableObject {
             : nil
         if databaseSnapshot == nil, legacySnapshot == nil, let legacyJSONURL,
            FileManager.default.fileExists(atPath: legacyJSONURL.path), initialStorageError == nil {
-            initialStorageError = "旧版数据文件无法读取，原文件已保留。请导入有效备份后继续。"
+            initialStorageError = String(localized: "旧版数据文件无法读取，原文件已保留。请导入有效备份后继续。")
         }
         let persisted = databaseSnapshot ?? legacySnapshot
         let loadedTeams = persisted?.teams ?? (initialStorageError == nil ? [waves] : [])
@@ -228,7 +228,7 @@ final class GameStore: ObservableObject {
             } catch {
                 NSLog("Unable to initialize the local Core Data store: %@", String(describing: error))
                 requiresDataRecovery = true
-                storageErrorMessage = "初始化本地数据库失败，已停止写入并保留原资料。"
+                storageErrorMessage = String(localized: "初始化本地数据库失败，已停止写入并保留原资料。")
             }
         }
         if !requiresDataRecovery {
@@ -243,7 +243,7 @@ final class GameStore: ObservableObject {
                 try reconcileLegacyPitcherOuts()
             } catch {
                 requiresDataRecovery = true
-                storageErrorMessage = "打席资料升级未能保存，已停止写入并保留原资料。请重试或从备份恢复。"
+                storageErrorMessage = String(localized: "打席资料升级未能保存，已停止写入并保留原资料。请重试或从备份恢复。")
             }
         }
     }
@@ -608,11 +608,11 @@ final class GameStore: ObservableObject {
         startImmediately: Bool = true
     ) -> UUID? {
         guard playedAt == nil || (startImmediately && playedAt!.timeIntervalSince1970.isFinite && playedAt! <= Date()) else {
-            actionErrorMessage = "补填比赛时间不能晚于现在。未来比赛请使用安排赛程。"; return nil
+            actionErrorMessage = String(localized: "补填比赛时间不能晚于现在。未来比赛请使用安排赛程。"); return nil
         }
         let orderedLineup = lineup.sorted { $0.battingOrder < $1.battingOrder }
         guard !startImmediately || rules.startingValidationMessage == nil else { actionErrorMessage = rules.startingValidationMessage; return nil }
-        guard var ourTeam = currentTeam, !requiresDataRecovery else { actionErrorMessage = "请先创建并选择球队。"; return nil }
+        guard var ourTeam = currentTeam, !requiresDataRecovery else { actionErrorMessage = String(localized: "请先创建并选择球队。"); return nil }
         for assignment in orderedLineup {
             if let index = ourTeam.players.firstIndex(where: { $0.id == assignment.playerID }) {
                 if let position = assignment.position { ourTeam.players[index].primaryPosition = position }
@@ -694,7 +694,7 @@ final class GameStore: ObservableObject {
         startImmediately: Bool = true
     ) -> UUID? {
         guard playedAt == nil || (startImmediately && playedAt!.timeIntervalSince1970.isFinite && playedAt! <= Date()) else {
-            actionErrorMessage = "补填比赛时间不能晚于现在。未来比赛请使用安排赛程。"; return nil
+            actionErrorMessage = String(localized: "补填比赛时间不能晚于现在。未来比赛请使用安排赛程。"); return nil
         }
         let awayLineup = (requestedAwayLineup ?? defaultAssignments(for: awayTeam, count: rules.fieldersCount))
             .sorted { $0.battingOrder < $1.battingOrder }
@@ -760,19 +760,19 @@ final class GameStore: ObservableObject {
     @discardableResult
     func updateCompletedGameDate(id: UUID, playedAt: Date, timeZoneID: String,
                                  expectedRevision: Int, at now: Date = Date()) -> Bool {
-        guard !readOnlyPresentation, sharedMatches.canEdit(id) else { actionErrorMessage = "此设备没有该场比赛的记分权。"; return false }
+        guard !readOnlyPresentation, sharedMatches.canEdit(id) else { actionErrorMessage = String(localized: "此设备没有该场比赛的记分权。"); return false }
         actionErrorMessage = nil
         guard !requiresDataRecovery,
               let index = games.firstIndex(where: { $0.id == id }),
               games[index].status == .completed, games[index].state.isFinal else {
-            actionErrorMessage = "只能修改已结束比赛的时间。"; return false
+            actionErrorMessage = String(localized: "只能修改已结束比赛的时间。"); return false
         }
         guard playedAt.timeIntervalSince1970.isFinite, playedAt <= now,
               TimeZone(identifier: timeZoneID) != nil else {
-            actionErrorMessage = "请选择有效的比赛时间，不能晚于现在。"; return false
+            actionErrorMessage = String(localized: "请选择有效的比赛时间，不能晚于现在。"); return false
         }
         guard (games[index].revision ?? 0) == expectedRevision else {
-            actionErrorMessage = "比赛记录已有更新，请重新打开后修改。"; return false
+            actionErrorMessage = String(localized: "比赛记录已有更新，请重新打开后修改。"); return false
         }
         var next = games[index]
         if next.effectivePlayedAt == playedAt && next.playedTimeZoneID == timeZoneID { return true }
@@ -792,7 +792,7 @@ final class GameStore: ObservableObject {
             sharedMatches.saved(next)
             return true
         } catch {
-            actionErrorMessage = "比赛时间未保存，请重试。原记录已保留。"
+            actionErrorMessage = String(localized: "比赛时间未保存，请重试。原记录已保留。")
             storageErrorMessage = actionErrorMessage
             return false
         }
@@ -877,8 +877,8 @@ final class GameStore: ObservableObject {
     func teamDeletionIssue(_ id: UUID) -> String? {
         let linked = games.filter { $0.status != .completed && ($0.state.homeTeam.id == id || $0.state.awayTeam.id == id) }
         guard !linked.isEmpty else { return nil }
-        return "球队有未结束的比赛，不能删除。请先在比赛／赛程中处理：" + linked.map {
-            "\($0.state.awayTeam.name) 对 \($0.state.homeTeam.name)"
+        return String(localized: "球队有未结束的比赛，不能删除。请先在比赛／赛程中处理：") + linked.map {
+            String(localized: "\($0.state.awayTeam.name) 对 \($0.state.homeTeam.name)")
         }.joined(separator: "、")
     }
 
@@ -1043,16 +1043,16 @@ final class GameStore: ObservableObject {
     @discardableResult
     func bulkAddPlayers(to teamID: UUID, input: String, isOpponent: Bool = false) -> [UUID]? {
         guard !requiresDataRecovery else {
-            actionErrorMessage = "本机资料需要先恢复或核对，尚未导入队员。"; return nil
+            actionErrorMessage = String(localized: "本机资料需要先恢复或核对，尚未导入队员。"); return nil
         }
         let parsed = BulkRosterParser.parse(input)
         guard parsed.canImport else {
-            actionErrorMessage = parsed.issues.map { "第 \($0.lineNumber) 行：\($0.message)" }.joined(separator: "\n")
+            actionErrorMessage = parsed.issues.map { String(localized: "第 \($0.lineNumber) 行：\($0.message)") }.joined(separator: "\n")
             return nil
         }
         let source = isOpponent ? opponentTeams : teams
         guard let index = source.firstIndex(where: { $0.id == teamID }) else {
-            actionErrorMessage = "找不到这支本机球队，请返回名单后重试。"; return nil
+            actionErrorMessage = String(localized: "找不到这支本机球队，请返回名单后重试。"); return nil
         }
         var updated = source[index]
         let players = parsed.rows.enumerated().map { offset, row in
@@ -1072,7 +1072,7 @@ final class GameStore: ObservableObject {
                                   games: before.games, archivedTeams: before.archivedTeams)
         do { try persistenceStore.replaceAll(with: next) }
         catch {
-            storageErrorMessage = "批量队员未能保存，名单没有改变。输入内容已保留，请检查存储空间后重试。"
+            storageErrorMessage = String(localized: "批量队员未能保存，名单没有改变。输入内容已保留，请检查存储空间后重试。")
             actionErrorMessage = storageErrorMessage
             return nil
         }
@@ -1214,7 +1214,7 @@ final class GameStore: ObservableObject {
                             timingRunCounts: Bool? = nil, penaltyApplied: Bool? = nil, observation: BattedBallObservation? = nil) -> Bool {
         guard isSlowPitch, canRecordAction,
               wasThrown || (outcome == nil && (action == nil || action == .ball)) else {
-            actionErrorMessage = "请确认慢垒 Illegal 的裁判结果及是否实际投出。"; return false
+            actionErrorMessage = String(localized: "请确认慢垒 Illegal 的裁判结果及是否实际投出。"); return false
         }
         beginAtomicAction()
         recordHistoryCommand(.illegalPitch(action, wasThrown, outcome, defensivePlay, decisions, timingRunCounts, penaltyApplied))
@@ -1347,7 +1347,7 @@ final class GameStore: ObservableObject {
     }
 
     private func playPreconditionError(_ outcome: PlayOutcome) -> String? {
-        if !activeRulesOrDefault.supportsBunting && [.sacrificeBunt].contains(outcome) { return "成人慢垒不适用触击操作，请按裁判最终结果记录。" }
+        if !activeRulesOrDefault.supportsBunting && [.sacrificeBunt].contains(outcome) { return String(localized: "成人慢垒不适用触击操作，请按裁判最终结果记录。") }
         switch outcome {
         case .infieldFly:
             guard game.outs < 2,
@@ -1399,7 +1399,7 @@ final class GameStore: ObservableObject {
                 return String(localized: "\(decision.player.name) 的起始垒位与现场局面不一致。")
             }
             guard availableDestinations(for: decision).contains(decision.destination) else {
-                return String(localized: "\(decision.player.name) 不能从\(base.title)移动到该位置。")
+                return String(localized: "\(decision.player.name) 不能从\(AppLanguage.label(base.title))移动到该位置。")
             }
         }
         let batterDecisions = decisions.filter {
@@ -1458,7 +1458,7 @@ final class GameStore: ObservableObject {
     func applyPlay(_ outcome: PlayOutcome, defensivePlay: DefensivePlay? = nil, decisions: [RunnerDecision]? = nil, timingRunCounts: Bool? = nil, observation: BattedBallObservation? = nil) -> Bool {
         beginAtomicAction()
         if let observation, !observation.isValid || (isSlowPitch && observation.type == .bunt) {
-            actionErrorMessage = "请核对击球观察；成人慢垒不能记录触击。"
+            actionErrorMessage = String(localized: "请核对击球观察；成人慢垒不能记录触击。")
             commitAtomicAction(); return false
         }
         var prepared = observation
@@ -1503,7 +1503,7 @@ final class GameStore: ObservableObject {
             return false
         }
         if (observation?.fielding == nil ? playNeedsTimingDecision(outcome, decisions: proposedDecisions) : situationNeedsTimingDecision(outcome, decisions: proposedDecisions)), timingRunCounts == nil {
-            actionErrorMessage = "第三出局同时发生得分，请先确认得分与触杀的先后。"
+            actionErrorMessage = String(localized: "第三出局同时发生得分，请先确认得分与触杀的先后。")
             return false
         }
         pushUndo(startsClock: true)
@@ -1669,7 +1669,7 @@ final class GameStore: ObservableObject {
         recordHistoryCommand(.intentionalWalk)
 
         defer { commitAtomicAction() }
-        guard canRecordAction, !isCoachPitch else { actionErrorMessage = "教练投手模式不适用故意保送。"; return }
+        guard canRecordAction, !isCoachPitch else { actionErrorMessage = String(localized: "教练投手模式不适用故意保送。"); return }
         pushUndo(startsClock: true)
         let batter = game.currentBatter
         let pitcher = game.currentPitcher
@@ -1714,7 +1714,7 @@ final class GameStore: ObservableObject {
         defer { commitAtomicAction() }
         actionErrorMessage = nil
         guard canReachOnDroppedThirdStrike else {
-            actionErrorMessage = "一垒有人且不足两出局，打者不能因第三好球未接住而上一垒。"
+            actionErrorMessage = String(localized: "一垒有人且不足两出局，打者不能因第三好球未接住而上一垒。")
             return false
         }
         if let issue = runnerDecisionValidationError(decisions, includesBatter: true) {
@@ -1803,10 +1803,10 @@ final class GameStore: ObservableObject {
         recordHistoryCommand(.runner(kind, decisions, timingRunCounts, responsibility: responsibility))
 
         defer { commitAtomicAction() }
-        guard canRecordAction, allowedRunnerEvents.contains(kind) else { actionErrorMessage = "教练投手模式不适用此跑垒事件。"; return false }
+        guard canRecordAction, allowedRunnerEvents.contains(kind) else { actionErrorMessage = String(localized: "教练投手模式不适用此跑垒事件。"); return false }
         actionErrorMessage = nil
         guard !decisions.isEmpty else {
-            actionErrorMessage = "当前没有可记录的跑者变化。"
+            actionErrorMessage = String(localized: "当前没有可记录的跑者变化。")
             return false
         }
         if let issue = runnerDecisionValidationError(decisions, includesBatter: false) {
@@ -1814,13 +1814,13 @@ final class GameStore: ObservableObject {
             return false
         }
         if runnerEventNeedsTimingDecision(kind, decisions: decisions), timingRunCounts == nil {
-            actionErrorMessage = "第三出局同时发生得分，请确认得分与出局的先后。"
+            actionErrorMessage = String(localized: "第三出局同时发生得分，请确认得分与出局的先后。")
             return false
         }
         let errorFielder: Player?
         if case .fielder(let id)? = responsibility {
             guard let player = activeFielders.first(where: { $0.id == id }) else {
-                actionErrorMessage = "请选择当时在场的失误责任人。"
+                actionErrorMessage = String(localized: "请选择当时在场的失误责任人。")
                 return false
             }
             errorFielder = player
@@ -1833,7 +1833,7 @@ final class GameStore: ObservableObject {
             switch decision.defense {
             case .noCatcherAssist:
                 guard kind == .caughtStealing && decision.destination == .out else {
-                    actionErrorMessage = "请核对盗垒出局的跑者。"
+                    actionErrorMessage = String(localized: "请核对盗垒出局的跑者。")
                     return false
                 }
             case .caughtStealing(let catcherID, let receiverID, let target):
@@ -1846,7 +1846,7 @@ final class GameStore: ObservableObject {
                       let catcher = fielders[catcherID], catcher.primaryPosition == .catcher,
                       let receiver = fielders[receiverID], catcherID != receiverID,
                       decision.destination == .out || (safeTarget ?? 0) >= target.rawValue else {
-                    actionErrorMessage = "请核对盗垒目标、传球捕手和接球野手。"
+                    actionErrorMessage = String(localized: "请核对盗垒目标、传球捕手和接球野手。")
                     return false
                 }
                 if decision.destination != .out { stealErrors.insert(receiverID) }
@@ -1856,7 +1856,7 @@ final class GameStore: ObservableObject {
             case .passedBall(let catcherID):
                 guard kind == .passedBall, decision.advances, passedBallCatcher == nil,
                       let catcher = fielders[catcherID], catcher.primaryPosition == .catcher else {
-                    actionErrorMessage = "请确认捕逸导致的进垒和当时接球的捕手。"
+                    actionErrorMessage = String(localized: "请确认捕逸导致的进垒和当时接球的捕手。")
                     return false
                 }
                 passedBallCatcher = catcherID
@@ -1866,7 +1866,7 @@ final class GameStore: ObservableObject {
         }
         if kind == .caughtStealing && historyReplayDate == nil
             && !decisions.contains(where: { $0.destination == .out || $0.defense != nil }) {
-            actionErrorMessage = "请选择盗垒出局的跑者，或记录使跑者安全进垒的接球失误。"
+            actionErrorMessage = String(localized: "请选择盗垒出局的跑者，或记录使跑者安全进垒的接球失误。")
             return false
         }
 
@@ -2000,7 +2000,7 @@ final class GameStore: ObservableObject {
     @discardableResult
     func recordViolation(_ violation: ViolationKind, decisions: [RunnerDecision] = []) -> Bool {
         if isSlowPitch && violation == .illegalPitch { return recordIllegalPitch(.ball, wasThrown: true) }
-        guard canRecordAction, !isCoachPitch || violation.category != .pitcher else { actionErrorMessage = "此模式不适用投手犯规。"; return false }
+        guard canRecordAction, !isCoachPitch || violation.category != .pitcher else { actionErrorMessage = String(localized: "此模式不适用投手犯规。"); return false }
         beginAtomicAction()
         recordHistoryCommand(.violation(violation, decisions.isEmpty ? suggestedViolationDecisions(for: violation) : decisions))
         defer { commitAtomicAction() }
@@ -2138,7 +2138,7 @@ final class GameStore: ObservableObject {
 
     @discardableResult
     func recordViolation(_ violation: ViolationKind, adjudication: ViolationAdjudication) -> Bool {
-        guard canRecordAction, !isCoachPitch || violation.category != .pitcher else { actionErrorMessage = "此模式不适用投手犯规。"; return false }
+        guard canRecordAction, !isCoachPitch || violation.category != .pitcher else { actionErrorMessage = String(localized: "此模式不适用投手犯规。"); return false }
         beginAtomicAction()
         recordHistoryCommand(.adjudication(violation, adjudication))
         defer { commitAtomicAction() }
@@ -2147,7 +2147,7 @@ final class GameStore: ObservableObject {
         let originalGame = game
         if adjudication.previousPlayDisposition == .cancel {
             guard let stateBeforePreviousAction = undoStack.last else {
-                actionErrorMessage = "当前没有可以由裁判取消的上一比赛结果。"
+                actionErrorMessage = String(localized: "当前没有可以由裁判取消的上一比赛结果。")
                 return false
             }
             undoStack.append(originalGame)
@@ -2174,34 +2174,34 @@ final class GameStore: ObservableObject {
         if !(0...scoredRuns).contains(adjudication.runsBattedIn) {
             game = originalGame
             if !undoStack.isEmpty { undoStack.removeLast() }
-            actionErrorMessage = "打点责任不能超过本次判罚产生的得分。"
+            actionErrorMessage = String(localized: "打点责任不能超过本次判罚产生的得分。")
             return false
         }
         if !(0...maximumEarnedRuns).contains(adjudication.earnedRuns) {
             game = originalGame
             if !undoStack.isEmpty { undoStack.removeLast() }
-            actionErrorMessage = "自责分不能超过本次判罚中可计自责分的得分，TB 自动跑者得分不得计为自责分。"
+            actionErrorMessage = String(localized: "自责分不能超过本次判罚中可计自责分的得分，TB 自动跑者得分不得计为自责分。")
             return false
         }
         if adjudication.battingCredit != .none,
            adjudication.plateAppearanceDisposition == .continueAtBat {
             game = originalGame
             if !undoStack.isEmpty { undoStack.removeLast() }
-            actionErrorMessage = "打席继续时不能同时记入最终打击结果。"
+            actionErrorMessage = String(localized: "打席继续时不能同时记入最终打击结果。")
             return false
         }
         if adjudication.battingCredit.isHit,
            decisions.first(where: { $0.origin == .batter })?.destination == .out {
             game = originalGame
             if !undoStack.isEmpty { undoStack.removeLast() }
-            actionErrorMessage = "打者被判出局时不能记为安打。"
+            actionErrorMessage = String(localized: "打者被判出局时不能记为安打。")
             return false
         }
         if adjudication.battingCredit == .homeRun,
            decisions.first(where: { $0.origin == .batter })?.destination != .score {
             game = originalGame
             if !undoStack.isEmpty { undoStack.removeLast() }
-            actionErrorMessage = "记本垒打时，打者最终位置必须为得分。"
+            actionErrorMessage = String(localized: "记本垒打时，打者最终位置必须为得分。")
             return false
         }
         if adjudication.battingCredit == .reachedOnError {
@@ -2210,7 +2210,7 @@ final class GameStore: ObservableObject {
                   activeFielders.contains(fielderID) else {
                 game = originalGame
                 if !undoStack.isEmpty { undoStack.removeLast() }
-                actionErrorMessage = "记守备失误时必须指定当前场上的失误责任人。"
+                actionErrorMessage = String(localized: "记守备失误时必须指定当前场上的失误责任人。")
                 return false
             }
         }
@@ -2352,11 +2352,11 @@ final class GameStore: ObservableObject {
               (0...2).contains(outs),
               awayScore >= 0,
               homeScore >= 0 else {
-            actionErrorMessage = "局面数据超出可记录范围，请检查局数、球数、出局数和比分。"
+            actionErrorMessage = String(localized: "局面数据超出可记录范围，请检查局数、球数、出局数和比分。")
             return false
         }
         guard Set(runnerIDs).count == runnerIDs.count else {
-            actionErrorMessage = "同一名跑者不能同时占据两个垒位。"
+            actionErrorMessage = String(localized: "同一名跑者不能同时占据两个垒位。")
             return false
         }
         let battingTeam = isTop ? game.awayTeam : game.homeTeam
@@ -2364,7 +2364,7 @@ final class GameStore: ObservableObject {
         for runnerID in runnerIDs {
             guard battingTeam.players.contains(where: { $0.id == runnerID }),
                   battingOrder.contains(runnerID) else {
-                actionErrorMessage = "垒上跑者必须是当前进攻方仍在比赛中的球员。"
+                actionErrorMessage = String(localized: "垒上跑者必须是当前进攻方仍在比赛中的球员。")
                 return false
             }
         }
@@ -2373,7 +2373,7 @@ final class GameStore: ObservableObject {
             let fieldingIsHome = isTop
             guard fieldingTeam.players.contains(where: { $0.id == pitcherID }),
                   activeFieldingPlayerIDs(forHomeTeam: fieldingIsHome).contains(pitcherID) else {
-                actionErrorMessage = "当前投手必须是防守方仍在比赛中的球员。"
+                actionErrorMessage = String(localized: "当前投手必须是防守方仍在比赛中的球员。")
                 return false
             }
         }
@@ -2432,13 +2432,13 @@ final class GameStore: ObservableObject {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty, !cleanNote.isEmpty else {
-            actionErrorMessage = "请填写确认后的中文记录和复核说明。"
+            actionErrorMessage = String(localized: "请填写确认后的中文记录和复核说明。")
             return false
         }
         guard var events = game.scoringEvents,
               let eventIndex = events.firstIndex(where: { $0.id == id }),
               events[eventIndex].needsReview else {
-            actionErrorMessage = "这条记录已经复核，或已不存在。"
+            actionErrorMessage = String(localized: "这条记录已经复核，或已不存在。")
             return false
         }
         guard timelineValidationError(in: events, startingAt: eventIndex) == nil else {
@@ -2453,7 +2453,7 @@ final class GameStore: ObservableObject {
         if needsOutcomeResolution {
             guard let resolvedOutcome,
                   ![.pending, .pendingOut, .other].contains(resolvedOutcome) else {
-                actionErrorMessage = "请选择已确认的正式记分结果。"
+                actionErrorMessage = String(localized: "请选择已确认的正式记分结果。")
                 return false
             }
             if let issue = reviewedOutcomeValidationError(resolvedOutcome, for: oldEvent) {
@@ -2463,25 +2463,25 @@ final class GameStore: ObservableObject {
         }
         if let primaryPlayerID,
            !eventReviewPlayers.contains(where: { $0.id == primaryPlayerID }) {
-            actionErrorMessage = "主要责任人不属于本场比赛名单。"
+            actionErrorMessage = String(localized: "主要责任人不属于本场比赛名单。")
             return false
         }
         if let secondaryPlayerID,
            !eventReviewPlayers.contains(where: { $0.id == secondaryPlayerID }) {
-            actionErrorMessage = "次要责任人不属于本场比赛名单。"
+            actionErrorMessage = String(localized: "次要责任人不属于本场比赛名单。")
             return false
         }
         if resolvedOutcome == .error {
             guard let secondaryPlayerID,
                   fieldingPlayers(for: oldEvent).contains(where: { $0.id == secondaryPlayerID }) else {
-                actionErrorMessage = "记为守备失误时，请选择当时防守方的失误责任人。"
+                actionErrorMessage = String(localized: "记为守备失误时，请选择当时防守方的失误责任人。")
                 return false
             }
         }
         if [.battedBall, .out].contains(oldEvent.category),
            let originalBatterID = oldEvent.primaryPlayerID,
            primaryPlayerID != originalBatterID {
-            actionErrorMessage = "修改历史打者会影响后续棒次，当前不能直接保存；请先修正事件局面。"
+            actionErrorMessage = String(localized: "修改历史打者会影响后续棒次，当前不能直接保存；请先修正事件局面。")
             return false
         }
 
@@ -2628,7 +2628,7 @@ final class GameStore: ObservableObject {
         finalizeLatestEventSituation()
         guard var events = game.scoringEvents,
               let index = events.firstIndex(where: { $0.id == id && $0.needsReview }) else {
-            actionErrorMessage = "只能修改仍标记为待确认的事件。"
+            actionErrorMessage = String(localized: "只能修改仍标记为待确认的事件。")
             return false
         }
         if let issue = snapshotValidationError(corrected) {
@@ -2642,12 +2642,12 @@ final class GameStore: ObservableObject {
         }
         guard let finalSituation = events.last?.afterSituation,
               snapshotValidationError(finalSituation) == nil else {
-            actionErrorMessage = "复核后的最终局面无法还原到当前比赛。"
+            actionErrorMessage = String(localized: "复核后的最终局面无法还原到当前比赛。")
             return false
         }
         var replayedGame = game
         guard applySituationSnapshot(finalSituation, to: &replayedGame) else {
-            actionErrorMessage = "复核后的最终局面引用了不存在的球员。"
+            actionErrorMessage = String(localized: "复核后的最终局面引用了不存在的球员。")
             return false
         }
         pushUndo()
@@ -2690,7 +2690,7 @@ final class GameStore: ObservableObject {
     @discardableResult
     func requestLineupChange(_ change: LineupChange) -> Bool {
         if let stored = activeStoredGame, scheduleAccess(stored)?.lineup != nil {
-            actionErrorMessage = "本场阵容由阵容记录员维护。"
+            actionErrorMessage = String(localized: "本场阵容由阵容记录员维护。")
             return false
         }
         guard canRecordAction else { return false }
@@ -2707,7 +2707,7 @@ final class GameStore: ObservableObject {
         case .doubleSwitch(_, let firstIn, let firstPosition, _, let secondIn, let secondPosition):
             candidate = firstPosition == .pitcher ? firstIn : (secondPosition == .pitcher ? secondIn : nil)
         case .lineup(let draft):
-            guard draft.source == game else { actionErrorMessage = "比赛局面已变化，请重新打开阵容后修改。"; return false }
+            guard draft.source == game else { actionErrorMessage = String(localized: "比赛局面已变化，请重新打开阵容后修改。"); return false }
             if let issue = draft.validationMessage { actionErrorMessage = issue; return false }
             isHomeTeam = draft.isHomeTeam
             candidate = draft.pitcherID.flatMap { draft.player($0) }
@@ -2731,7 +2731,7 @@ final class GameStore: ObservableObject {
         guard let pending = pendingPitcherChange, pending.id == id else { return false }
         pendingPitcherChange = nil
         guard pending.source == game, pending.gameID == activeGameID else {
-            actionErrorMessage = "比赛局面已变化，请重新选择并核对投手。"
+            actionErrorMessage = String(localized: "比赛局面已变化，请重新选择并核对投手。")
             return false
         }
         guard canRecordAction else { return false }
@@ -2832,14 +2832,14 @@ final class GameStore: ObservableObject {
         guard activeFieldingPlayerIDs(forHomeTeam: isHomeTeam).contains(previous.id),
               fieldingBenchPlayers.contains(where: { $0.id == replacement.id }),
               previous.id != replacement.id else {
-            actionErrorMessage = "请选择一名场上守备员和一名当前未上场的球员。"
+            actionErrorMessage = String(localized: "请选择一名场上守备员和一名当前未上场的球员。")
             return false
         }
         pushUndo()
         var team = game.fieldingTeam
         guard let previousIndex = team.players.firstIndex(where: { $0.id == previous.id }),
               let replacementIndex = team.players.firstIndex(where: { $0.id == replacement.id }) else {
-            actionErrorMessage = "换人球员不在当前防守方名单中。"
+            actionErrorMessage = String(localized: "换人球员不在当前防守方名单中。")
             undo()
             return false
         }
@@ -2888,19 +2888,19 @@ final class GameStore: ObservableObject {
               active.contains(firstOut.id), active.contains(secondOut.id),
               bench.contains(firstIn.id), bench.contains(secondIn.id),
               firstPosition != secondPosition else {
-            actionErrorMessage = "双重换人必须选择两名不同的退场球员、两名不同的替补和两个不同守位。"
+            actionErrorMessage = String(localized: "双重换人必须选择两名不同的退场球员、两名不同的替补和两个不同守位。")
             return false
         }
         let activeDesignatedHitterID = isHomeTeam ? game.homeDesignatedHitterID : game.awayDesignatedHitterID
         guard activeDesignatedHitterID == nil else {
-            actionErrorMessage = "启用 DH 的比赛请先在单次换人中处理 DH／投手关系，再进行双重换人。"
+            actionErrorMessage = String(localized: "启用 DH 的比赛请先在单次换人中处理 DH／投手关系，再进行双重换人。")
             return false
         }
         let occupiedByOthers = game.fieldingTeam.players.filter {
             active.contains($0.id) && $0.id != firstOut.id && $0.id != secondOut.id
         }
         guard !occupiedByOthers.contains(where: { $0.primaryPosition == firstPosition || $0.primaryPosition == secondPosition }) else {
-            actionErrorMessage = "所选守位仍由未退场球员占用。"
+            actionErrorMessage = String(localized: "所选守位仍由未退场球员占用。")
             return false
         }
 
@@ -2908,7 +2908,7 @@ final class GameStore: ObservableObject {
         var team = game.fieldingTeam
         guard let firstInIndex = team.players.firstIndex(where: { $0.id == firstIn.id }),
               let secondInIndex = team.players.firstIndex(where: { $0.id == secondIn.id }) else {
-            actionErrorMessage = "替补球员不在当前防守方名单中。"
+            actionErrorMessage = String(localized: "替补球员不在当前防守方名单中。")
             undo()
             return false
         }
@@ -3066,8 +3066,8 @@ final class GameStore: ObservableObject {
 
     @discardableResult
     func saveLineup(_ draft: LiveLineupDraft) -> Bool {
-        guard canRecordAction else { actionErrorMessage = "请先完成当前比赛决定，再调整阵容。"; return false }
-        guard draft.source == game else { actionErrorMessage = "比赛局面已变化，请重新打开阵容后修改。"; return false }
+        guard canRecordAction else { actionErrorMessage = String(localized: "请先完成当前比赛决定，再调整阵容。"); return false }
+        guard draft.source == game else { actionErrorMessage = String(localized: "比赛局面已变化，请重新打开阵容后修改。"); return false }
         if let issue = draft.validationMessage { actionErrorMessage = issue; return false }
         guard draft.hasChanges else { return true }
         beginAtomicAction()
@@ -3219,7 +3219,7 @@ final class GameStore: ObservableObject {
     @discardableResult
     func swapOpeningSides() -> Bool {
         guard canSwapOpeningSides else {
-            actionErrorMessage = "仅能在比赛首球前互换先攻／后攻；已记首球的比赛撤销后也不能互换。"
+            actionErrorMessage = String(localized: "仅能在比赛首球前互换先攻／后攻；已记首球的比赛撤销后也不能互换。")
             return false
         }
         beginAtomicAction()
@@ -3251,7 +3251,7 @@ final class GameStore: ObservableObject {
         finalizeLatestEventSituation()
         guard let pending = undoStack.last else { return }
         guard pending.correctionRevisions == game.correctionRevisions else {
-            actionErrorMessage = "请从纠正记录 → 更正历史撤回更正，以保留审计记录和后续记分。"; return
+            actionErrorMessage = String(localized: "请从纠正记录 → 更正历史撤回更正，以保留审计记录和后续记分。"); return
         }
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(game)
@@ -3302,14 +3302,14 @@ final class GameStore: ObservableObject {
         let queued = sharedMatches.pendingPostgameUploads(sourceID: gameID)
         guard let index = games.firstIndex(where: { $0.id == gameID }), games[index].sharedGameID == nil else { return false }
         guard queued.allSatisfy({ $0.teamID == teamID }) else {
-            actionErrorMessage = "已有确认过的终场上传等待核对，不能改投其他球队或标为仅本机。请先核对这次上传的结果。"
+            actionErrorMessage = String(localized: "已有确认过的终场上传等待核对，不能改投其他球队或标为仅本机。请先核对这次上传的结果。")
             return false
         }
         let previous = games[index]
         games[index].postgameUploadTeamID = teamID
         games[index].postgameTargetConfigured = true
         do { try persistenceStore.upsertGame(games[index]); return true }
-        catch { games[index] = previous; storageErrorMessage = "赛后上传目标未能保存，本机比赛仍会保留。"; return false }
+        catch { games[index] = previous; storageErrorMessage = String(localized: "赛后上传目标未能保存，本机比赛仍会保留。"); return false }
     }
 
     func openGame(id: UUID) {
@@ -3365,12 +3365,12 @@ final class GameStore: ObservableObject {
             try persistenceStore.upsertGame(stored)
             games[index] = stored; actionErrorMessage = nil
             return true
-        } catch { actionErrorMessage = "赛前阵容未保存：" + error.localizedDescription; return false }
+        } catch { actionErrorMessage = String(localized: "赛前阵容未保存：") + error.localizedDescription; return false }
     }
 
     @discardableResult
     func startScheduledGame(id: UUID) -> Bool {
-        guard games.first(where: { $0.id == id })?.schedulePublication == nil else { actionErrorMessage = "请从本场记录岗位进入。"; return false }
+        guard games.first(where: { $0.id == id })?.schedulePublication == nil else { actionErrorMessage = String(localized: "请从本场记录岗位进入。"); return false }
         guard let index = games.firstIndex(where: { $0.id == id && $0.status == .scheduled }) else {
             return false
         }
@@ -3402,7 +3402,7 @@ final class GameStore: ObservableObject {
         lineup: [LineupAssignment],
         opponentLineup requestedOpponentLineup: [LineupAssignment]? = nil
     ) -> Bool {
-        guard games.first(where: { $0.id == id })?.schedulePublication == nil else { actionErrorMessage = "请从本场记录岗位进入。"; return false }
+        guard games.first(where: { $0.id == id })?.schedulePublication == nil else { actionErrorMessage = String(localized: "请从本场记录岗位进入。"); return false }
         guard let index = games.firstIndex(where: {
             $0.id == id && $0.status == .scheduled && !$0.isObservation
         }),
@@ -3535,10 +3535,10 @@ final class GameStore: ObservableObject {
     func deleteGame(id: UUID) -> Bool {
         if let game = games.first(where: { $0.id == id }), game.status == .scheduled, scheduleTeam(for: game.ourTeamID) != nil,
            let publication = game.schedulePublication, publication.pending != nil || !publication.cancelled {
-            actionErrorMessage = "请先打开比赛安排，取消球队赛程并确认结果，再删除本机安排。"
+            actionErrorMessage = String(localized: "请先打开比赛安排，取消球队赛程并确认结果，再删除本机安排。")
             return false
         }
-        guard !sharedMatches.isShared(id) else { actionErrorMessage = "共享比赛请在球队中管理，避免误删正式档案。"; return false }
+        guard !sharedMatches.isShared(id) else { actionErrorMessage = String(localized: "共享比赛请在球队中管理，避免误删正式档案。"); return false }
         guard !requiresDataRecovery, games.contains(where: { $0.id == id }) else { return false }
         do { try persistenceStore.deleteGame(id: id) }
         catch { storageErrorMessage = error.localizedDescription; return false }
@@ -4570,13 +4570,13 @@ final class GameStore: ObservableObject {
         // A pending choice never writes a substitution, score, or undo entry.
         if !canEditCurrentMatch {
             game = original; games = actionOriginalGames; undoStack = actionUndo; redoStack = actionRedo
-            actionErrorMessage = "当前设备没有记分权，请先完成交接。"
+            actionErrorMessage = String(localized: "当前设备没有记分权，请先完成交接。")
             return
         }
         if !isHistoryReplay, applyingScheduleProposal == nil, activeGameID == actionOriginalActiveID,
            let stored = activeStoredGame, scheduleAccess(stored)?.lineup != nil, !game.hasSameFieldAssignments(as:original) {
             game = original; games = actionOriginalGames; undoStack = actionUndo; redoStack = actionRedo
-            actionErrorMessage = "本场由阵容记录员提交阵容调整。"
+            actionErrorMessage = String(localized: "本场由阵容记录员提交阵容调整。")
             return
         }
         if pendingPitcherChange != nil {
@@ -4668,7 +4668,7 @@ final class GameStore: ObservableObject {
             game = original; games = actionOriginalGames
             undoStack = actionUndo; redoStack = actionRedo
             nextEventBeforeSituation = original.situationSnapshot
-            storageErrorMessage = "本次操作未保存，已恢复操作前局面：\(error.localizedDescription)"
+            storageErrorMessage = String(localized: "本次操作未保存，已恢复操作前局面：\(error.localizedDescription)")
             actionErrorMessage = storageErrorMessage
         }
     }
@@ -4841,7 +4841,7 @@ final class GameStore: ObservableObject {
     func reopenGame(confirmedLegacySituation: Bool = false) -> Bool {
         guard game.isFinal, !requiresDataRecovery else { return false }
         guard game.canResumePrecisely == true || confirmedLegacySituation else {
-            actionErrorMessage = "旧比赛缺少恢复阶段，请先核对局次、棒次及垒况，再确认恢复。"
+            actionErrorMessage = String(localized: "旧比赛缺少恢复阶段，请先核对局次、棒次及垒况，再确认恢复。")
             return false
         }
         beginAtomicAction()
@@ -4953,7 +4953,7 @@ final class GameStore: ObservableObject {
             try LocalBackup(snapshot: makeRosterSnapshot()).write(to: url)
             for old in automaticBackupURLs.dropFirst(3) { try FileManager.default.removeItem(at: old) }
         } catch {
-            storageErrorMessage = "自动备份未完成：\(error.localizedDescription)"
+            storageErrorMessage = String(localized: "自动备份未完成：\(error.localizedDescription)")
         }
     }
 
@@ -4983,7 +4983,7 @@ final class GameStore: ObservableObject {
             } catch {
                 persistenceStore = try CoreDataRosterStore(storeURL: nil)
                 requiresDataRecovery = true
-                storageErrorMessage = "恢复未完成，当前资料及原文件已保留，请重试。"
+                storageErrorMessage = String(localized: "恢复未完成，当前资料及原文件已保留，请重试。")
                 throw error
             }
         } else {
@@ -5016,7 +5016,7 @@ final class GameStore: ObservableObject {
         do { try migrateStoredAppearanceIdentities(); try reconcileLegacyPitcherOuts() }
         catch {
             requiresDataRecovery = true
-            storageErrorMessage = "备份已保留，但打席资料升级未能保存。请重试恢复。"
+            storageErrorMessage = String(localized: "备份已保留，但打席资料升级未能保存。请重试恢复。")
             throw error
         }
         createAutomaticBackup()
@@ -5028,7 +5028,7 @@ final class GameStore: ObservableObject {
             try operation()
         } catch {
             NSLog("Unable to save the local Core Data store: %@", String(describing: error))
-            storageErrorMessage = "本地数据保存失败，请保留当前页面并稍后重试。"
+            storageErrorMessage = String(localized: "本地数据保存失败，请保留当前页面并稍后重试。")
         }
     }
 
@@ -5068,7 +5068,7 @@ final class GameStore: ObservableObject {
             if let stored = activeStoredGame { sharedMatches.saved(stored) }
         } catch {
             games[index] = original
-            storageErrorMessage = "本次修改未能保存，直播仍保留上次已保存的局面。"
+            storageErrorMessage = String(localized: "本次修改未能保存，直播仍保留上次已保存的局面。")
         }
     }
 

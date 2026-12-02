@@ -273,7 +273,7 @@ extension GameStore {
         } catch {
             // A failed capture must fail the containing transaction, not save an
             // apparently replayable game with a missing operation.
-            actionErrorMessage = "无法保存纠错所需记录：\(error.localizedDescription)"
+            actionErrorMessage = String(localized: "无法保存纠错所需记录：\(error.localizedDescription)")
         }
     }
 
@@ -405,14 +405,14 @@ extension GameStore {
 
     @discardableResult
     func saveCorrection(_ draft: HistoryCorrectionDraft) -> Bool {
-        guard canEditCurrentMatch else { actionErrorMessage = "当前设备没有记分权，请先完成交接。"; return false }
+        guard canEditCurrentMatch else { actionErrorMessage = String(localized: "当前设备没有记分权，请先完成交接。"); return false }
         let cleanReason = draft.reason.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanReason.isEmpty else { actionErrorMessage = "请填写更正原因。"; return false }
+        guard !cleanReason.isEmpty else { actionErrorMessage = String(localized: "请填写更正原因。"); return false }
         let preview = previewCorrection(draft)
         guard preview.canSave else { actionErrorMessage = preview.conflict; return false }
         guard let previous = try? makeCorrectionDraft() else { return false }
         let sameCheckpoint = (try? JSONDecoder().decode(GameState.self, from: previous.journal.checkpoint)) == (try? JSONDecoder().decode(GameState.self, from: preview.journal.checkpoint))
-        guard previous.journal.operations != preview.journal.operations || !sameCheckpoint else { actionErrorMessage = "尚未修改记录。"; return false }
+        guard previous.journal.operations != preview.journal.operations || !sameCheckpoint else { actionErrorMessage = String(localized: "尚未修改记录。"); return false }
         beginAtomicAction()
         historySuppressCapture = true
         actionErrorMessage = nil

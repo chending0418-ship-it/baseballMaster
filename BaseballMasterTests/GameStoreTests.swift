@@ -1539,6 +1539,7 @@ final class GameStoreTests: XCTestCase {
 
         let event = try XCTUnwrap(store.game.scoringEvents?.last(where: { $0.category == .violation }))
         XCTAssertEqual(event.ballStatus, .dead)
+        XCTAssertEqual(JapanesePlayByPlay(game: store.game).text(for: event), "打者による守備妨害で打者アウト")
     }
 
     func testCustomDefensiveRouteCreditsAssistAndPutout() throws {
@@ -2900,17 +2901,32 @@ extension GameStoreTests {
         XCTAssertFalse(oldLive.contains("好球 -"))
     }
 
+    func testScoringValidationUsesTheAppLanguage() throws {
+        let store = v11Store()
+        XCTAssertFalse(store.recordRunnerEvent(.stolenBase, decisions: []))
+        let message = try XCTUnwrap(store.actionErrorMessage)
+        if AppLanguage.isJapanese {
+            XCTAssertEqual(message, "現在、走者の動きとして記録できる内容はありません。")
+        } else {
+            XCTAssertEqual(message, "当前没有可记录的跑者变化。")
+        }
+    }
+
     func testJapaneseLiveLanguageSurvivesReloadWithoutChangingStoredEvents() throws {
         let store = v11Store()
         let batter = store.game.currentBatter.name
         store.recordPitch(.calledStrike)
         store.recordPitch(.swingingStrike)
         store.recordPitch(.calledStrike)
-        XCTAssertTrue(store.applyPlay(.single))
+        XCTAssertTrue(store.applyPlay(.single, observation: .init(type: .line, precision: .region, region: .left)))
         store.recordSubstitution("交代メモ：一垒手はそのまま")
         var saved = try XCTUnwrap(store.activeStoredGame)
         let recordingInJapanese = Bundle.main.preferredLocalizations.first?.hasPrefix("ja") == true
         XCTAssertEqual(saved.recordingLanguage, recordingInJapanese ? "ja" : nil)
+        if recordingInJapanese {
+            XCTAssertEqual(StatisticsMetric.strikeouts.displayName, "奪三振 SO")
+            XCTAssertEqual(String(localized: "三振 SO"), "三振 SO")
+        }
         saved.recordingLanguage = "ja"
         let restored = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(saved))
         XCTAssertEqual(GameAnalysisSource(single: restored).snapshot.input.reportLanguage, "ja")
@@ -2921,7 +2937,7 @@ extension GameStoreTests {
         snapshotEvidence.lifetime = .keepAlways
         add(snapshotEvidence)
         let output = japanese.entries.flatMap { [$0.summary] + $0.details.map(\.text) }.joined(separator: "\n")
-        for term in [batter, "見逃しストライク", "空振り", "見逃し三振", "シングルヒット", "交代メモ：一垒手はそのまま"] {
+        for term in [batter, "見逃しストライク", "空振り", "見逃し三振", "シングルヒット", "レフト方向へのライナー", "交代メモ：一垒手はそのまま"] {
             XCTAssertTrue(output.contains(term), term)
         }
         saved.recordingLanguage = nil
@@ -10015,6 +10031,10 @@ extension GameStoreTests {
         XCTAssertTrue(store.game.unearnedRunnerIDs?.contains(runner.id) == true)
         let last = try XCTUnwrap(store.game.scoringEvents?.last)
         XCTAssertTrue(last.title.contains("接球失误"))
+        let text = JapanesePlayByPlay(game: store.game).text(for: last)
+        XCTAssertEqual(JapanesePlayByPlay.category(for: last), "走塁")
+        XCTAssertTrue(text.contains("\(runner.name)：捕球の失策で二塁へ"), text)
+        XCTAssertFalse(text.contains("アウト"), text)
     }
 
     func testBuild3PassedBallCorrectionAndCatcherReportsAcrossScopes() throws {

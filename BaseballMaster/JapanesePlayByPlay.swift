@@ -21,8 +21,9 @@ struct JapanesePlayByPlay {
         ["投手", "捕手", "一塁手", "二塁手", "三塁手", "遊撃手", "左翼手", "中堅手", "右翼手", "フリー"][position.rawValue - 1]
     }
 
-    static func category(_ category: ScoringEventCategory) -> String {
-        switch category {
+    static func category(for event: ScoringEventRecord) -> String {
+        if runnerPlay(for: event) != nil { return "走塁" }
+        return switch event.category {
         case .game: "試合経過"
         case .clock: "試合時間"
         case .pitch: "投球"
@@ -86,7 +87,7 @@ struct JapanesePlayByPlay {
         "CONTINUE": "試合続行", "REOPEN": "試合を再開（計時は停止中）", "SUSP": "試合中断",
         "EX": "延長戦へ", "TB": "タイブレーク開始", "TB?": "タイブレークの走者を確認中",
         "IP-B": "反則投球でボール", "BALK": "ボーク", "ILLEGAL-NP": "審判の判定はノーピッチ",
-        "INT/ILLEGAL": "審判の判定で打者アウト", "CI": "打撃妨害で打者に一塁を付与",
+        "INT/ILLEGAL": "審判の判定で打者アウト", "CI": "打撃妨害で打者は一塁へ",
         "COR": "試合状況を訂正。プレーの詳細は確認中", "REVIEW": "記録を確認・訂正",
         "REPLAY": "訂正後の試合経過を再検証", "PREGAME-LINEUP": "先発メンバー確定", "LINEUP": "出場メンバー変更"
     ]
@@ -95,9 +96,18 @@ struct JapanesePlayByPlay {
         "E-ADV": "失策による進塁", "CS": "盗塁刺", "PO": "牽制アウト", "TAG": "タッチアウト",
         "FO": "フォースアウト", "AP": "アピールアウト", "AP-EARLY": "早過ぎた離塁",
         "AP-MISS": "塁の踏み忘れ", "OBP": "走路逸脱", "PASS": "前位走者の追い越し",
-        "R-INT": "走者の守備妨害", "R-HIT": "打球が走者に接触", "COACH": "コーチによる走塁の援助",
+        "R-INT": "走者による守備妨害", "R-HIT": "打球が走者に接触", "COACH": "コーチによる走塁の援助",
         "WP": "暴投", "PB": "捕逸", "WP/PB?": "暴投・捕逸の判定待ち", "BK": "ボーク"
     ]
+    private static func runnerPlay(for event: ScoringEventRecord) -> String? {
+        guard event.category == .runner || (event.category == .out && event.resolvedOutcome == nil),
+              let symbol = event.notation, let play = running[symbol] else { return nil }
+        if symbol == "CS", !event.runnerMovements.contains(where: { $0.destination == "出局" }) {
+            return "盗塁を試みる"
+        }
+        return play
+    }
+
     private static let destinations = ["到一垒":"一塁へ", "到二垒":"二塁へ", "到三垒":"三塁へ",
                                        "停留":"そのまま", "得分":"生還", "回本垒（不计分）":"本塁到達（得点なし）", "出局":"アウト"]
     private func name(_ id: UUID?, fallback: String = "選手") -> String {
@@ -119,8 +129,11 @@ struct JapanesePlayByPlay {
         if case .note(let memo) = op?.command { return memo }
         let symbol = event.notation ?? ""
         let description: String
-        if event.category == .runner, let play = Self.running[symbol] {
+        let runnerPlay = Self.runnerPlay(for: event)
+        if let play = runnerPlay {
             description = play
+        } else if symbol == "INT/ILLEGAL", case .violation(let kind, _) = op?.command, let violation = Self.violations[kind] {
+            description = "\(violation)で打者アウト"
         } else if let play = Self.scoring[symbol] {
             description = play
         } else if symbol == "END" {
@@ -135,7 +148,7 @@ struct JapanesePlayByPlay {
         }
 
         var parts: [String] = []
-        let isBatting = [.pitch, .battedBall, .out].contains(event.category)
+        let isBatting = runnerPlay == nil && [.pitch, .battedBall, .out].contains(event.category)
         let batter = event.plateAppearanceBatterID ?? (event.category == .pitch ? event.secondaryPlayerID : event.primaryPlayerID)
         if isBatting, let batter, let player = players[batter], description != event.title {
             parts.append("\(player.name)：\(description)")
@@ -150,19 +163,30 @@ struct JapanesePlayByPlay {
         }
 
         if let ball = event.battedBall ?? op?.battedBall, event.category == .battedBall {
-            parts.append([ball.region.flatMap { Self.battedBallRegions[$0] }, Self.battedBallKinds[ball.type]].compactMap { $0 }.joined(separator:"の"))
+            let region = ball.region.flatMap { Self.battedBallRegions[$0] }
+            if let kind = Self.battedBallKinds[ball.type] {
+                parts.append(region.map { "\($0)への\(kind)" } ?? kind)
+            } else {
+                parts.append(region.map { "\($0)への打球（種類不明）" } ?? "打球の種類は不明")
+            }
         }
         if let route = defensiveRoute(event, op) { parts.append(route) }
         for movement in event.runnerMovements {
             let origin = ["一垒跑者":"一塁走者", "二垒跑者":"二塁走者", "三垒跑者":"三塁走者", "打者":"打者"][movement.origin] ?? "走者"
             let who = name(movement.playerID, fallback: origin)
-            if let destination = Self.destinations[movement.destination] { parts.append("\(who)：\(destination)") }
+            if let destination = Self.destinations[movement.destination] {
+                if case .caughtStealing = movement.defense, movement.destination != "出局" {
+                    parts.append("\(who)：捕球の失策で\(destination)")
+                } else {
+                    parts.append("\(who)：\(destination)")
+                }
+            }
         }
         if event.needsReview { parts.append("記録確認中") }
         return parts.joined(separator: "。")
     }
 
-    private static let battedBallKinds: [BattedBallType: String] = [.ground:"ゴロ",.hardGround:"強いゴロ",.line:"ライナー",.fly:"フライ",.popup:"内野フライ",.bunt:"バント",.unknown:"打球の種類は不明"]
+    private static let battedBallKinds: [BattedBallType: String] = [.ground:"ゴロ",.hardGround:"強いゴロ",.line:"ライナー",.fly:"フライ",.popup:"内野フライ",.bunt:"バント"]
 
     private static let battedBallRegions: [BattedBallRegion: String] = [.infieldLeft:"内野の三塁側",.infieldMiddle:"内野中央",.infieldRight:"内野の一塁側",.left:"レフト方向",.center:"センター方向",.right:"ライト方向",.foulLeft:"三塁側ファウルゾーン",.foulRight:"一塁側ファウルゾーン"]
 
@@ -192,9 +216,9 @@ struct JapanesePlayByPlay {
 
     private static let violations: [ViolationKind: String] = [
         .balk:"ボーク",.quickPitch:"クイックピッチ",.illegalPitch:"反則投球",.foreignSubstance:"ボールへの不正行為",
-        .batterOutOfBox:"打席外での打撃",.batterInterference:"打者の妨害",.illegalBat:"不正バット",.battingOutOfTurn:"打順誤り",
+        .batterOutOfBox:"打席外での打撃",.batterInterference:"打者による守備妨害",.illegalBat:"不正バット",.battingOutOfTurn:"打順誤り",
         .catcherInterference:"打撃妨害",.plateObstruction:"本塁での走塁妨害・衝突",.obstruction:"走塁妨害",.fakeTag:"偽装タッグ",
-        .detachedEquipment:"身体から離れた用具による触球",.runnerInterference:"走者の守備妨害",.runningLaneInterference:"スリーフットレーン違反",
+        .detachedEquipment:"身体から離れた用具による触球",.runnerInterference:"走者による守備妨害",.runningLaneInterference:"スリーフットレーンでの守備妨害",
         .coachInterference:"コーチの妨害",.passingRunner:"前位走者の追い越し"
     ]
 

@@ -295,15 +295,15 @@ struct StatsOverviewView: View {
     private var sortPicker: some View {
         Menu {
             Picker("排序指标", selection: $metric) {
-                ForEach(category.metrics) { Text(AppLanguage.label($0.rawValue)).tag($0) }
+                ForEach(category.metrics) { Text($0.displayName).tag($0) }
             }
         } label: {
-            Label(AppLanguage.label(metric.rawValue), systemImage: "arrow.up.arrow.down")
+            Label(metric.displayName, systemImage: "arrow.up.arrow.down")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 44, alignment: .leading)
         }
-        .accessibilityLabel("排序指标，\(AppLanguage.label(metric.rawValue))")
+        .accessibilityLabel("排序指标，\(metric.displayName)")
         .accessibilityIdentifier("stats-sort-picker")
     }
 
@@ -328,7 +328,7 @@ struct StatsOverviewView: View {
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 5) {
                 Text(category == .pitching && modeFilter == .coachPitch ? String(localized: "不适用") : metric.formattedValue(for: row)).font(.title3.bold().monospacedDigit())
-                Text(AppLanguage.label(metric.rawValue)).font(.caption2)
+                Text(metric.displayName).font(.caption2)
             }
             .foregroundStyle(BMTheme.green)
             Image(systemName: "chevron.right").font(.caption).padding(.top, 5)
@@ -412,7 +412,7 @@ struct StatisticsMetricsGrid: View {
                     (String(localized: "每局被上垒率 WHIP"), p.outsRecorded > 0 ? String(format: "%.2f", p.whip) : "—"), (String(localized: "用球数 P"), "\(p.pitches)"),
                     (String(localized: "好球 S"), "\(p.strikes)"), (String(localized: "面对打者 BF"), "\(p.battersFaced)"),
                     (String(localized: "被安打 H"), "\(p.hits)"), (String(localized: "失分 R"), "\(p.runs)"), (String(localized: "自责分 ER"), "\(p.earnedRuns)"),
-                    (String(localized: "保送 BB"), "\(p.walks)"), (String(localized: "三振 SO"), "\(p.strikeouts)"), (String(localized: "暴投 WP"), "\(p.wildPitches)")]
+                    (String(localized: "投手保送 BB", defaultValue: "保送 BB"), "\(p.walks)"), (StatisticsMetric.strikeouts.displayName, "\(p.strikeouts)"), (String(localized: "暴投 WP"), "\(p.wildPitches)")]
         case .fielding:
             return [(String(localized: "守备率 FPCT"), f.percentage.map(statText) ?? "—"),
                     (String(localized: "守备机会 TC"), "\(f.chances)"), (String(localized: "刺杀 PO"), "\(f.putouts)"),
@@ -451,7 +451,7 @@ struct GameModeFilter: View {
             Picker("比赛模式筛选", selection: $selection) {
                 Text(verbatim: "全形式").tag(Optional<GameMode>.none)
                 Text(verbatim: "野球").tag(Optional(GameMode.standard))
-                Text(verbatim: "コーチ投球").tag(Optional(GameMode.coachPitch))
+                Text(verbatim: "コーチピッチ").tag(Optional(GameMode.coachPitch))
                 Text(verbatim: "スロー").tag(Optional(GameMode.slowPitch))
             }
             .pickerStyle(.segmented)

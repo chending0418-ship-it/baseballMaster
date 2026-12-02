@@ -200,7 +200,7 @@ struct LiveSnapshot: Codable, Equatable {
         let known = Set(appearances.map(\.id))
         for (index, event) in events.enumerated() where event.plateAppearanceID.map({ !known.contains($0) }) ?? true {
             sequence.append((Double(index), Entry(id: event.id.uuidString, appearanceID: event.plateAppearanceID?.uuidString,
-                inning: event.inning, isTop: event.isTop, kind: "event", label: ja ? JapanesePlayByPlay.category(event.category) : event.category.title,
+                inning: event.inning, isTop: event.isTop, kind: "event", label: ja ? JapanesePlayByPlay.category(for: event) : event.category.title,
                 summary: String(commentary(event).prefix(1000)), player: person(event.primaryPlayerID),
                 status: event.needsReview ? "review" : "completed", details: [detail(event)], order: nil,
                 situation: eventSituation(event))))

@@ -299,7 +299,7 @@ struct VoiceScoringSheet: View {
     private func savePro(_ outcome: PlayOutcome, _ defense: DefensivePlay?, _ decisions: [RunnerDecision],
                          _ timing: Bool?, _ observation: BattedBallObservation) -> Bool {
         guard !submitted, access.active, context.matches(store) else {
-            store.actionErrorMessage = "局面或语音权限已变化，本球未记录。"; return false
+            store.actionErrorMessage = String(localized: "局面或语音权限已变化，本球未记录。"); return false
         }
         submitted = true
         let saved = store.applyPlay(outcome, defensivePlay: defense, decisions: decisions,

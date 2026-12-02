@@ -1087,7 +1087,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld四球・%lld奪三振"
+            "value": "%lld四球・%lld三振"
           }
         }
       }
@@ -1437,7 +1437,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "AWAY ／ 先攻"
+            "value": "AWAY ／ ビジター"
           }
         }
       }
@@ -1607,7 +1607,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "HOME ／ 後攻"
+            "value": "HOME ／ ホーム"
           }
         }
       }
@@ -1657,7 +1657,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "投手の位置を守る選手（コーチ投球）"
+            "value": "投手の位置を守る選手（コーチピッチ）"
           }
         }
       }
@@ -1718,7 +1718,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タイブレーク・一、二塁に走者"
+            "value": "タイブレーク・一、二塁に各1人"
           }
         }
       }
@@ -1940,7 +1940,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "一・二塁に走者がいて2アウト未満のとき、内野手が通常の守備で捕球できるフライです。"
+            "value": "一死一・二塁。遊撃手が普通に捕れるフライが上がり、審判がインフィールドフライを宣告しました。"
           }
         }
       }
@@ -1983,6 +1983,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "一塁手が送球を受けて一塁を踏み、打者走者をアウトにした場合です。"
+          }
+        }
+      }
+    },
+    "一垒有人且不足两出局，打者不能因第三好球未接住而上一垒。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一塁に走者がいて2アウト未満のため、第3ストライクを捕手が捕球できなくても打者は振り逃げできません。"
           }
         }
       }
@@ -2533,7 +2543,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "2アウトになる前に打者がフライでアウトになり、その後走者が正規に本塁へ生還したプレーです。"
+            "value": "無死または一死で、外野への飛球を野手が捕った後、走者がタッグアップして生還したときに記録します。落球しても、捕っていれば走者が生還できたと記録員が判断した場合は犠牲フライになります。"
           }
         }
       }
@@ -2688,7 +2698,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "中国語名"
+            "value": "氏名"
           }
         }
       }
@@ -2698,7 +2708,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "中国語の氏名"
+            "value": "氏名"
           }
         }
       }
@@ -2749,7 +2759,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "先攻・後攻"
+            "value": "ホーム／ビジター"
           }
         }
       }
@@ -2770,6 +2780,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "主な選手・責任選手"
+          }
+        }
+      }
+    },
+    "主要责任人不属于本场比赛名单。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主な選手がこの試合の名簿にいません。"
           }
         }
       }
@@ -3044,7 +3064,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@に引き継ぐ · %@"
+            "value": "%@（%@）に引き渡す"
           }
         }
       }
@@ -3187,6 +3207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "終了した自チームの試合だけを集計します。観戦記録、練習、進行中の試合は含みません。"
+          }
+        }
+      }
+    },
+    "仅能在比赛首球前互换先攻／后攻；已记首球的比赛撤销后也不能互换。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先攻・後攻を入れ替えられるのは最初の投球を記録する前だけです。一度記録すると、取り消しても入れ替えられません。"
           }
         }
       }
@@ -3780,7 +3810,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "同じ選手として、この試合の成績をすべて保持します。記録済みの一球速報は原文のままです。メンバーを保存するとチーム名簿も更新され、次に作る試合には訂正後の情報が使われます。"
+            "value": "同じ選手として、この試合の成績をすべて保持します。一球ごとの記録文は原文のままです。メンバーを保存するとチーム名簿も更新され、次に作る試合には訂正後の情報が使われます。"
           }
         }
       }
@@ -3900,7 +3930,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "四球は安打には含まれませんが、出塁率は上がります。"
+            "value": "四球は安打に含まれませんが、出塁率の計算では出塁として数えます。"
           }
         }
       }
@@ -3911,6 +3941,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "変更前"
+          }
+        }
+      }
+    },
+    "修改历史打者会影响后续棒次，当前不能直接保存；请先修正事件局面。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "過去の打者を変更すると後続の打順にも影響するため、そのまま保存できません。先に該当プレーの状況を訂正してください。"
           }
         }
       }
@@ -4000,7 +4040,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "試合記録を修正"
+            "value": "グラウンド図の記録を修正"
           }
         }
       }
@@ -4488,7 +4528,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "名簿を共有"
+            "value": "共有名簿"
           }
         }
       }
@@ -4519,6 +4559,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "共有試合はこの端末が最後に受信したチーム記録を基に集計し、未同期の変更は含みません。年間成績は確認済みの選手の対応関係で集計し、試合当時の選手情報は維持します。"
+          }
+        }
+      }
+    },
+    "共享比赛请在球队中管理，避免误删正式档案。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正式な記録の誤削除を防ぐため、共有試合はチーム画面から管理してください。"
           }
         }
       }
@@ -4814,7 +4864,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "内野フライ"
+            "value": "インフィールドフライ"
           }
         }
       }
@@ -5463,6 +5513,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "初始化本地数据库失败，已停止写入并保留原资料。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末内のデータベースを初期化できません。書き込みを停止し、元のデータを保持しています。"
+          }
+        }
+      }
     },
     "初始坏球 %lld": {
       "localizations": {
@@ -6115,7 +6175,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "投手1人あたりの投球回制限"
+            "value": "投手1人あたりの登板イニング数の上限"
           }
         }
       }
@@ -6493,7 +6553,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "両チームの先発メンバー表を提出済み。試合状況担当者の確認待ち"
+            "value": "両チームの先発メンバーを提出済み。プレー記録担当者の確認を待っています"
           }
         }
       }
@@ -6594,6 +6654,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ダブルスイッチ"
+          }
+        }
+      }
+    },
+    "双重换人必须选择两名不同的退场球员、两名不同的替补和两个不同守位。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダブルスイッチでは、退く選手2人、交代で出場する選手2人、異なる守備位置2か所を選んでください。"
           }
         }
       }
@@ -6816,7 +6886,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ここでは両チーム、先攻・後攻、試合開始時刻のみを保存します。名簿・ルール・打順・守備位置は試合前に設定します。"
+            "value": "ここでは両チーム、ホーム・ビジターの区分、試合開始時刻のみを保存します。名簿・ルール・打順・守備位置は試合前に設定します。"
           }
         }
       }
@@ -6876,7 +6946,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "試合を開始できるのはこの試合の進行記録担当者だけです。"
+            "value": "試合を開始できるのは、この試合のプレー記録担当者だけです。"
           }
         }
       }
@@ -6907,6 +6977,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "個別に許可したメンバーと、あなたが確認した閲覧端末のみアクセスできます。リンクを転送するだけでは閲覧できません。"
+          }
+        }
+      }
+    },
+    "只能修改仍标记为待确认的事件。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「要確認」のプレーだけ変更できます。"
+          }
+        }
+      }
+    },
+    "只能修改已结束比赛的时间。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了済みの試合だけ、試合日時を変更できます。"
           }
         }
       }
@@ -6997,7 +7087,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "検索を解除するか「記録のある選手のみ」をオフにしてください。チーム画面から選手を追加することもできます。"
+            "value": "検索を解除するか「記録のある選手のみ表示」をオフにしてください。チーム画面から選手を追加することもできます。"
           }
         }
       }
@@ -7133,6 +7223,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "同じ選手が打順に2回入ることはできません"
+          }
+        }
+      }
+    },
+    "同一名跑者不能同时占据两个垒位。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1人の走者が同時に2つの塁を占めることはできません。"
           }
         }
       }
@@ -7316,7 +7416,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この試合の中止をチーム全員に知らせますか？"
+            "value": "この試合予定をチーム全員に「中止」と表示しますか？"
           }
         }
       }
@@ -7367,6 +7467,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "起動時とバックグラウンドに移った際に完全なバックアップを取り、最新3件を保持します。アップグレード時のバックアップは別に保存し、入れ替えの対象外です。自動バックアップはアプリ内にあり、アプリを削除すると一緒に消えます。定期的にアプリ外へ書き出してください。"
+          }
+        }
+      }
+    },
+    "启用 DH 的比赛请先在单次换人中处理 DH／投手关系，再进行双重换人。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DH制の試合では、先に1人ずつの選手交代でDHと投手の起用を調整してからダブルスイッチを行ってください。"
           }
         }
       }
@@ -7695,6 +7805,16 @@
         }
       }
     },
+    "垒上跑者必须是当前进攻方仍在比赛中的球员。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "塁上の走者には、現在攻撃中のチームの出場選手を指定してください。"
+          }
+        }
+      }
+    },
     "垒况": {
       "localizations": {
         "ja": {
@@ -7853,7 +7973,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "走者の処理"
+            "value": "走塁結果を入力"
           }
         }
       }
@@ -7874,6 +7994,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "バックアップにはチーム、名簿、年度別の試合記録、一球ごとの記録が含まれます。「ファイル」に保存するか、システムの共有機能で別の端末に移せます。"
+          }
+        }
+      }
+    },
+    "备份已保留，但打席资料升级未能保存。请重试恢复。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップは保持していますが、打席データの更新を保存できません。復元をもう一度お試しください。"
           }
         }
       }
@@ -7975,6 +8105,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "招待リンクをコピー"
+          }
+        }
+      }
+    },
+    "复核后的最终局面引用了不存在的球员。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認後の試合状況に、登録されていない選手が含まれています。"
+          }
+        }
+      }
+    },
+    "复核后的最终局面无法还原到当前比赛。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認後の試合状況を現在の試合に反映できません。"
           }
         }
       }
@@ -8115,7 +8265,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "失策 E（先攻／後攻）"
+            "value": "失策 E（ビジター／ホーム）"
           }
         }
       }
@@ -8125,7 +8275,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "失策出塁にはすでに失策（E）を1つ記録しています。ここでは追加の失策のみ入力してください。自責点や打点が判別できない場合は「確認中」のままにしてください。"
+            "value": "失策出塁にはすでに失策（E）を1つ記録しています。ここでは追加の失策のみ入力してください。自責点や打点が判別できない場合は「要確認」のままにしてください。"
           }
         }
       }
@@ -8145,7 +8295,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "失策した守備位置"
+            "value": "失策した選手の守備位置"
           }
         }
       }
@@ -8155,7 +8305,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "失策の責任"
+            "value": "失策の記録先"
           }
         }
       },
@@ -8291,7 +8441,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "妨害"
+            "value": "守備妨害"
           }
         }
       }
@@ -8442,7 +8592,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "野手が送球などで打球を処理し、他の野手がアウトを取るのを助けた場合に記録します。"
+            "value": "野手が送球したり、打球や送球の向きを変えたりして、他の野手がアウトを取るのに貢献したときに記録します。"
           }
         }
       }
@@ -8739,7 +8889,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "安打 H（先攻／後攻）"
+            "value": "安打 H（ビジター／ホーム）"
           }
         }
       }
@@ -9723,6 +9873,26 @@
       },
       "extractionState": "manual"
     },
+    "局面或语音权限已变化，本球未记录。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試合状況または音声入力の権限が変わったため、この投球は記録されていません。"
+          }
+        }
+      }
+    },
+    "局面数据超出可记录范围，请检查局数、球数、出局数和比分。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試合状況が入力可能な範囲を超えています。イニング、球数、アウト数、スコアを確認してください。"
+          }
+        }
+      }
+    },
     "局面链": {
       "localizations": {
         "ja": {
@@ -10056,6 +10226,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "すでに二死のため、併殺は記録できません。"
+          }
+        }
+      }
+    },
+    "已有确认过的终场上传等待核对，不能改投其他球队或标为仅本机。请先核对这次上传的结果。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定済みの試合結果がアップロードの確認待ちです。別のチームへの送信や「端末のみに保存」への変更はできません。先に送信結果をご確認ください。"
           }
         }
       }
@@ -10637,7 +10817,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "テキスト速報を開始"
+            "value": "一球速報を開始"
           }
         }
       }
@@ -10978,6 +11158,16 @@
         }
       }
     },
+    "当前投手必须是防守方仍在比赛中的球员。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の投手には、守備中のチームの出場選手を指定してください。"
+          }
+        }
+      }
+    },
     "当前放置：%@（共 %lld 人）": {
       "localizations": {
         "ja": {
@@ -11004,6 +11194,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "試合データを読み込めないか、処理可能な範囲を超えています。絞り込み条件を追加して再試行してください。"
+          }
+        }
+      }
+    },
+    "当前没有可以由裁判取消的上一比赛结果。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "審判の判定で取り消せる直前のプレーはありません。"
+          }
+        }
+      }
+    },
+    "当前没有可记录的跑者变化。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在、走者の動きとして記録できる内容はありません。"
           }
         }
       }
@@ -11134,7 +11344,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この練習のスコア、塁上の状況、記録を消去します。公式の試合データには影響しません。"
+            "value": "この練習のスコア、塁上の状況、記録を消去します。実際の試合データには影響しません。"
           }
         }
       }
@@ -11587,6 +11797,16 @@
         }
       }
     },
+    "恢复未完成，当前资料及原文件已保留，请重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "復元が完了していません。現在のデータと元のファイルは保持されています。再試行してください。"
+          }
+        }
+      }
+    },
     "恢复比赛": {
       "localizations": {
         "ja": {
@@ -11729,6 +11949,16 @@
         }
       }
     },
+    "成人慢垒不适用触击操作，请按裁判最终结果记录。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成人のスローピッチではバントを記録できません。審判の最終判定に従って記録してください。"
+          }
+        }
+      }
+    },
     "成员": {
       "localizations": {
         "ja": {
@@ -11846,6 +12076,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "選択中"
+          }
+        }
+      }
+    },
+    "所选守位仍由未退场球员占用。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した守備位置には、交代で退く予定のない選手がいます。"
           }
         }
       }
@@ -12060,12 +12300,32 @@
         }
       }
     },
+    "打席继续时不能同时记入最终打击结果。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打席を続ける場合、その打席の最終結果を同時に記録することはできません。"
+          }
+        }
+      }
+    },
     "打席记录": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "打席記録"
+          }
+        }
+      }
+    },
+    "打席资料升级未能保存，已停止写入并保留原资料。请重试或从备份恢复。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打席データを新形式で保存できませんでした。書き込みを停止し、元のデータを保持しています。再試行するか、バックアップから復元してください。"
           }
         }
       }
@@ -12167,6 +12427,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "打点と自責点を確認"
+          }
+        }
+      }
+    },
+    "打点责任不能超过本次判罚产生的得分。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打点はこの判定で認められた得点を超えることはできません。"
           }
         }
       }
@@ -12308,7 +12578,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "打者の妨害"
+            "value": "打者による守備妨害"
           }
         }
       },
@@ -12375,6 +12645,16 @@
         }
       }
     },
+    "打者被判出局时不能记为安打。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打者がアウトの場合は安打として記録できません。"
+          }
+        }
+      }
+    },
     "打者被球击中": {
       "localizations": {
         "ja": {
@@ -12435,6 +12715,16 @@
         }
       }
     },
+    "批量队员未能保存，名单没有改变。输入内容已保留，请检查存储空间后重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名簿を一括保存できませんでした。元の名簿と入力内容は残っています。端末の空き容量を確認して再度お試しください。"
+          }
+        }
+      }
+    },
     "找不到球员？补全本场身份": {
       "localizations": {
         "ja": {
@@ -12455,6 +12745,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "找不到这支本机球队，请返回名单后重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末にチームが見つかりません。名簿に戻って再試行してください。"
+          }
+        }
+      }
     },
     "技术支持与使用指南": {
       "localizations": {
@@ -12486,6 +12786,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "投手三振 SO": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "奪三振 SO"
+          }
+        }
+      }
     },
     "投手": {
       "localizations": {
@@ -12522,7 +12832,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "投手記録の対象外（コーチ投球）"
+            "value": "投手記録の対象外（コーチピッチ）"
           }
         }
       }
@@ -12573,6 +12883,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "投手成績は対象外です"
+          }
+        }
+      }
+    },
+    "投手保送 BB": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与四球 BB"
           }
         }
       }
@@ -12674,7 +12994,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "投球回の上限"
+            "value": "登板イニング数の上限"
           }
         }
       }
@@ -13235,6 +13555,16 @@
         }
       }
     },
+    "换人球员不在当前防守方名单中。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "交代する選手が現在の守備側の名簿にいません。"
+          }
+        }
+      }
+    },
     "换人纠错": {
       "localizations": {
         "ja": {
@@ -13514,7 +13844,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "検索：犠打、野手選択、要確認など"
+            "value": "検索：犠打、犠飛、野手選択、要確認など"
           }
         }
       }
@@ -13906,6 +14236,26 @@
         }
       }
     },
+    "教练投手模式不适用故意保送。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コーチピッチでは故意四球を記録できません。"
+          }
+        }
+      }
+    },
+    "教练投手模式不适用此跑垒事件。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コーチピッチでは、この走塁プレーを記録できません。"
+          }
+        }
+      }
+    },
     "教练投手模式：不适用": {
       "localizations": {
         "ja": {
@@ -13921,7 +14271,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "コーチ投球：投手成績は対象外"
+            "value": "コーチピッチ：投手成績は対象外"
           }
         }
       }
@@ -13931,7 +14281,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "コーチ投球・投手成績は対象外"
+            "value": "コーチピッチ・投手成績は対象外"
           }
         }
       }
@@ -13991,7 +14341,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "試合全体またはプレーの記録担当"
+            "value": "試合全体またはプレーの記録担当者"
           }
         }
       }
@@ -14044,7 +14394,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ファイルに端末の認証情報、復旧コード、観戦リンクは含まれません。「マイページ」→「バックアップと復元」→「チームの全記録」で検証し、端末内の読み取り専用記録として取り込めます。暗号化されていないため、安全な場所に保管してください。"
+            "value": "ファイルに端末の認証情報、復旧コード、観戦リンクは含まれません。「マイページ」→「バックアップと復元」→「チームの完全アーカイブ」で検証し、端末内の読み取り専用記録として取り込めます。暗号化されていないため、安全な場所に保管してください。"
           }
         }
       }
@@ -14054,7 +14404,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "テキスト速報"
+            "value": "一球速報"
           }
         }
       }
@@ -14074,7 +14424,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "テキスト速報と共有"
+            "value": "一球速報と共有"
           }
         }
       }
@@ -14292,6 +14642,16 @@
       },
       "extractionState": "manual"
     },
+    "无法保存纠错所需记录：%@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "訂正に必要な記録を保存できませんでした：%@"
+          }
+        }
+      }
+    },
     "无法保存这次记录": {
       "localizations": {
         "ja": {
@@ -14506,6 +14866,16 @@
       },
       "extractionState": "manual"
     },
+    "旧比赛缺少恢复阶段，请先核对局次、棒次及垒况，再确认恢复。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧形式の試合には再開する段階の情報がありません。イニング、打順、塁上の状況を確認し、再開を確定してください。"
+          }
+        }
+      }
+    },
     "旧版个人打击记录保留在球员详情中，因缺少完整比赛信息，不计入本页球队统计。": {
       "localizations": {
         "ja": {
@@ -14522,6 +14892,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "旧版の個人記録"
+          }
+        }
+      }
+    },
+    "旧版数据文件无法读取，原文件已保留。请导入有效备份后继续。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旧形式のデータファイルを読み込めません。元のファイルは保持されています。有効なバックアップを読み込んでください。"
           }
         }
       }
@@ -14594,7 +14974,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "以前の登板記録が不完全なため、確認済みの登板イニング数のみを集計しています。残りの上限をご確認ください。投球回（IP）やアウト数を登板イニング数の代わりに使うことはできません。"
+            "value": "以前の登板記録が不完全なため、確認済みの登板イニング数のみを集計しています。あと何イニング登板できるかをご確認ください。投球回（IP）やアウト数を登板イニング数の代わりに使うことはできません。"
           }
         }
       },
@@ -14879,7 +15259,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "対戦成績なし"
+            "value": "今季の成績なし"
           }
         }
       }
@@ -15337,6 +15717,16 @@
         }
       }
     },
+    "替补球员不在当前防守方名单中。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "控え選手が現在の守備側の名簿にいません。"
+          }
+        }
+      }
+    },
     "最近 3 个已完成打席": {
       "localizations": {
         "ja": {
@@ -15362,7 +15752,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "直近50件の選手の照合変更"
+            "value": "直近50件の選手の対応付けの変更"
           }
         }
       }
@@ -15462,7 +15852,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "打球方向あり %lld球・方向未入力 %lld球"
+            "value": "打球位置あり %lld球・位置未記録 %lld球"
           }
         }
       }
@@ -15750,12 +16140,32 @@
         }
       }
     },
+    "本地数据保存失败，请保留当前页面并稍后重试。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末に保存できませんでした。現在の画面を開いたまま、しばらくしてから再試行してください。"
+          }
+        }
+      }
+    },
     "本地数据异常": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "端末のデータに問題があります"
+          }
+        }
+      }
+    },
+    "本地数据无法完整读取，原文件已保留。请从备份恢复后继续使用。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端末内のデータをすべて読み込めませんでした。元のファイルは残っています。バックアップから復元してご利用ください。"
           }
         }
       }
@@ -15896,7 +16306,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この試合の公式記録"
+            "value": "この試合の記録"
           }
         }
       }
@@ -15921,12 +16331,32 @@
         }
       }
     },
+    "本场由阵容记录员提交阵容调整。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この試合のメンバー変更はラインアップ担当者が提出します。"
+          }
+        }
+      }
+    },
     "本场记录岗位": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "この試合の記録担当"
+          }
+        }
+      }
+    },
+    "本场阵容由阵容记录员维护。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この試合のメンバー表はラインアップ担当者が管理します。"
           }
         }
       }
@@ -16038,7 +16468,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この端末に別の未照合の一球速報があるため、保持しました。先にバックアップして内容を照合してから受信してください。"
+            "value": "この端末に未照合の別の一球ごとの記録が残っています。受信する前にバックアップし、内容を照合してください。"
           }
         }
       }
@@ -16153,12 +16583,42 @@
         }
       }
     },
+    "本机资料需要先恢复或核对，尚未导入队员。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先にこの端末のデータを復元または照合してください。選手はまだ読み込んでいません。"
+          }
+        }
+      }
+    },
     "本机还没有可导入的已结束比赛。": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
             "value": "この端末に読み込める終了済みの試合はありません。"
+          }
+        }
+      }
+    },
+    "本次修改未能保存，直播仍保留上次已保存的局面。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更を保存できませんでした。速報には前回保存した試合状況が表示されています。"
+          }
+        }
+      }
+    },
+    "本次操作未保存，已恢复操作前局面：%@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更を保存できなかったため、操作前の試合状況に戻しました：%@"
           }
         }
       }
@@ -16856,6 +17316,16 @@
         }
       }
     },
+    "次要责任人不属于本场比赛名单。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "関連する選手がこの試合の名簿にいません。"
+          }
+        }
+      }
+    },
     "欢迎队员、家长和朋友们到场观赛": {
       "localizations": {
         "ja": {
@@ -17170,6 +17640,16 @@
       },
       "extractionState": "manual"
     },
+    "此模式不适用投手犯规。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このモードではボークは適用されません。"
+          }
+        }
+      }
+    },
     "此比赛含旧版记录：仅可从已保存的可靠检查点起重算；更早过程不能猜测。": {
       "localizations": {
         "ja": {
@@ -17196,6 +17676,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "この端末は再接続に対応していません。"
+          }
+        }
+      }
+    },
+    "此设备没有该场比赛的记分权。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末には、この試合の記録権限がありません。"
           }
         }
       }
@@ -17573,6 +18063,26 @@
         }
       }
     },
+    "比赛局面已变化，请重新打开阵容后修改。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試合状況が変わりました。メンバー表を開き直して変更してください。"
+          }
+        }
+      }
+    },
+    "比赛局面已变化，请重新选择并核对投手。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試合状況が変わりました。投手を選び直して確認してください。"
+          }
+        }
+      }
+    },
     "比赛已创建": {
       "localizations": {
         "ja": {
@@ -17715,6 +18225,16 @@
         }
       }
     },
+    "比赛时间未保存，请重试。原记录已保留。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試合日時を保存できません。再試行してください。元の記録は保持されています。"
+          }
+        }
+      }
+    },
     "比赛时间未记录": {
       "localizations": {
         "ja": {
@@ -17841,7 +18361,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ボールインプレイです。ルールに従って送球、走塁、アウトが成立します。"
+            "value": "プレーが続いている状態です。走者は進塁でき、守備側は送球やタッグなどでアウトを取れます。"
           }
         }
       }
@@ -17967,6 +18487,16 @@
         }
       }
     },
+    "比赛记录已有更新，请重新打开后修改。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試合記録が更新されました。開き直してから変更してください。"
+          }
+        }
+      }
+    },
     "比赛记录核对": {
       "localizations": {
         "ja": {
@@ -18056,7 +18586,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "一致する結果がありません。「失策」や「飛球アウト」で検索してください。"
+            "value": "一致する結果がありません。「失策」や「フライアウト」で検索してください。"
           }
         }
       }
@@ -18472,7 +19002,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "所定の走者・アウトカウントで、内野手が通常の守備で捕れるフライを打ち上げたとき、審判が捕球前に打者アウトを宣告することがあります。"
+            "value": "無死または一死で走者が一・二塁または満塁のとき、内野手が普通の守備で捕れるフェアの飛球に審判が宣告します。ライナーとバントの飛球は対象外です。宣告されると、捕球の成否にかかわらず打者はアウトになります。"
           }
         }
       }
@@ -18598,7 +19128,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "進塁先を選択"
+            "value": "打球位置を指定済み"
           }
         }
       },
@@ -18762,7 +19292,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "犠牲フライには三塁走者が必要です。"
+            "value": "この画面で犠牲フライを選ぶには、三塁に走者が必要です。"
           }
         }
       }
@@ -18772,7 +19302,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "犠飛を記録するには、2アウト未満で三塁に走者が必要です。"
+            "value": "この画面で犠牲フライを選べるのは、無死または一死で三塁に走者がいるときです。"
           }
         }
       }
@@ -18812,7 +19342,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "練習の記録は公式の試合成績に影響しません"
+            "value": "練習の記録は実際の試合の成績に影響しません"
           }
         }
       }
@@ -19114,7 +19644,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "打球が一塁より手前でフェア地域に落ち、ベースを通過する前にファウル地域へ転がった場合です。"
+            "value": "打球が一塁の手前でフェア地域に落ちた後、誰にも触れずにファウル地域へ転がり、そこで止まりました。"
           }
         }
       }
@@ -19134,7 +19664,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "試合記録の内容"
+            "value": "グラウンド図の入力項目"
           }
         }
       }
@@ -19552,6 +20082,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "現在このチームは削除できません"
+          }
+        }
+      }
+    },
+    "球队有未结束的比赛，不能删除。请先在比赛／赛程中处理：": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了していない試合があるため、このチームを削除できません。「試合」または試合予定で以下の対戦を確認してください："
           }
         }
       }
@@ -20310,7 +20850,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この試合の選手の照合を変更しますか？"
+            "value": "この試合の選手の対応付けを変更しますか？"
           }
         }
       }
@@ -20671,7 +21211,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "記録を引き継ぎますか？"
+            "value": "別の端末に記録を引き渡しますか？"
           }
         }
       }
@@ -21134,7 +21674,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "選手交代・グループ%lld"
+            "value": "選手交代・%lld組目"
           }
         }
       }
@@ -21184,7 +21724,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "グループ1"
+            "value": "1組目"
           }
         }
       }
@@ -21215,6 +21755,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "第3アウトがフォースアウト、または打者走者が一塁に達する前のアウトのため、得点は認められません"
+          }
+        }
+      }
+    },
+    "第三出局同时发生得分，请先确认得分与触杀的先后。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第3アウトと本塁到達がありました。本塁到達とタッグアウトのどちらが先か確認してください。"
+          }
+        }
+      }
+    },
+    "第三出局同时发生得分，请确认得分与出局的先后。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第3アウトと本塁到達がありました。どちらが先だったか確認してください。"
           }
         }
       }
@@ -21254,7 +21814,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "グループ2"
+            "value": "2組目"
           }
         }
       }
@@ -21314,7 +21874,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オーダー担当者による両チームの先発提出を待っています"
+            "value": "ラインアップ担当者による両チームの先発提出を待っています"
           }
         }
       }
@@ -21395,7 +21955,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "管理者が選手の照合を変更できます。"
+            "value": "選手の対応付けは管理者が変更できます。"
           }
         }
       }
@@ -21545,7 +22105,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "通算失点"
+            "value": "総失点"
           }
         }
       }
@@ -21555,7 +22115,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "通算得点"
+            "value": "総得点"
           }
         }
       }
@@ -21595,7 +22155,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "練習モード・正式な試合のデータには保存しません"
+            "value": "練習モード・実際の試合記録には反映されません"
           }
         }
       }
@@ -21615,7 +22175,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "試合終了から1時間後、リンクとサーバー上の速報記録は自動的に削除され、再配信はありません。1時間更新がない場合も配信を終了します。端末の試合記録とバックアップには影響しません。"
+            "value": "試合終了から1時間後にリンクとサーバー上の速報記録が自動的に削除され、このリンクでは試合を振り返れなくなります。同期が1時間途絶えた場合も速報は終了します。端末の試合記録とバックアップには影響しません。"
           }
         }
       }
@@ -22137,6 +22697,16 @@
         }
       }
     },
+    "自动备份未完成：%@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動バックアップを完了できませんでした：%@"
+          }
+        }
+      }
+    },
     "自定义": {
       "localizations": {
         "ja": {
@@ -22173,7 +22743,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "自由枠"
+            "value": "フリー"
           }
         }
       },
@@ -22195,6 +22765,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "自責点 ER"
+          }
+        }
+      }
+    },
+    "自责分不能超过本次判罚中可计自责分的得分，TB 自动跑者得分不得计为自责分。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自責点は、この判定で自責点の対象となる得点数以下にしてください。タイブレークの自動走者の得点は自責点に含みません。"
           }
         }
       }
@@ -22348,6 +22928,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "プレーを補足"
+          }
+        }
+      }
+    },
+    "补填比赛时间不能晚于现在。未来比赛请使用安排赛程。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "過去の試合には現在より後の日時を指定できません。今後の試合は日程に追加してください。"
           }
         }
       }
@@ -22635,7 +23225,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "見"
+            "value": "観戦"
           }
         }
       }
@@ -22706,7 +23296,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "先攻と後攻には別々のチームを選んでください"
+            "value": "ビジターとホームには別々のチームを選んでください"
           }
         }
       }
@@ -22983,7 +23573,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "選手の識別情報と記録済みの一球速報を保持したまま、この試合の氏名・背番号を訂正します。"
+            "value": "選手の識別情報と一球ごとの記録を保持したまま、この試合の氏名・背番号を訂正します。"
           }
         }
       }
@@ -22994,6 +23584,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ご家族やご友人に一打席ずつ試合を届けます"
+          }
+        }
+      }
+    },
+    "记为守备失误时，请选择当时防守方的失误责任人。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失策を記録する場合は、そのとき守備についていた選手から失策者を選んでください。"
           }
         }
       }
@@ -23024,6 +23624,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "スコア記号（任意）"
+          }
+        }
+      }
+    },
+    "记守备失误时必须指定当前场上的失误责任人。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失策を記録する場合は、現在守備についている選手から失策者を指定してください。"
           }
         }
       }
@@ -23146,6 +23756,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "記録番号 %lld"
+          }
+        }
+      }
+    },
+    "记本垒打时，打者最终位置必须为得分。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本塁打を記録するには、打者の最終結果を得点にしてください。"
           }
         }
       }
@@ -23326,6 +23946,16 @@
         }
       }
     },
+    "请从本场记录岗位进入。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この試合の記録担当画面から開いてください。"
+          }
+        }
+      }
+    },
     "请从球队共享入口核对恢复后的资料，旧操作不会自动重做。": {
       "localizations": {
         "ja": {
@@ -23336,6 +23966,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "请从纠正记录 → 更正历史撤回更正，以保留审计记录和后续记分。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「記録を訂正」→「訂正履歴」から訂正を取り消してください。操作履歴とその後の記録が残ります。"
+          }
+        }
+      }
     },
     "请使用新设备提供的完整配对请求。": {
       "localizations": {
@@ -23378,6 +24018,16 @@
       },
       "extractionState": "manual"
     },
+    "请先创建并选择球队。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先にチームを作成して選択してください。"
+          }
+        }
+      }
+    },
     "请先刷新球队身份。": {
       "localizations": {
         "ja": {
@@ -23394,6 +24044,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "両チームの先発を確定してください。"
+          }
+        }
+      }
+    },
+    "请先完成当前比赛决定，再调整阵容。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のプレーを確定してから、メンバー表を変更してください。"
           }
         }
       }
@@ -23418,6 +24078,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "请先打开比赛安排，取消球队赛程并确认结果，再删除本机安排。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先に試合予定を開き、チームの日程を取り消して結果を確認してから、この端末の予定を削除してください。"
+          }
+        }
+      }
     },
     "请先指定另一名管理员，再退出或调整自己的角色。": {
       "localizations": {
@@ -23553,6 +24223,16 @@
       },
       "extractionState": "manual"
     },
+    "请填写确认后的中文记录和复核说明。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認したプレーの内容と確認メモを入力してください。"
+          }
+        }
+      }
+    },
     "请填写补充说明。": {
       "localizations": {
         "ja": {
@@ -23624,6 +24304,16 @@
         }
       }
     },
+    "请核对击球观察；成人慢垒不能记录触击。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打球の内容を確認してください。成人のスローピッチではバントを記録できません。"
+          }
+        }
+      }
+    },
     "请核对同日同对手的比赛，确认是否为另一场。": {
       "localizations": {
         "ja": {
@@ -23687,6 +24377,26 @@
         }
       }
     },
+    "请核对盗垒出局的跑者。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盗塁死となった走者を確認してください。"
+          }
+        }
+      }
+    },
+    "请核对盗垒目标、传球捕手和接球野手。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盗塁先の塁、送球した捕手、捕球した野手を確認してください。"
+          }
+        }
+      }
+    },
     "请核对跑垒处理中的失误责任人。": {
       "localizations": {
         "ja": {
@@ -23733,6 +24443,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "本塁到達と第3アウトのどちらが先か確認してください。"
+          }
+        }
+      }
+    },
+    "请确认慢垒 Illegal 的裁判结果及是否实际投出。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スローピッチの反則投球について、審判の判定と実際に投球があったかを確認してください。"
+          }
+        }
+      }
+    },
+    "请确认捕逸导致的进垒和当时接球的捕手。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "捕逸による進塁と、そのとき守備についていた捕手を確認してください。"
           }
         }
       }
@@ -23837,6 +24567,16 @@
         }
       }
     },
+    "请选择一名场上守备员和一名当前未上场的球员。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "守備についている選手と、現在出場していない選手を1人ずつ選んでください。"
+          }
+        }
+      }
+    },
     "请选择失误责任人或标记待确认。": {
       "localizations": {
         "ja": {
@@ -23867,6 +24607,26 @@
         }
       }
     },
+    "请选择已确认的正式记分结果。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定した公式記録の結果を選んでください。"
+          }
+        }
+      }
+    },
+    "请选择当时在场的失误责任人。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当時守備についていた選手から失策者を選んでください。"
+          }
+        }
+      }
+    },
     "请选择换上球员。": {
       "localizations": {
         "ja": {
@@ -23887,6 +24647,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "请选择有效的比赛时间，不能晚于现在。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在より後にならない有効な試合日時を選んでください。"
+          }
+        }
+      }
     },
     "请选择本队": {
       "localizations": {
@@ -23918,6 +24688,16 @@
         }
       }
     },
+    "请选择盗垒出局的跑者，或记录使跑者安全进垒的接球失误。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "盗塁を試みてアウトになった走者を選ぶか、走者がセーフになった原因の捕球エラーを記録してください。"
+          }
+        }
+      }
+    },
     "请选择第二组换上球员。": {
       "localizations": {
         "ja": {
@@ -23943,7 +24723,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "観戦する試合の先攻と後攻を選んでください"
+            "value": "観戦する試合のビジターチームとホームチームを選んでください"
           }
         }
       }
@@ -24125,7 +24905,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "責任のある選手"
+            "value": "失策を記録する選手"
           }
         }
       }
@@ -24180,6 +24960,16 @@
         }
       }
     },
+    "赛前阵容未保存：": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試合前のラインアップを保存できませんでした："
+          }
+        }
+      }
+    },
     "赛后上传到球队": {
       "localizations": {
         "ja": {
@@ -24196,6 +24986,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "試合後のアップロード先"
+          }
+        }
+      }
+    },
+    "赛后上传目标未能保存，本机比赛仍会保留。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試合後のアップロード先を保存できませんでした。試合はこの端末に保持されます。"
           }
         }
       }
@@ -24320,7 +25120,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "走塁死"
+            "value": "盗塁死"
           }
         }
       },
@@ -24466,7 +25266,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "走者による妨害"
+            "value": "走者による守備妨害"
           }
         }
       },
@@ -25206,6 +26006,16 @@
         }
       }
     },
+    "这条记录已经复核，或已不存在。": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この記録は確認済みか、削除されています。"
+          }
+        }
+      }
+    },
     "这次分析未生成，请稍后重试。": {
       "localizations": {
         "ja": {
@@ -25394,7 +26204,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "進行中の正式な試合で速報を開始できます。"
+            "value": "練習モード以外の進行中の試合で速報を開始できます。"
           }
         }
       }
@@ -25497,7 +26307,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "退場"
+            "value": "退く選手"
           }
         }
       }
@@ -25527,7 +26337,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "追記するプレーの位置を選んでください。記録済みの結果は「この記録を変更」から訂正すると、打席の二重登録を防げます。"
+            "value": "追記するプレーの位置を選んでください。記録済みの結果は「この記録を修正」から訂正すると、打席の二重登録を防げます。"
           }
         }
       }
@@ -25980,7 +26790,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "一球速報と試合記録"
+            "value": "投球・プレーの記録"
           }
         }
       }
@@ -25990,7 +26800,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "投球ごとに表示（位置の重なりを含む）"
+            "value": "打球ごとに表示（位置が重なる打球を含む）"
           }
         }
       }
@@ -26418,7 +27228,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "選手の行を長押ししてドラッグすると打順を、守備位置をタップするとこの試合の守備位置を変更できます"
+            "value": "選手の行を長押ししてドラッグすると打順を変更できます。守備位置をタップすると、この試合の守備位置を変更できます。"
           }
         }
       }
@@ -27071,6 +27881,16 @@
         }
       },
       "extractionState": "manual"
+    },
+    "重做记分操作": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "やり直す"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

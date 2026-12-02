@@ -961,7 +961,7 @@ struct ScorekeepingView: View {
             store.redo()
             haptic(.light)
         } label: {
-            Label("恢复", systemImage: "arrow.uturn.forward")
+            Label(String(localized: "重做记分操作", defaultValue: "恢复"), systemImage: "arrow.uturn.forward")
         }
         .buttonStyle(ScoreActionButtonStyle(color: BMTheme.navy, compact: true))
         .disabled(!store.canRedo)
