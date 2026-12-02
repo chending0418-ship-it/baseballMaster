@@ -345,7 +345,7 @@ struct SharedMatchDetailView: View {
                     Button("查看比赛与统计") {
                         let copy = GameStore(persistenceURL: nil)
                         try? copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-                        resultPresentation = SharedResultPresentation(store: copy, analysisKey: .game(match.id))
+                        resultPresentation = SharedResultPresentation(store: copy, analysisKey: .shared(team: match.teamID, game: match.id))
                     }.accessibilityIdentifier("view-shared-match-result")
 
                 }
@@ -673,7 +673,7 @@ struct HistoricalImportView: View {
             let remote = try await coordinator.service.match(teamID: teamID, gameID: gameID)
             guard let game = remote.payload else { throw TeamServiceError.message("这场比赛已不可用，请刷新核对。") }
             let copy = GameStore(persistenceURL: nil); try copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-            comparison = SharedResultPresentation(store: copy, analysisKey: .game(remote.id))
+            comparison = SharedResultPresentation(store: copy, analysisKey: .shared(team: teamID, game: remote.id))
         } catch { self.error = error.localizedDescription }
     }
 }

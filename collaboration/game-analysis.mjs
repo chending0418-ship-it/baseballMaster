@@ -14,7 +14,7 @@ const numbers = (value, count) => Array.isArray(value) && value.length === count
 const DAY = 24 * 60 * 60 * 1000;
 const TTL = 10 * 60 * 1000;
 
-function validInput(input) {
+export function validInput(input) {
   if (!record(input, ['scope', 'games', 'players']) || !scopes.has(input.scope)
       || !Array.isArray(input.games) || input.games.length < 1 || input.games.length > 1000
       || (input.scope === 'single' && input.games.length !== 1)
@@ -75,7 +75,7 @@ const singleGamePrompt = [
   '关键局面选择真正改变比分或化解得分威胁的回合。写清第几局上/下、事前出局与垒况、具体结果，以及这对追分或守成意味着什么。缺哪个字段就略去哪个细节。跑垒事件的 batter 只是在场打者，不能据此认定跑者身份。',
   '只用已确认的具体事件归因。pending 的局面不能决定 MVP；教练投手模式不评价球员投球表现。不要从事件摘录推算整场残垒数、得点圈打击率或失误导致的失分。',
   '球员按实际角色评价：打者区分长打推进与保送上垒，投手结合对手人数、出局数和四坏，守备结合明确的出局或双杀。重点球员将一项数据与一处已确认的局面联系起来；只有汇总时限于汇总。零记录仅说明可评价的范围。',
-  '单场可增加 reviewFocus 字段：给教练一个值得回看的打席或攻守选择，写清本场依据和回看时观察什么。缺少过程时写明只能确认哪些结果、还缺什么。避免泛泛要求加强训练。'
+  '单场在 reviewFocus 中给教练一个值得回看的打席或攻守选择，写清本场依据和回看时观察什么。缺少过程时写明只能确认哪些结果、还缺什么。避免泛泛要求加强训练。'
 ].join('\n');
 
 const hasEvidence = player => player.batting.some(Boolean) || player.pitching?.some(Boolean) || player.fielding.some(Boolean);
@@ -140,8 +140,22 @@ export function createGameAnalysis({ apiKey, baseURL = 'https://api.vveai.com/v1
     if (day !== today) { day = today; sent = 0; usage.clear(); }
   }
 
+  function checkBudget(device) {
+    check(available, 503, 'analysis_unavailable', '比赛分析服务暂未开放。');
+    expire();
+    check(!busy.has(device) && busy.size < 4, 429, 'analysis_busy', '比赛分析正在处理，请稍后重试。');
+    check((usage.get(device) ?? 0) < 5 && sent < limit, 429, 'analysis_limit', '今日比赛分析次数已用完。');
+  }
+
+  function run(device, input) {
+    usage.set(device, (usage.get(device) ?? 0) + 1);
+    sent++;
+    busy.add(device);
+    return generate(input).finally(() => busy.delete(device));
+  }
+
   return {
-    available,
+    available, checkBudget, run,
     start(device, id, input) {
       check(available, 503, 'analysis_unavailable', '比赛分析服务暂未开放。');
       check(validInput(input), 400, 'analysis_invalid', '比赛分析资料无效或超过处理上限。');
@@ -157,15 +171,12 @@ export function createGameAnalysis({ apiKey, baseURL = 'https://api.vveai.com/v1
         check(prior.signature === signature, 409, 'analysis_conflict', '这次分析的比赛范围已改变，请重新生成。');
         return { state: prior.state, report: prior.report };
       }
-      check(!busy.has(device) && busy.size < 4, 429, 'analysis_busy', '比赛分析正在处理，请稍后重试。');
-      check((usage.get(device) ?? 0) < 5 && sent < limit, 429, 'analysis_limit', '今日比赛分析次数已用完。');
-      usage.set(device, (usage.get(device) ?? 0) + 1); sent++; busy.add(device);
+      checkBudget(device);
       const job = { state: 'pending', signature, expiresAt: now() + TTL };
       jobs.set(key, job);
-      void generate(input).then(report => { job.report = report; job.state = 'ready'; })
+      void run(device, input).then(report => { job.report = report; job.state = 'ready'; })
         .catch(() => { job.state = 'failed'; })
         .finally(() => {
-          busy.delete(device);
           job.expiresAt = now() + TTL;
           setTimeout(() => { if (jobs.get(key) === job) jobs.delete(key); }, TTL).unref();
         });

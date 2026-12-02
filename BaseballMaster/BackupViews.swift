@@ -181,7 +181,7 @@ struct TeamArchiveReaderView: View {
                     if let game = record.payload {
                         Button { do {
                             let copy = GameStore(persistenceURL: nil); try copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-                            presentation = Presentation(store: copy, analysisKey: .teamArchive(record.id, revision: record.serverRevision))
+                            presentation = Presentation(store: copy, analysisKey: .shared(team: archive.manifest.profile.id, game: record.id))
                         } catch { self.error = error.localizedDescription } } label: {
                             VStack(alignment: .leading) { Text("\(game.state.awayTeam.name) vs \(game.state.homeTeam.name)"); Text(record.deleted ? "导出时已在回收站" : game.effectivePlayedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption) }
                         }

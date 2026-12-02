@@ -32,7 +32,10 @@ struct BoxScoreView: View {
                 }
                 LineScoreTable(game: store.game)
                 if let stored = store.activeStoredGame, stored.status == .completed, stored.state.isFinal {
-                    Button { analysis = GameAnalysisSource(single: stored, reportKey: analysisKey) } label: {
+                    Button {
+                        let key = analysisKey ?? store.sharedMatches.postgameAnalysisKey(for: stored)
+                        analysis = GameAnalysisSource(single: stored, reportKey: key)
+                    } label: {
                         Label("比赛分析", systemImage: "text.document")
                     }
                     .buttonStyle(SecondaryButtonStyle())

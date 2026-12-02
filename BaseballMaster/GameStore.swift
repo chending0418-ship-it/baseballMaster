@@ -3541,14 +3541,8 @@ final class GameStore: ObservableObject {
         catch { storageErrorMessage = error.localizedDescription; return false }
         if activeGameID == id { activeGameID = nil }
         games.removeAll { $0.id == id }
-        removeGameAnalysis(id)
         liveBroadcasts.close(id)
         return true
-    }
-
-    private func removeGameAnalysis(_ id: UUID) {
-        do { try GameAnalysisLibrary.shared.remove(for: .game(id)) }
-        catch { storageErrorMessage = "比赛已移除，清理本机分析报告时出错：" + error.localizedDescription }
     }
 
     func previousLineup(for teamID: UUID, excluding gameID: UUID? = nil, mode: GameMode? = nil) -> [LineupAssignment]? {
@@ -5130,14 +5124,13 @@ final class GameStore: ObservableObject {
         }
     }
     func removeSharedCopy(_ id: UUID) throws {
-        guard let sharedID = games.first(where: { $0.id == id })?.sharedGameID else { return }
+        guard games.first(where: { $0.id == id })?.sharedGameID != nil else { return }
         let remaining = games.filter { $0.id != id }
         var snapshot = makeRosterSnapshot(); snapshot = RosterSnapshot(teams: snapshot.teams, opponentTeams: snapshot.opponentTeams,
             currentTeamID: snapshot.currentTeamID, seasons: snapshot.seasons, playerGameRecords: snapshot.playerGameRecords,
             games: remaining, archivedTeams: snapshot.archivedTeams)
         try persistenceStore.replaceAll(with: snapshot)
         games = remaining
-        removeGameAnalysis(sharedID)
         if activeGameID == id {
             withSuspendedCurrentPersistence {
                 activeGameID = nil
