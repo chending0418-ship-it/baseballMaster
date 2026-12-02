@@ -246,6 +246,21 @@ struct SharedMatchFile: SharedMatchStorage {
         state.publishedSources?["\(teamID):\(sourceID)"].flatMap { match(id: $0) }
             ?? state.matches.first { $0.teamID == teamID && ($0.historySourceID == sourceID || $0.wireLocalID == sourceID) }
     }
+    func postgameAnalysisKey(for game: StoredGame) -> GameAnalysisKey {
+        if let team = game.sharedTeamID, let id = game.sharedGameID { return .shared(team: team, game: id) }
+        // A retained publication receipt identifies the official game even before a directory refresh.
+        var published: [UUID: UUID] = [:]
+        for match in state.matches where match.historySourceID == game.id || match.wireLocalID == game.id {
+            published[match.teamID] = match.id
+        }
+        for (key, id) in state.publishedSources ?? [:] where key.hasSuffix(":\(game.id)") {
+            if let team = UUID(uuidString: String(key.prefix(36))) { published[team] = id }
+        }
+        let team = game.postgameUploadTeamID.flatMap { published[$0] == nil ? nil : $0 }
+            ?? published.keys.min { $0.uuidString < $1.uuidString }
+        if let team, let id = published[team] { return .shared(team: team, game: id) }
+        return .personal(game.id)
+    }
     private func fetchMatch(teamID: UUID, gameID: UUID) async throws -> SharedMatch {
         try await service.match(teamID: teamID, gameID: gameID).isolated
     }
