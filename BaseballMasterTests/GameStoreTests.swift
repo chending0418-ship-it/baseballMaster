@@ -6494,6 +6494,14 @@ extension GameStoreTests {
         let secret = try TeamDeviceKeychain.randomSecret(), team = UUID()
         let card = SavedRecoveryCard(teamID: team, teamName: "隐私测试", token: secret, version: 2)
         XCTAssertEqual(SavedRecoveryCard.parse(card.text)?.teamID, team)
+        XCTAssertEqual(SavedRecoveryCard.parse(card.text)?.token, secret)
+        if AppLanguage.isJapanese {
+            XCTAssertTrue(card.text.contains("チーム管理用復旧カード"))
+            XCTAssertTrue(card.text.contains("チーム：" + card.teamName))
+            XCTAssertTrue(card.text.contains("観戦許可は失効します"))
+        } else {
+            XCTAssertTrue(card.text.contains("球队管理恢复卡"))
+        }
         XCTAssertEqual(SavedRecoveryCard.parse(card.code)?.token, secret)
         XCTAssertNil(SavedRecoveryCard.parse(card.code + "\n" + card.code))
         XCTAssertNil(DevicePairingLink.token(from: "https://baseballmaster.cc.evil/pair#" + secret))

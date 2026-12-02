@@ -149,7 +149,7 @@ final class TeamSharingStore: ObservableObject {
     }
     var teams: [SharedTeamSummary] { state.teams }
     var canMutate: Bool { loaded && !isBusy && state.pending == nil && !state.requiresRecoveryReview }
-    var pendingTitle: String? { state.pending?.command.title }
+    var pendingTitle: String? { state.pending.map { AppLanguage.label($0.command.title) } }
     var preservedBulkRosterDrafts: [SharedRosterChange] {
         var saved = state
         if let legacy = saved.rosterDraft, legacy.kind == "players" { saved.preserveBulkRosterDraft(legacy) }
