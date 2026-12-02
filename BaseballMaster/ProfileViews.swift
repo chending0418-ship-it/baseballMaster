@@ -380,11 +380,14 @@ struct AppAboutView: View {
                     }
                 }
 
-                Text("内置规则资料：《棒球规则 2022 版》，中国棒球协会审定。比赛判罚应以现场裁判及赛事最新规定为准。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(BMTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
+                if ChineseRulebook.url != nil {
+                    Text(verbatim: "内置规则资料：《棒球规则 2022 版》，中国棒球协会审定。比赛判罚应以现场裁判及赛事最新规定为准。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(BMTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .accessibilityIdentifier("about-chinese-rulebook")
+                }
             }
             .padding(BMTheme.horizontalPadding)
         }
@@ -463,36 +466,38 @@ struct BaseballRulesView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                NavigationLink(destination: BundledRulePDFView()) {
-                    HStack(spacing: 14) {
-                        Image(systemName: "doc.richtext.fill")
-                            .font(.system(size: 27, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 54, height: 54)
-                            .background(BMTheme.green)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("查看完整《棒球规则 2022 版》")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(BMTheme.navy)
-                            Text("中国棒球协会审定 · 229 页 · 离线阅读")
-                                .font(.system(size: 12))
+                if let url = ChineseRulebook.url {
+                    NavigationLink(destination: BundledRulePDFView(url: url)) {
+                        HStack(spacing: 14) {
+                            Image(systemName: "doc.richtext.fill")
+                                .font(.system(size: 27, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 54, height: 54)
+                                .background(BMTheme.green)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: "查看完整《棒球规则 2022 版》")
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(BMTheme.navy)
+                                Text(verbatim: "中国棒球协会审定 · 229 页 · 离线阅读")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(BMTheme.secondaryText)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
                                 .foregroundStyle(BMTheme.secondaryText)
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .foregroundStyle(BMTheme.secondaryText)
+                        .padding(15)
+                        .background(BMTheme.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16)
+                                .stroke(BMTheme.green.opacity(0.3), lineWidth: 1)
+                        }
                     }
-                    .padding(15)
-                    .background(BMTheme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 16)
-                            .stroke(BMTheme.green.opacity(0.3), lineWidth: 1)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("open-rule-pdf")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("open-rule-pdf")
 
                 Text("以下为便于现场理解的简化说明；正式比赛以现场裁判、赛事规程和最新规则为准。")
                     .font(.system(size: 12))
@@ -568,47 +573,46 @@ private struct RuleItemCard: View {
     }
 }
 
+enum ChineseRulebook {
+    static let url: URL? = {
+        // Bundle resource lookup can fall back to the development language.
+        guard Bundle.main.preferredLocalizations.first == "zh-Hans" else { return nil }
+        return Bundle.main.url(forResource: "BaseballRules2022", withExtension: "pdf", subdirectory: "zh-Hans.lproj")
+    }()
+}
+
 struct BundledRulePDFView: View {
-    private let resourceURL = Bundle.main.url(forResource: "BaseballRules2022", withExtension: "pdf")
+    private let resourceURL: URL
     @State private var searchText: String
     @State private var submittedQuery: String
     @State private var selectedResultIndex = 0
     @State private var resultCount = 0
     @FocusState private var searchFieldFocused: Bool
 
-    init(initialQuery: String = "") {
+    init(url: URL, initialQuery: String = "") {
+        self.resourceURL = url
         _searchText = State(initialValue: initialQuery)
         _submittedQuery = State(initialValue: initialQuery)
     }
 
     var body: some View {
-        Group {
-            if let resourceURL {
-                VStack(spacing: 0) {
-                    pdfSearchBar
-                    Divider()
-                    RulePDFKitView(
-                        url: resourceURL,
-                        query: submittedQuery,
-                        selectedIndex: selectedResultIndex,
-                        resultCount: $resultCount
-                    )
-                    .accessibilityIdentifier("rule-pdf-reader")
-                }
-            } else {
-                SimpleEmptyState(
-                    title: String(localized: "无法打开规则文件"),
-                    systemImage: "doc.badge.exclamationmark",
-                    message: String(localized: "内置 PDF 文件缺失，请重新安装 App。")
-                )
-            }
+        VStack(spacing: 0) {
+            pdfSearchBar
+            Divider()
+            RulePDFKitView(
+                url: resourceURL,
+                query: submittedQuery,
+                selectedIndex: selectedResultIndex,
+                resultCount: $resultCount
+            )
+            .accessibilityIdentifier("rule-pdf-reader")
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle("棒球规则 2022")
+        .navigationTitle(Text(verbatim: "棒球规则 2022"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Text("229 页")
+                Text(verbatim: "229 页")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(BMTheme.secondaryText)
                     .accessibilityIdentifier("rule-pdf-page-count")

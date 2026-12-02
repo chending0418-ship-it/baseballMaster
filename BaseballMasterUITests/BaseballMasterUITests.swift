@@ -593,8 +593,10 @@ final class BaseballMasterUITests: XCTestCase {
 
     func testRulesCategoriesAndBundledPDFCanBeOpened() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--rules-preview"]
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
+        app.buttons.matching(NSPredicate(format: "label == %@", "我的")).firstMatch.tap()
+        app.buttons["open-baseball-rules"].tap()
 
         XCTAssertTrue(app.navigationBars["棒球规则查询"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["rule-category-基础"].exists)
@@ -4622,6 +4624,11 @@ extension BaseballMasterUITests {
         for (link, title) in [("open-app-settings", "アプリ設定"), ("open-local-data", "端末内のデータ"), ("open-app-about", "このアプリについて")] {
             app.buttons[link].tap()
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), app.debugDescription)
+            if link == "open-app-about" {
+                app.swipeUp()
+                XCTAssertFalse(app.staticTexts["about-chinese-rulebook"].exists)
+                XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "2022")).firstMatch.exists)
+            }
             let capture = XCTAttachment(screenshot: app.screenshot())
             capture.name = title
             capture.lifetime = .keepAlways
@@ -4646,8 +4653,13 @@ extension BaseballMasterUITests {
         }
         XCTAssertTrue(app.navigationBars["マイページ"].waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "チーム")).firstMatch.exists)
-        app.buttons["open-baseball-rules"].tap()
+        let rules = app.buttons["open-baseball-rules"]
+        XCTAssertTrue(rules.label.contains("よく使うルールと用語"), rules.label)
+        XCTAssertFalse(rules.label.contains("PDF"))
+        rules.tap()
         XCTAssertTrue(app.navigationBars["野球規則を調べる"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["open-rule-pdf"].exists)
+        XCTAssertFalse(app.textFields["rule-pdf-search-field"].exists)
         XCTAssertTrue(app.staticTexts["フェア"].exists, app.debugDescription)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "フェア地域")).firstMatch.exists)
         let rulePage = XCTAttachment(screenshot: app.screenshot())

@@ -35,7 +35,7 @@
 		A10000000000000000000013 /* ProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* ProfileViews.swift */; };
 		A10000000000000000000F01 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000F01 /* Localizable.xcstrings */; };
 		A10000000000000000000F02 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000F02 /* InfoPlist.xcstrings */; };
-		A10000000000000000000014 /* BaseballRules2022.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014 /* BaseballRules2022.pdf */; };
+		A10000000000000000000014 /* BaseballRules2022.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F31500000000000000D0C001 /* BaseballRules2022.pdf */; };
 		A20000000000000000000001 /* GameStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* GameStoreTests.swift */; };
 		A30000000000000000000001 /* BaseballMasterUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000001 /* BaseballMasterUITests.swift */; };
 		A10000000000000000000015 /* Statistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015 /* Statistics.swift */; };
@@ -111,7 +111,7 @@
 		F10000000000000000000013 /* ProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViews.swift; sourceTree = "<group>"; };
 		F10000000000000000000F01 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		F10000000000000000000F02 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
-		F10000000000000000000014 /* BaseballRules2022.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = Resources/BaseballRules2022.pdf; sourceTree = "<group>"; };
+		F10000000000000000000014 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; name = "zh-Hans"; path = "Resources/zh-Hans.lproj/BaseballRules2022.pdf"; sourceTree = "<group>"; };
 		F20000000000000000000001 /* GameStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStoreTests.swift; sourceTree = "<group>"; };
 		F30000000000000000000001 /* BaseballMasterUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseballMasterUITests.swift; sourceTree = "<group>"; };
 		F90000000000000000000001 /* BaseballMaster.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BaseballMaster.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -224,7 +224,7 @@
 				F10000000000000000000013 /* ProfileViews.swift */,
 				F10000000000000000000F01 /* Localizable.xcstrings */,
 				F10000000000000000000F02 /* InfoPlist.xcstrings */,
-				F10000000000000000000014 /* BaseballRules2022.pdf */,
+				F31500000000000000D0C001 /* BaseballRules2022.pdf */,
 				F10000000000000000000005 /* Components.swift */,
 				F10000000000000000000006 /* MainViews.swift */,
 				F10000000000000000000007 /* SetupAndRosterViews.swift */,
@@ -483,6 +483,17 @@
 			targetProxy = D30000000000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		F31500000000000000D0C001 /* BaseballRules2022.pdf */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F10000000000000000000014 /* zh-Hans */,
+			);
+			name = BaseballRules2022.pdf;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		C00000000000000000000002 /* Debug */ = {

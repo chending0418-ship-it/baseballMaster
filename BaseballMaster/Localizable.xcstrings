@@ -1382,16 +1382,6 @@
         }
       }
     },
-    "229 页": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "229ページ"
-          }
-        }
-      }
-    },
     "30 天内可使用解散前管理员的原设备恢复档案，成员与观看权限需要重新授权。超过期限将清除档案，备份随后按保留期限到期。": {
       "localizations": {
         "ja": {
@@ -2645,16 +2635,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "退く選手に同じ選手を2回指定することはできません。"
-          }
-        }
-      }
-    },
-    "中国棒球协会审定 · 229 页 · 离线阅读": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "中国野球協会監修・中国語原文・全229ページ（オフライン対応）"
           }
         }
       }
@@ -4781,16 +4761,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "内蔵PDFが見つかりません。アプリを再インストールしてください。"
-          }
-        }
-      }
-    },
-    "内置规则资料：《棒球规则 2022 版》，中国棒球协会审定。比赛判罚应以现场裁判及赛事最新规定为准。": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "収録資料は中国棒球協会が承認した『棒球規則 2022年版』（中国語）です。実際の試合では現場の審判の判定と最新の大会規定に従ってください。"
           }
         }
       }
@@ -10420,7 +10390,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "主なルールの解説と規則の全文PDF"
+            "value": "よく使うルールと用語"
           }
         }
       }
@@ -16425,16 +16395,6 @@
         }
       }
     },
-    "查看完整《棒球规则 2022 版》": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "野球規則 2022年版を読む"
-          }
-        }
-      }
-    },
     "查看完整隐私政策": {
       "localizations": {
         "ja": {
@@ -16852,16 +16812,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "野球スコアマスターのアプリアイコン"
-          }
-        }
-      }
-    },
-    "棒球规则 2022": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "野球規則 2022年版（中国語）"
           }
         }
       }
