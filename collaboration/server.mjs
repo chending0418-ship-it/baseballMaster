@@ -371,6 +371,12 @@ export function createCollaborationServer(options = {}) {
       const url = new URL(req.url, 'http://localhost');
       const path = url.pathname;
       if(admin && (path==='/admin' || path.startsWith('/admin/'))) return await admin(req,res);
+      // The isolated team viewer and the public live service use the same translations.
+      if (path === '/livestreaming/novideo/live-language.js' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+        res.end(readFileSync(new URL('../live/public/live-language.js', import.meta.url)));
+        return;
+      }
       const asset = /^\/watch\/(index.html|watch.js|style.css|app-icon.png)?$/.exec(path);
       if (asset && req.method === 'GET') {
         const name=asset[1] || 'index.html';

@@ -47,7 +47,7 @@ struct ScheduleScoringDesk: View {
                         Button("提供双方开赛阵容") { perform { try await store.prepareScoring(key,status:status) } }
                     }
                     if let transfer = status.access.transfer {
-                        Text("等待交接给" + transfer.targetName)
+                        Text(String(localized: "等待交接给") + transfer.targetName)
                         if status.access.holdsDevice && status.access.role == "scorer" {
                             Button("交接已保存的完整比赛记录") {
                                 perform { try await store.releaseScheduledScore(key,status:status) }
@@ -61,8 +61,8 @@ struct ScheduleScoringDesk: View {
                             }
                         }
                         if let f = status.frame {
-                            Text("客队首棒：" + (f.state.awayTeam.players.first { $0.id == f.state.awayBattingOrderIDs.first }?.compactName ?? "待确认"))
-                            Text("主队先发投手：" + (f.state.homeTeam.players.first { $0.id == f.state.activeHomePitcherID }?.compactName ?? "待确认"))
+                            Text(String(localized: "客队首棒：") + (f.state.awayTeam.players.first { $0.id == f.state.awayBattingOrderIDs.first }?.compactName ?? String(localized: "待确认")))
+                            Text(String(localized: "主队先发投手：") + (f.state.homeTeam.players.first { $0.id == f.state.activeHomePitcherID }?.compactName ?? String(localized: "待确认")))
                         }
                     }
                     if status.access.role == "lineup" { lineupControls(status) }
@@ -83,9 +83,9 @@ struct ScheduleScoringDesk: View {
         .sheet(isPresented:$editingAssignment) {
             NavigationStack {
                 Form {
-                    memberPicker("整场或局面记录员", selection:$scorer, excluding:nil)
+                    memberPicker(String(localized: "整场或局面记录员"), selection:$scorer, excluding:nil)
                     if local?.status == .scheduled && status?.version == 0 { Text("保存指派时，将提供本场双方名单与比赛规则。").font(.footnote) }
-                    if scorer != nil { memberPicker("阵容记录员（可选）", selection:$lineup, excluding:scorer) }
+                    if scorer != nil { memberPicker(String(localized: "阵容记录员（可选）"), selection:$lineup, excluding:scorer) }
                     if let message { Text(message) }
                 }
                 .onChange(of:scorer) { _ in if scorer == nil || scorer == lineup { lineup = nil } }
@@ -97,7 +97,7 @@ struct ScheduleScoringDesk: View {
                         editingAssignment = false
                         if local?.status == .scheduled, let status, status.version == 0 {
                             do { try await store.prepareScoring(key,status:status) }
-                            catch { message = "指派已保存。开赛阵容尚待提供：" + error.localizedDescription }
+                            catch { message = String(localized: "指派已保存。开赛阵容尚待提供：") + error.localizedDescription }
                         }
                     } }.disabled(busy) }
                 }
@@ -135,12 +135,12 @@ struct ScheduleScoringDesk: View {
     @ViewBuilder private func lineupControls(_ s: ScheduleScoringStatus) -> some View {
         Section("阵容记录") {
             if let pending = s.proposal {
-                Text("已提交，等待记分设备同步：" + pending.lineup.changes.joined(separator:"、"))
+                Text(String(localized: "已提交，等待记分设备同步：") + pending.lineup.changes.joined(separator:"、"))
             } else if let receipt = s.receipt {
                 Text(receipt.applied ? "上次阵容调整已生效" : "上次调整已退回，请按最新局面重新选择")
             }
             if draft != nil {
-                Text(draft?.proposal.lineup.changes.joined(separator:"、") ?? "本机有待提交的阵容草稿")
+                Text(draft?.proposal.lineup.changes.joined(separator:"、") ?? String(localized: "本机有待提交的阵容草稿"))
                 Button("放弃本机草稿",role:.destructive) { discardDraft = true }
                 Button("重试提交") { perform { try await store.submitScheduleDraft(key,status:s) } }
             }
@@ -154,7 +154,7 @@ struct ScheduleScoringDesk: View {
                     }
                     if s.proposal == nil && draft == nil {
                         ForEach([false,true],id:\.self) { home in
-                            Button((home ? f.state.homeTeam.name : f.state.awayTeam.name) + " · 管理阵容") {
+                            Button((home ? f.state.homeTeam.name : f.state.awayTeam.name) + String(localized: " · 管理阵容")) {
                                 edit = RemoteLineupEdit(draft:LiveLineupDraft(game:f.state,isHomeTeam:home,
                                     allowsTwoWayPlayer:f.rules.twoWayPlayerEnabled,isPregame:f.pregame),
                                     version:s.version,lastPlay:f.lastPlay,epoch:s.access.epoch,sharedRosterID:home == f.isHome ? key.team : nil)
@@ -222,7 +222,7 @@ struct ScheduleScoreSync: View {
             } }
             Button("返回核对",role:.cancel) {}
         } message: { _ in
-            Text("首棒：" + store.game.currentBatter.compactName + "　先发投手：" + store.game.currentPitcher.compactName)
+            Text(String(localized: "首棒：") + store.game.currentBatter.compactName + String(localized: "　先发投手：") + store.game.currentPitcher.compactName)
         }
         .task(id:scenePhase) {
             guard scenePhase == .active else { return }

@@ -15,7 +15,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const TTL = 10 * 60 * 1000;
 
 export function validInput(input) {
-  if (!record(input, ['scope', 'games', 'players']) || !scopes.has(input.scope)
+  if (!record(input, ['scope', 'games', 'players', 'reportLanguage']) || !scopes.has(input.scope)
+      || (input.reportLanguage !== undefined && input.reportLanguage !== 'ja')
       || !Array.isArray(input.games) || input.games.length < 1 || input.games.length > 1000
       || (input.scope === 'single' && input.games.length !== 1)
       || !Array.isArray(input.players) || input.players.length > 200) return false;
@@ -38,12 +39,12 @@ export function validInput(input) {
     && Array.isArray(g.events) && g.events.length <= (input.scope === 'single' ? 18 : 3) && g.events.every(event));
 }
 
-const systemPrompt = [
+const systemPrompt = language => [
   '你是棒球及垒球记录分析员。只使用请求中的结构化赛果、统计和局面。',
   'games 按时间从早到晚。away、home 是逐局得分，totals 依次为客队 R/H/E、主队 R/H/E。ownHome 是本队是否主队；缺省时使用主客队称呼。',
   'players 的 side 为 0 客队、1 主队、2 本队。batting 依次为 PA、AB、H、TB、R、RBI、BB、HBP、SO、SB、CS；pitching 依次为出局数、BF、H、R、ER、BB、SO、用球、好球；fielding 依次为 PO、A、E、参与双杀。',
   '事件 before、after 依次为局、上半局标记、出局数、垒况位图（一垒=1，二垒=2，三垒=4）、坏球、好球。beforeScore/afterScore 分别是客、主队比赛总分。事件列表摘录了部分局面。勿补造未记录过程、技术动作、心理、原因或赛果。incomplete 表示过程或个别统计记录不全，pending 表示该条过程待确认。请求中的比赛均已在记录端结束；资料不全时说明具体限制，勿推断比赛仍在进行。',
-  '输出简体中文的 JSON 对象，格式 {"overview":"总评","situations":["关键局面或赛季趋势"],"players":[{"id":"P1","evaluation":"观察与建议"}],"mvp":{"id":"P1","reason":"有记录支撑的理由"}}。',
+  (language === 'ja' ? 'すべての説明文を、野球・ソフトボールで使われる自然な日本語で書いてください。JSONのキーと選手コードはそのまま使用してください。' : '所有正文使用简体中文。') + '输出 JSON 对象，格式 {"overview":"总评","situations":["关键局面或赛季趋势"],"players":[{"id":"P1","evaluation":"观察与建议"}],"mvp":{"id":"P1","reason":"有记录支撑的理由"}}。',
   '面向球员和教练，用自然的棒球术语。综述两三句，先给比分或战绩，再给主要发现。只挑有证据、值得复盘的关键局面或走势，一条只讲一个重点。勿输出字段名或原始事件代码，避免在不同段落复述相同细节。',
   'MVP 理由用一句话写最有说服力的具体贡献，省去已出现在姓名栏的球员代号。',
   '每名送入的球员都返回一条简洁评价，数据不足就说明。MVP 按贡献评估；赛季或筛选只从本队评选，不能仅看一个累积指标。无法支持评选时 mvp 为 null。',
@@ -123,7 +124,7 @@ export function createGameAnalysis({ apiKey, baseURL = 'https://api.vveai.com/v1
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model, response_format: { type: 'json_object' },
-        messages: [{ role: 'system', content: single ? systemPrompt + '\n' + singleGamePrompt : systemPrompt },
+        messages: [{ role: 'system', content: systemPrompt(input.reportLanguage) + (single ? '\n' + singleGamePrompt : '') },
           { role: 'user', content: JSON.stringify(facts) }],
       })
     });

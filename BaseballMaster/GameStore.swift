@@ -1353,23 +1353,23 @@ final class GameStore: ObservableObject {
             guard game.outs < 2,
                   game.baseRunners[.first] != nil,
                   game.baseRunners[.second] != nil else {
-                return "内野高飞必死只适用于一、二垒有跑者（或满垒）且不足两出局。"
+                return String(localized: "内野高飞必死只适用于一、二垒有跑者（或满垒）且不足两出局。")
             }
         case .doublePlay:
             guard game.outs <= 1, !game.baseRunners.isEmpty else {
-                return "当前局面无法形成双杀。"
+                return String(localized: "当前局面无法形成双杀。")
             }
         case .triplePlay:
             guard game.outs == 0, game.baseRunners.count >= 2 else {
-                return "三杀需要零出局且至少两名跑者在垒。"
+                return String(localized: "三杀需要零出局且至少两名跑者在垒。")
             }
         case .sacrificeFly:
             guard game.outs < 2, game.baseRunners[.third] != nil else {
-                return "牺牲高飞需要不足两出局且三垒有跑者。"
+                return String(localized: "牺牲高飞需要不足两出局且三垒有跑者。")
             }
         case .sacrificeBunt:
             guard game.outs < 2, !game.baseRunners.isEmpty else {
-                return "牺牲触击需要不足两出局且垒上有跑者。"
+                return String(localized: "牺牲触击需要不足两出局且垒上有跑者。")
             }
         default:
             break
@@ -1382,7 +1382,7 @@ final class GameStore: ObservableObject {
         includesBatter: Bool
     ) -> String? {
         guard Set(decisions.map(\.player.id)).count == decisions.count else {
-            return "同一名球员不能在一次记录中出现两次。"
+            return String(localized: "同一名球员不能在一次记录中出现两次。")
         }
         let baseDecisions = decisions.filter {
             if case .base = $0.origin { return true }
@@ -1391,15 +1391,15 @@ final class GameStore: ObservableObject {
         let expectedRunnerIDs = Set(game.baseRunners.values.map(\.id))
         let recordedRunnerIDs = Set(baseDecisions.map(\.player.id))
         guard expectedRunnerIDs == recordedRunnerIDs else {
-            return "跑者名单与记录前的垒上局面不一致。"
+            return String(localized: "跑者名单与记录前的垒上局面不一致。")
         }
         for decision in baseDecisions {
             guard case .base(let base) = decision.origin,
                   game.baseRunners[base]?.id == decision.player.id else {
-                return "\(decision.player.name) 的起始垒位与现场局面不一致。"
+                return String(localized: "\(decision.player.name) 的起始垒位与现场局面不一致。")
             }
             guard availableDestinations(for: decision).contains(decision.destination) else {
-                return "\(decision.player.name) 不能从\(base.title)移动到该位置。"
+                return String(localized: "\(decision.player.name) 不能从\(base.title)移动到该位置。")
             }
         }
         let batterDecisions = decisions.filter {
@@ -1410,21 +1410,21 @@ final class GameStore: ObservableObject {
             guard batterDecisions.count == 1,
                   batterDecisions[0].player.id == game.currentBatter.id,
                   availableDestinations(for: batterDecisions[0]).contains(batterDecisions[0].destination) else {
-                return "打者结果与当前棒次不一致。"
+                return String(localized: "打者结果与当前棒次不一致。")
             }
         } else if !batterDecisions.isEmpty {
-            return "独立跑垒事件不能同时改变打者。"
+            return String(localized: "独立跑垒事件不能同时改变打者。")
         }
         let destinationBases = decisions.compactMap { decision -> Base? in
             if case .base(let base) = decision.destination { return base }
             return nil
         }
         guard Set(destinationBases).count == destinationBases.count else {
-            return "同一个垒位不能同时站两名跑者。"
+            return String(localized: "同一个垒位不能同时站两名跑者。")
         }
         let newOuts = decisions.filter { $0.destination == .out }.count
         guard game.outs + newOuts <= 3 else {
-            return "这次记录会产生超过三个出局。"
+            return String(localized: "这次记录会产生超过三个出局。")
         }
         return nil
     }
@@ -2528,19 +2528,19 @@ final class GameStore: ObservableObject {
         for event: ScoringEventRecord
     ) -> String? {
         guard let batterMovement = event.runnerMovements.first(where: { $0.origin == RunnerOrigin.batter.title }) else {
-            return "这条待确认记录缺少打者去向，无法安全修改统计结果。"
+            return String(localized: "这条待确认记录缺少打者去向，无法安全修改统计结果。")
         }
         let batterWasOut = batterMovement.destination == RunnerDestination.out.title
         let outcomeRequiresBatterOut = outcome.recordedOuts > 0
             && ![.doublePlay, .triplePlay, .runnerTagOut].contains(outcome)
         if outcomeRequiresBatterOut && !batterWasOut {
-            return "打者在原记录中安全上垒，不能复核为打者出局。请先修正该事件的局面结果。"
+            return String(localized: "打者在原记录中安全上垒，不能复核为打者出局。请先修正该事件的局面结果。")
         }
         if (outcome.isHit || [.error, .fieldersChoice].contains(outcome)) && batterWasOut {
-            return "打者在原记录中出局，不能复核为安全上垒。请先修正该事件的局面结果。"
+            return String(localized: "打者在原记录中出局，不能复核为安全上垒。请先修正该事件的局面结果。")
         }
         if outcome == .homeRun, batterMovement.destination != RunnerDestination.score.title {
-            return "本垒打要求打者在该事件中得分。请先修正该事件的局面结果。"
+            return String(localized: "本垒打要求打者在该事件中得分。请先修正该事件的局面结果。")
         }
         return nil
     }
@@ -3332,7 +3332,7 @@ final class GameStore: ObservableObject {
               Set(assignments.map(\.playerID)).count == assignments.count,
               assignments.allSatisfy({ a in team.players.contains { $0.id == a.playerID } }),
               defense.contains(.pitcher), rules.fieldersCount < 2 || defense.contains(.catcher) else {
-            return "\(team.shortName)的打序或守备不完整；须有 \(rules.fieldersCount) 名不同守位的球员。"
+            return String(localized: "\(team.shortName)的打序或守备不完整；须有 \(rules.fieldersCount) 名不同守位的球员。")
         }
         return nil
     }
@@ -3377,6 +3377,7 @@ final class GameStore: ObservableObject {
         actionErrorMessage = nil
         beginAtomicAction()
         activeGameID = nil
+        games[index].recordingLanguage = games[index].recordingLanguage ?? StoredGame.currentRecordingLanguage
         games[index].status = .ongoing
         games[index].openingPitchRecorded = false
         games[index].startedAt = nil
@@ -3450,6 +3451,7 @@ final class GameStore: ObservableObject {
         games[index].rules = rules.lockedForGame
         games[index].lineup = orderedLineup
         games[index].secondaryLineup = opponentLineup
+        games[index].recordingLanguage = games[index].recordingLanguage ?? StoredGame.currentRecordingLanguage
         games[index].status = .ongoing
         games[index].openingPitchRecorded = false
         games[index].startedAt = nil
@@ -3513,6 +3515,7 @@ final class GameStore: ObservableObject {
         games[index].rules = rules.lockedForGame
         games[index].lineup = awayLineup
         games[index].secondaryLineup = homeLineup
+        games[index].recordingLanguage = games[index].recordingLanguage ?? StoredGame.currentRecordingLanguage
         games[index].status = .ongoing
         games[index].openingPitchRecorded = false
         games[index].startedAt = nil
@@ -4310,7 +4313,7 @@ final class GameStore: ObservableObject {
             let event = events[index]
             if let before = event.beforeSituation {
                 if let issue = snapshotValidationError(before) {
-                    return "第 \(index + 1) 条“\(event.title)”的修改前局面无效：\(issue)"
+                    return String(localized: "第 \(index + 1) 条“\(event.title)”的修改前局面无效：\(issue)")
                 }
                 if let expectedSituation, expectedSituation != before {
                     // Events written before structured timeline V2 did not carry
@@ -4318,26 +4321,26 @@ final class GameStore: ObservableObject {
                     // as a new replay checkpoint instead of blocking migration.
                     let isLegacy = event.logEntryID == nil
                     if !isLegacy {
-                        return "第 \(index + 1) 条“\(event.title)”与上一条记录的局面不衔接。"
+                        return String(localized: "第 \(index + 1) 条“\(event.title)”与上一条记录的局面不衔接。")
                     }
                 }
             } else if expectedSituation != nil, event.logEntryID != nil {
-                return "第 \(index + 1) 条“\(event.title)”缺少修改前局面。"
+                return String(localized: "第 \(index + 1) 条“\(event.title)”缺少修改前局面。")
             }
 
             guard let after = event.afterSituation else {
                 if event.logEntryID != nil {
-                    return "第 \(index + 1) 条“\(event.title)”缺少修改后局面。"
+                    return String(localized: "第 \(index + 1) 条“\(event.title)”缺少修改后局面。")
                 }
                 continue
             }
             if let issue = snapshotValidationError(after) {
-                return "第 \(index + 1) 条“\(event.title)”的修改后局面无效：\(issue)"
+                return String(localized: "第 \(index + 1) 条“\(event.title)”的修改后局面无效：\(issue)")
             }
             if event.category != .correction,
                let before = event.beforeSituation,
                after.inning < before.inning {
-                return "第 \(index + 1) 条“\(event.title)”造成局次倒退。"
+                return String(localized: "第 \(index + 1) 条“\(event.title)”造成局次倒退。")
             }
             expectedSituation = after
         }
@@ -4345,33 +4348,33 @@ final class GameStore: ObservableObject {
     }
 
     private func snapshotValidationError(_ snapshot: GameSituationSnapshot) -> String? {
-        guard snapshot.inning >= 1 else { return "局数必须大于零" }
+        guard snapshot.inning >= 1 else { return String(localized: "局数必须大于零") }
         // A pitch event is stored before its automatic walk/strikeout event,
         // so 4 balls and 3 strikes are valid transient snapshots in the event
         // chain even though they are never left as the live editable count.
         guard (0...4).contains(snapshot.balls),
               (0...3).contains(snapshot.strikes),
               (0...2).contains(snapshot.outs) else {
-            return "球数或出局数超过合法范围"
+            return String(localized: "球数或出局数超过合法范围")
         }
         guard snapshot.homeRunsByInning.count >= snapshot.inning,
               snapshot.awayRunsByInning.count >= snapshot.inning,
               snapshot.homeRunsByInning.allSatisfy({ $0 >= 0 }),
               snapshot.awayRunsByInning.allSatisfy({ $0 >= 0 }) else {
-            return "逐局比分与当前局次不一致"
+            return String(localized: "逐局比分与当前局次不一致")
         }
         let runnerIDs = snapshot.baseRunners.map(\.playerID)
         guard Set(runnerIDs).count == runnerIDs.count,
               Set(snapshot.baseRunners.map(\.base)).count == snapshot.baseRunners.count else {
-            return "存在重复跑者或垒位冲突"
+            return String(localized: "存在重复跑者或垒位冲突")
         }
         let battingTeam = snapshot.isTop ? game.awayTeam : game.homeTeam
         guard runnerIDs.allSatisfy({ id in battingTeam.players.contains(where: { $0.id == id }) }) else {
-            return "垒上存在不属于进攻方的球员"
+            return String(localized: "垒上存在不属于进攻方的球员")
         }
         for (order, team) in [(snapshot.homeBattingOrderIDs, game.homeTeam), (snapshot.awayBattingOrderIDs, game.awayTeam)] {
             if let order, order.isEmpty || Set(order).count != order.count || !Set(order).isSubset(of: Set(team.players.map(\.id))) {
-                return "棒次包含重复或不属于该队的球员"
+                return String(localized: "棒次包含重复或不属于该队的球员")
             }
         }
         let battingOrderCount = snapshot.isTop
@@ -4381,12 +4384,12 @@ final class GameStore: ObservableObject {
         guard battingOrderCount > 0,
               batterIndex >= 0,
               batterIndex < battingOrderCount else {
-            return "当前打者不在有效棒次内"
+            return String(localized: "当前打者不在有效棒次内")
         }
         if let pitcherID = snapshot.isTop ? snapshot.activeHomePitcherID : snapshot.activeAwayPitcherID {
             let fieldingTeam = snapshot.isTop ? game.homeTeam : game.awayTeam
             guard fieldingTeam.players.contains(where: { $0.id == pitcherID }) else {
-                return "当前投手不属于防守方"
+                return String(localized: "当前投手不属于防守方")
             }
         }
         return nil
@@ -5031,7 +5034,7 @@ final class GameStore: ObservableObject {
 
     func advanceLiveProjectionRevision(for id: UUID, matching revision: Int) throws -> StoredGame {
         guard !requiresDataRecovery, let index = games.firstIndex(where: { $0.id == id }), (games[index].revision ?? 0) == revision else {
-            throw LiveError.message("直播资料升级暂未保存，请重试。")
+            throw LiveError.message(String(localized: "直播资料升级暂未保存，请重试。"))
         }
         var next = games[index]
         next.revision = revision + 1
@@ -5071,7 +5074,7 @@ final class GameStore: ObservableObject {
 
     func restorePreSharingCopy(_ stored: StoredGame, replacing sharedID: UUID) throws {
         guard stored.sharedGameID == nil, games.first(where: { $0.id == stored.id })?.sharedGameID == sharedID else {
-            throw TeamServiceError.message("比赛来源不一致，已保留本机记录，请核对。")
+            throw TeamServiceError.message(String(localized: "比赛来源不一致，已保留本机记录，请核对。"))
         }
         try persistenceStore.upsertGame(stored)
         withSuspendedCurrentPersistence {
@@ -5113,7 +5116,7 @@ final class GameStore: ObservableObject {
         if let index {
             let existing = games[index]
             guard existing.sharedGameID != nil, existing.sharedGameID == stored.sharedGameID else {
-                throw TeamServiceError.message("比赛来源不一致，已保留本机记录，请核对。")
+                throw TeamServiceError.message(String(localized: "比赛来源不一致，已保留本机记录，请核对。"))
             }
             if existing == stored { return }
         }

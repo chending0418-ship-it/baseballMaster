@@ -4604,3 +4604,67 @@ extension BaseballMasterUITests {
         }
     }
 }
+
+extension BaseballMasterUITests {
+    @MainActor
+    func testJapaneseSetupSettingsDataAndHelp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launch()
+        app.buttons["start-new-game"].tap()
+        XCTAssertTrue(app.navigationBars["新しい試合"].waitForExistence(timeout: 5))
+        let setup = XCTAttachment(screenshot: app.screenshot())
+        setup.name = "Japanese setup"
+        setup.lifetime = .keepAlways
+        add(setup)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", "マイページ")).firstMatch.tap()
+        for (link, title) in [("open-app-settings", "アプリ設定"), ("open-local-data", "端末内のデータ"), ("open-app-about", "このアプリについて")] {
+            app.buttons[link].tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), app.debugDescription)
+            let capture = XCTAttachment(screenshot: app.screenshot())
+            capture.name = title
+            capture.lifetime = .keepAlways
+            add(capture)
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
+    func testJapaneseNavigationAndPitchControls() throws {
+        let app = XCUIApplication()
+        let language = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launchArguments = language
+        app.launch()
+        for tab in ["試合", "チーム", "成績", "マイページ"] {
+            let button = app.buttons.matching(NSPredicate(format: "label == %@", tab)).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 6), app.debugDescription)
+            button.tap()
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = "Japanese " + tab
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        XCTAssertTrue(app.navigationBars["マイページ"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "チーム")).firstMatch.exists)
+        app.buttons["open-baseball-rules"].tap()
+        XCTAssertTrue(app.navigationBars["野球規則を調べる"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["フェア"].exists, app.debugDescription)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "フェア地域")).firstMatch.exists)
+        let rulePage = XCTAttachment(screenshot: app.screenshot())
+        rulePage.name = "Japanese rules"; rulePage.lifetime = .keepAlways; add(rulePage)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["open-practice-inning"].tap()
+        app.buttons["start-practice-inning"].tap()
+        let ball = app.buttons["pitch-坏球"]
+        XCTAssertTrue(ball.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(ball.label, "ボール")
+        XCTAssertEqual(app.buttons["pitch-看振"].label, "見逃し")
+        XCTAssertEqual(app.buttons["pitch-挥空"].label, "空振り")
+        XCTAssertEqual(app.buttons["pitch-界外"].label, "ファウル")
+        XCTAssertTrue(ball.isHittable)
+        let scoring = XCTAttachment(screenshot: app.screenshot())
+        scoring.name = "Japanese scoring"; scoring.lifetime = .keepAlways; add(scoring)
+        ball.tap()
+        XCTAssertTrue(ball.exists)
+    }
+}

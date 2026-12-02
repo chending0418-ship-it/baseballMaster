@@ -75,9 +75,9 @@ final class ReportPDFCanvas {
             // An abbreviated running header never consumes the table's page area.
             draw(String(contextLabel.prefix(72)), x: margin, y: 49, width: width, size: 8, color: secondary)
         }
-        let footer = "BaseballMaster  |  本地记录导出  |  \(Self.dateText(generatedAt, includesTime: true))"
+        let footer = String(localized: "BaseballMaster  |  本地记录导出  |  \(Self.dateText(generatedAt, includesTime: true))")
         draw(footer, x: margin, y: size.height - 24, width: width - 100, size: 8, color: secondary)
-        draw("第 \(pageNumber) 页", x: size.width - margin - 90, y: size.height - 24, width: 90, size: 8, color: secondary, alignment: .right)
+        draw(String(localized: "第 \(pageNumber) 页"), x: size.width - margin - 90, y: size.height - 24, width: 90, size: 8, color: secondary, alignment: .right)
         y = pageNumber == 1 ? 62 : 70
     }
 
@@ -89,7 +89,7 @@ final class ReportPDFCanvas {
         UIColor(red: 0.83, green: 0.87, blue: 0.85, alpha: 1).setFill()
         context.fill(CGRect(x: margin, y: size.height - 52, width: width, height: 0.5))
         drawBrandAsset("ReportBaseballMasterSignoff", y: size.height - 44, height: 10)
-        draw("第 \(pageNumber) 页", x: size.width - margin - 90, y: size.height - 45,
+        draw(String(localized: "第 \(pageNumber) 页"), x: size.width - margin - 90, y: size.height - 45,
              width: 90, size: 9, color: secondary, alignment: .right)
         if pageNumber > 1 {
             draw(wrapped(contextLabel, width: width, size: 9, bold: false).first ?? "",
@@ -114,7 +114,7 @@ final class ReportPDFCanvas {
 
     static func dateText(_ date: Date, includesTime: Bool = false, timeZone: TimeZone = .current) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.locale = AppLanguage.locale
         formatter.timeZone = timeZone
         formatter.dateFormat = includesTime ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd"
         return formatter.string(from: date)
@@ -177,7 +177,7 @@ final class ReportPDFCanvas {
         for line in lines {
             if y + 17 > bottom {
                 newPage()
-                paragraph(title + " (续)", size: 11, bold: true)
+                paragraph(title + String(localized: " (续)"), size: 11, bold: true)
             }
             draw(line, x: margin, y: y, width: width, size: 11, color: navy)
             y += 17
@@ -217,7 +217,7 @@ final class ReportPDFCanvas {
         let headerHeight: CGFloat = compact ? 22 : 24
 
         func drawHeader(continued: Bool) {
-            let heading = title + (continued ? " (续)" : "")
+            let heading = title + (continued ? String(localized: " (续)") : "")
             let headingHeight = CGFloat(wrapped(heading, width: width, size: 12, bold: true).count) * 18 + 7
             ensure(min(bottom - 70, headingHeight + headerHeight + leading + padding * 2))
             paragraph(heading, size: 12, bold: true)
@@ -237,7 +237,7 @@ final class ReportPDFCanvas {
         drawHeader(continued: false)
         if rows.isEmpty {
             y += 6
-            paragraph("暂无符合当前范围的记录。", size: 9, muted: true)
+            paragraph(String(localized: "暂无符合当前范围的记录。"), size: 9, muted: true)
             return
         }
         for (rowIndex, row) in rows.enumerated() {
@@ -292,13 +292,13 @@ final class ReportPDFCanvas {
     func situationPair(before: GameSituationSnapshot?, after: GameSituationSnapshot?, game: GameState) {
         ensure(138)
         let cardWidth = (width - 14) / 2
-        for (index, item) in [("打席前", before), ("打席后 / 后续局面", after)].enumerated() {
+        for (index, item) in [(String(localized: "打席前"), before), (String(localized: "打席后 / 后续局面"), after)].enumerated() {
             let x = margin + CGFloat(index) * (cardWidth + 14)
             UIColor(red: 0.94, green: 0.96, blue: 0.95, alpha: 1).setFill()
             context.fill(CGRect(x: x, y: y, width: cardWidth, height: 125))
             draw(item.0, x: x + 12, y: y + 8, width: cardWidth - 24, size: 10, bold: true, color: green)
             guard let snapshot = item.1 else {
-                draw("此局面未记录", x: x + 12, y: y + 48, width: cardWidth - 24, size: 12, color: secondary)
+                draw(String(localized: "此局面未记录"), x: x + 12, y: y + 48, width: cardWidth - 24, size: 12, color: secondary)
                 continue
             }
             let center = CGPoint(x: x + 66, y: y + 77)
@@ -318,13 +318,13 @@ final class ReportPDFCanvas {
             }
             let textX = x + 120
             let textWidth = cardWidth - 132
-            let score = "\(snapshot.inning)局\(snapshot.isTop ? "上" : "下")  ·  比分 \(snapshot.awayRunsByInning.reduce(0,+)) : \(snapshot.homeRunsByInning.reduce(0,+))"
+            let score = String(localized: "\(snapshot.inning)局\(snapshot.isTop ? String(localized: "上") : String(localized: "下"))  ·  比分 \(snapshot.awayRunsByInning.reduce(0,+)) : \(snapshot.homeRunsByInning.reduce(0,+))")
             draw(score, x: textX, y: y + 31, width: textWidth, size: 10, bold: true, color: navy)
             draw("B \(snapshot.balls)   S \(snapshot.strikes)   O \(snapshot.outs)", x: textX, y: y + 49, width: textWidth, size: 11, bold: true, color: navy)
             for (baseIndex, base) in Base.allCases.enumerated() {
                 let runner = snapshot.baseRunners.first { $0.base == base }
                 let name = runner.flatMap { runner in (game.homeTeam.players + game.awayTeam.players).first { $0.id == runner.playerID } }?.name
-                let label = "\(base.title)：\(name ?? (runner == nil ? "空" : "历史球员"))"
+                let label = "\(base.title)：\(name ?? (runner == nil ? String(localized: "空") : String(localized: "历史球员")))"
                 let lines = wrapped(label, width: textWidth, size: 8, bold: false)
                 draw(lines.first ?? label, x: textX, y: y + 69 + CGFloat(baseIndex) * 15, width: textWidth, size: 8, color: navy)
             }
@@ -338,9 +338,9 @@ final class ReportPDFCanvas {
 
     private func wrapped(_ text: String, width: CGFloat, size: CGFloat, bold: Bool) -> [String] {
         let font = font(size: size, bold: bold)
-        if style == .scorekeeper {
+        if style == .scorekeeper || AppLanguage.isJapanese {
             return text.components(separatedBy: .newlines).flatMap {
-                chineseLines($0, width: width, font: font)
+                typesetLines($0, width: width, font: font)
             }
         }
 
@@ -359,10 +359,10 @@ final class ReportPDFCanvas {
         return result.isEmpty ? [""] : result
     }
 
-    private func chineseLines(_ paragraph: String, width: CGFloat, font: UIFont) -> [String] {
+    private func typesetLines(_ paragraph: String, width: CGFloat, font: UIFont) -> [String] {
         guard !paragraph.isEmpty else { return [""] }
         let attributed = NSAttributedString(string: paragraph, attributes: [
-            .font: font, NSAttributedString.Key(kCTLanguageAttributeName as String): "zh-Hans"
+            .font: font, NSAttributedString.Key(kCTLanguageAttributeName as String): AppLanguage.isJapanese ? "ja" : "zh-Hans"
         ])
         let typesetter = CTTypesetterCreateWithAttributedString(attributed)
         let content = paragraph as NSString

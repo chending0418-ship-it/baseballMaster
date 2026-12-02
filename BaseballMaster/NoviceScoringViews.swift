@@ -71,30 +71,30 @@ struct ObservationCause: Identifiable {
         switch arrival {
         case .out:
             var values = [
-                ObservationCause(title: "球被接住", detail: "飞球或平飞球被接杀", outcome: .flyOut, asksForFielder: true),
-                ObservationCause(title: "平飞球接杀", detail: "强劲平飞球被直接接住", outcome: .lineOut, asksForFielder: true),
-                ObservationCause(title: "界外飞球接杀", detail: "界外区飞球被接住", outcome: .foulFlyOut, asksForFielder: true),
-                ObservationCause(title: "打者未到一垒前出局", detail: "传一垒、封杀或触杀打者跑者", outcome: .groundOut, asksForFielder: true)
+                ObservationCause(title: String(localized: "球被接住"), detail: String(localized: "飞球或平飞球被接杀"), outcome: .flyOut, asksForFielder: true),
+                ObservationCause(title: String(localized: "平飞球接杀"), detail: String(localized: "强劲平飞球被直接接住"), outcome: .lineOut, asksForFielder: true),
+                ObservationCause(title: String(localized: "界外飞球接杀"), detail: String(localized: "界外区飞球被接住"), outcome: .foulFlyOut, asksForFielder: true),
+                ObservationCause(title: String(localized: "打者未到一垒前出局"), detail: String(localized: "传一垒、封杀或触杀打者跑者"), outcome: .groundOut, asksForFielder: true)
             ]
             if hasRunnersOnFirstAndSecond && outs < 2 {
                 values.append(ObservationCause(
-                    title: "内野高飞必死",
-                    detail: "打者立即出局，跑者仍按现场结果确认",
+                    title: String(localized: "内野高飞必死"),
+                    detail: String(localized: "打者立即出局，跑者仍按现场结果确认"),
                     outcome: .infieldFly,
                     asksForFielder: true
                 ))
             }
             if hasRunners && outs < 2 {
-                values.append(ObservationCause(title: "一次出了两人", detail: "这一球形成双杀", outcome: .doublePlay, asksForFielder: true))
-                values.append(ObservationCause(title: "触击推进跑者", detail: "打者出局，跑者推进", outcome: .sacrificeBunt, asksForFielder: false))
+                values.append(ObservationCause(title: String(localized: "一次出了两人"), detail: String(localized: "这一球形成双杀"), outcome: .doublePlay, asksForFielder: true))
+                values.append(ObservationCause(title: String(localized: "触击推进跑者"), detail: String(localized: "打者出局，跑者推进"), outcome: .sacrificeBunt, asksForFielder: false))
             }
             if hasRunners && outs == 0 {
-                values.append(ObservationCause(title: "一次出了三人", detail: "这一球形成三杀", outcome: .triplePlay, asksForFielder: true))
+                values.append(ObservationCause(title: String(localized: "一次出了三人"), detail: String(localized: "这一球形成三杀"), outcome: .triplePlay, asksForFielder: true))
             }
             if hasRunnerOnThird && outs < 2 {
-                values.append(ObservationCause(title: "接杀后跑者得分", detail: "高飞球接杀，跑者回本垒", outcome: .sacrificeFly, asksForFielder: false))
+                values.append(ObservationCause(title: String(localized: "接杀后跑者得分"), detail: String(localized: "高飞球接杀，跑者回本垒"), outcome: .sacrificeFly, asksForFielder: false))
             }
-            values.append(ObservationCause(title: "我不确定", detail: "先记出局，赛后再确认", outcome: .pendingOut, asksForFielder: false))
+            values.append(ObservationCause(title: String(localized: "我不确定"), detail: String(localized: "先记出局，赛后再确认"), outcome: .pendingOut, asksForFielder: false))
             return values
 
         case .first, .second, .third:
@@ -105,18 +105,18 @@ struct ObservationCause: Identifiable {
             default: .single
             }
             return [
-                ObservationCause(title: "正常打上垒", detail: "守备没有明显失误", outcome: hit, asksForFielder: false),
-                ObservationCause(title: "守备没处理好", detail: "漏接、漏传或传球失误", outcome: .error, asksForFielder: true),
-                ObservationCause(title: "杀了其他跑者", detail: "守备选择让打者上垒", outcome: .fieldersChoice, asksForFielder: true),
-                ObservationCause(title: "触杀其他跑者", detail: "打者安全，其他跑者被触杀", outcome: .runnerTagOut, asksForFielder: true),
-                ObservationCause(title: "我不确定", detail: "先保存垒况，赛后再确认", outcome: .pending, asksForFielder: false)
+                ObservationCause(title: String(localized: "正常打上垒"), detail: String(localized: "守备没有明显失误"), outcome: hit, asksForFielder: false),
+                ObservationCause(title: String(localized: "守备没处理好"), detail: String(localized: "漏接、漏传或传球失误"), outcome: .error, asksForFielder: true),
+                ObservationCause(title: String(localized: "杀了其他跑者"), detail: String(localized: "守备选择让打者上垒"), outcome: .fieldersChoice, asksForFielder: true),
+                ObservationCause(title: String(localized: "触杀其他跑者"), detail: String(localized: "打者安全，其他跑者被触杀"), outcome: .runnerTagOut, asksForFielder: true),
+                ObservationCause(title: String(localized: "我不确定"), detail: String(localized: "先保存垒况，赛后再确认"), outcome: .pending, asksForFielder: false)
             ]
 
         case .score:
             return [
-                ObservationCause(title: "本垒打", detail: "打出围墙或场内跑完全场", outcome: .homeRun, asksForFielder: false),
-                ObservationCause(title: "守备连续失误", detail: "因为守备处理问题跑回本垒", outcome: .error, asksForFielder: true),
-                ObservationCause(title: "我不确定", detail: "先记录得分，赛后再确认", outcome: .pending, asksForFielder: false)
+                ObservationCause(title: String(localized: "本垒打"), detail: String(localized: "打出围墙或场内跑完全场"), outcome: .homeRun, asksForFielder: false),
+                ObservationCause(title: String(localized: "守备连续失误"), detail: String(localized: "因为守备处理问题跑回本垒"), outcome: .error, asksForFielder: true),
+                ObservationCause(title: String(localized: "我不确定"), detail: String(localized: "先记录得分，赛后再确认"), outcome: .pending, asksForFielder: false)
             ]
         }
     }
@@ -150,7 +150,7 @@ struct BattedBallObservationSheet: View {
                                 VStack(spacing: 9) {
                                     Image(systemName: arrival.icon)
                                         .font(.system(size: 27, weight: .bold))
-                                    Text(arrival.rawValue)
+                                    Text(AppLanguage.label(arrival.rawValue))
                                         .font(.system(size: 17, weight: .bold))
                                 }
                                 .foregroundStyle(arrival.color)
@@ -204,7 +204,7 @@ struct BattedBallCauseSheet: View {
                             .font(.system(size: 25, weight: .bold))
                             .foregroundStyle(arrival.color)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("已记录：\(arrival.rawValue)")
+                            Text("已记录：\(AppLanguage.label(arrival.rawValue))")
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(BMTheme.navy)
                             Text("再选最接近现场的一项")
@@ -229,10 +229,10 @@ struct BattedBallCauseSheet: View {
                         } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(cause.title)
+                                    Text(AppLanguage.label(cause.title))
                                         .font(.system(size: 17, weight: .bold))
                                         .foregroundStyle(BMTheme.navy)
-                                    Text(cause.detail)
+                                    Text(AppLanguage.label(cause.detail))
                                         .font(.system(size: 12))
                                         .foregroundStyle(BMTheme.secondaryText)
                                 }
@@ -299,8 +299,8 @@ struct RunnerEventFlowSheet: View {
                 RunnerResolutionSheet(
                     decisions: store.suggestedRunnerEventDecisions(for: selectedKind),
                     availableDestinations: store.availableDestinations,
-                    title: selectedKind == .caughtStealing ? "盗垒出局" : (selectedKind == .passedBall ? "捕逸 PB" : "跑者现在在哪？"),
-                    confirmTitle: "确认跑者变化",
+                    title: selectedKind == .caughtStealing ? String(localized: "盗垒出局") : (selectedKind == .passedBall ? String(localized: "捕逸 PB") : String(localized: "跑者现在在哪？")),
+                    confirmTitle: String(localized: "确认跑者变化"),
                     fielders: store.activeFielders,
                     errorResponsibility: selectedKind == .defensiveErrorAdvance ? $errorResponsibility : nil,
                     defenseKind: selectedKind
@@ -337,11 +337,11 @@ struct RunnerEventFlowSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
 
                     if store.game.baseRunners.isEmpty {
-                        SimpleEmptyState(title: "垒上没有跑者", systemImage: "diamond", message: "有跑者时才能记录跑垒事件。")
+                        SimpleEmptyState(title: String(localized: "垒上没有跑者"), systemImage: "diamond", message: String(localized: "有跑者时才能记录跑垒事件。"))
                     } else {
                         ForEach(RunnerEventGroup.allCases) { group in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(group.rawValue)
+                                Text(AppLanguage.label(group.rawValue))
                                     .font(.system(size: 13, weight: .black))
                                     .foregroundStyle(BMTheme.secondaryText)
                                 ForEach(store.allowedRunnerEvents.filter { $0.group == group }) { kind in
@@ -349,11 +349,11 @@ struct RunnerEventFlowSheet: View {
                                 selectedKind = kind
                             } label: {
                                 HStack {
-                                    Text(kind.title)
+                                    Text(AppLanguage.label(kind.title))
                                         .font(.system(size: 16, weight: .bold))
                                         .foregroundStyle(BMTheme.navy)
                                     Spacer()
-                                    Text(kind.shortTitle)
+                                    Text(AppLanguage.label(kind.shortTitle))
                                         .font(.system(size: 11, weight: .bold))
                                         .foregroundStyle(BMTheme.green)
                                     Image(systemName: "chevron.right")
@@ -393,8 +393,8 @@ struct RunnerPassedBallPicker: View {
 
     var body: some View {
         RunnerAssignmentPicker(
-            title: "捕逸捕手",
-            value: catchers.first { $0.id == catcherID }?.compactName ?? "待确认",
+            title: String(localized: "捕逸捕手"),
+            value: catchers.first { $0.id == catcherID }?.compactName ?? String(localized: "待确认"),
             identifier: "runner-passed-ball-catcher",
             selection: $catcherID
         ) {
@@ -426,12 +426,12 @@ struct RunnerCaughtStealingPicker: View {
         return (catcher, receiver, target)
     }
     private var catcherID: UUID? { credit?.catcher ?? chosenCatcherID ?? (catchers.count == 1 ? catchers.first?.id : nil) }
-    private var receiverTitle: String { decision.destination == .out ? "接球触杀者" : "接球失误者" }
-    private var receiverPlaceholder: String { decision.destination == .out ? "待确认" : "未记接球失误" }
+    private var receiverTitle: String { decision.destination == .out ? String(localized: "接球触杀者") : String(localized: "接球失误者") }
+    private var receiverPlaceholder: String { decision.destination == .out ? String(localized: "待确认") : String(localized: "未记接球失误") }
     private var receiverValue: String {
         switch receiver.wrappedValue {
         case .pending: return receiverPlaceholder
-        case .noCatcherAssist: return "无捕手助杀"
+        case .noCatcherAssist: return String(localized: "无捕手助杀")
         case .fielder(let id):
             return fielders.first { $0.id == id }.map { "\($0.primaryPosition.fullName) · \($0.compactName)" } ?? receiverPlaceholder
         }
@@ -470,8 +470,8 @@ struct RunnerCaughtStealingPicker: View {
                     .foregroundStyle(BMTheme.secondaryText)
             } else if catchers.count > 1 {
                 RunnerAssignmentPicker(
-                    title: "传球捕手",
-                    value: catchers.first { $0.id == catcherID }?.compactName ?? "待确认",
+                    title: String(localized: "传球捕手"),
+                    value: catchers.first { $0.id == catcherID }?.compactName ?? String(localized: "待确认"),
                     identifier: "runner-steal-catcher",
                     selection: catcherSelection
                 ) {
@@ -505,13 +505,13 @@ struct RunnerCaughtStealingPicker: View {
             }
             if let credit {
                 RunnerAssignmentPicker(
-                    title: "盗垒目标", value: credit.target.title, identifier: "runner-steal-target",
+                    title: String(localized: "盗垒目标"), value: credit.target.title, identifier: "runner-steal-target",
                     selection: Binding(
                         get: { credit.target },
                         set: { decision.defense = .caughtStealing(catcherID: credit.catcher, receiverID: credit.receiver, target: $0) }
                     )
                 ) {
-                    ForEach(eligibleTargets, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(eligibleTargets, id: \.self) { Text(AppLanguage.label($0.title)).tag($0) }
                 }
             }
         }
@@ -524,16 +524,16 @@ struct RunnerErrorPicker: View {
 
     private var selectedTitle: String {
         switch selection {
-        case .pending: return "责任人待确认"
+        case .pending: return String(localized: "责任人待确认")
         case .fielder(let id):
-            return fielders.first { $0.id == id }.map { "\($0.primaryPosition.fullName) · \($0.compactName)" } ?? "请选择"
-        case nil: return "请选择"
+            return fielders.first { $0.id == id }.map { "\($0.primaryPosition.fullName) · \($0.compactName)" } ?? String(localized: "请选择")
+        case nil: return String(localized: "请选择")
         }
     }
 
     var body: some View {
         RunnerAssignmentPicker(
-            title: "失误责任人", value: selectedTitle, identifier: "runner-error-responsibility", selection: $selection
+            title: String(localized: "失误责任人"), value: selectedTitle, identifier: "runner-error-responsibility", selection: $selection
         ) {
             Text("请选择").tag(nil as RunnerErrorResponsibility?)
             Text("责任人待确认").tag(Optional(RunnerErrorResponsibility.pending))
@@ -646,7 +646,7 @@ struct SpecialEventSheet: View {
                     decisions: store.suggestedViolationDecisions(for: resolvingViolation),
                     availableDestinations: store.availableDestinations,
                     title: resolvingViolation.rawValue,
-                    confirmTitle: "确认判罚结果"
+                    confirmTitle: String(localized: "确认判罚结果")
                 ) { decisions in
                     if store.recordViolation(resolvingViolation, decisions: decisions) {
                         dismiss()
@@ -657,8 +657,8 @@ struct SpecialEventSheet: View {
                 RunnerResolutionSheet(
                     decisions: store.droppedThirdStrikeDecisions(),
                     availableDestinations: store.availableDestinations,
-                    title: "三振后球没接住",
-                    confirmTitle: "确认这次三振"
+                    title: String(localized: "三振后球没接住"),
+                    confirmTitle: String(localized: "确认这次三振")
                 ) { decisions in
                     if store.recordDroppedThirdStrike(decisions: decisions) {
                         dismiss()
@@ -685,17 +685,17 @@ struct SpecialEventSheet: View {
                         .font(.system(size: 13))
                         .foregroundStyle(BMTheme.secondaryText)
 
-                    specialButton("打者被球击中", detail: store.isCoachPitch ? "继续打击，计入本打席球数" : "自动上一垒并推进被迫跑者", icon: "cross.case.fill", id: "special-hbp") {
+                    specialButton(String(localized: "打者被球击中"), detail: store.isCoachPitch ? String(localized: "继续打击，计入本打席球数") : String(localized: "自动上一垒并推进被迫跑者"), icon: "cross.case.fill", id: "special-hbp") {
                         store.recordHitByPitch()
                         dismiss()
                     }
-                    if !store.isCoachPitch { specialButton("裁判示意故意保送", detail: "无需补点四个坏球", icon: "hand.raised.fill", id: "special-ibb") {
+                    if !store.isCoachPitch { specialButton(String(localized: "裁判示意故意保送"), detail: String(localized: "无需补点四个坏球"), icon: "hand.raised.fill", id: "special-ibb") {
                         store.recordIntentionalWalk()
                         dismiss()
                     } }
                     specialButton(
-                        "三振，但捕手没接住",
-                        detail: store.canReachOnDroppedThirdStrike ? "打者仍可能跑上一垒" : "当前一垒有人且不足两出局，打者应直接出局",
+                        String(localized: "三振，但捕手没接住"),
+                        detail: store.canReachOnDroppedThirdStrike ? String(localized: "打者仍可能跑上一垒") : String(localized: "当前一垒有人且不足两出局，打者应直接出局"),
                         icon: "exclamationmark.circle.fill",
                         id: "special-dropped-third"
                     ) {
@@ -705,8 +705,8 @@ struct SpecialEventSheet: View {
                     .opacity(store.canReachOnDroppedThirdStrike ? 1 : 0.45)
 
                     specialButton(
-                        "两好球后触击界外",
-                        detail: "按第三好球记录打者出局",
+                        String(localized: "两好球后触击界外"),
+                        detail: String(localized: "按第三好球记录打者出局"),
                         icon: "hand.raised.fingers.spread.fill",
                         id: "special-foul-bunt"
                     ) {
@@ -716,21 +716,21 @@ struct SpecialEventSheet: View {
                     .disabled(store.game.strikes != 2)
                     .opacity(store.game.strikes == 2 ? 1 : 0.45)
 
-                    specialButton("裁判判罚与犯规", detail: "投手、打者、捕手、防守或进攻", icon: "exclamationmark.shield.fill", id: "special-violations") {
+                    specialButton(String(localized: "裁判判罚与犯规"), detail: String(localized: "投手、打者、捕手、防守或进攻"), icon: "exclamationmark.shield.fill", id: "special-violations") {
                         choosingViolationCategory = true
                     }
 
                     if store.canConfirmExtraInning {
-                        specialButton("转换为延长局", detail: "由记录员选择普通延长或 TB", icon: "plus.forwardslash.minus", id: "special-extra-inning") {
+                        specialButton(String(localized: "转换为延长局"), detail: String(localized: "由记录员选择普通延长或 TB"), icon: "plus.forwardslash.minus", id: "special-extra-inning") {
                             choosingExtraInning = true
                         }
                     } else if store.canEnableTiebreak {
-                        specialButton("从本局启用 TB", detail: "选择赛事规定的放置垒位和人数", icon: "diamond.fill", id: "special-enable-tb") {
+                        specialButton(String(localized: "从本局启用 TB"), detail: String(localized: "选择赛事规定的放置垒位和人数"), icon: "diamond.fill", id: "special-enable-tb") {
                             choosingExtraInning = true
                         }
                     }
 
-                    specialButton("裁判判罚、没看清或漏记", detail: "直接把比分、球数和垒况改成现场状态", icon: "slider.horizontal.3", id: "special-correction") {
+                    specialButton(String(localized: "裁判判罚、没看清或漏记"), detail: String(localized: "直接把比分、球数和垒况改成现场状态"), icon: "slider.horizontal.3", id: "special-correction") {
                         dismiss()
                         onRequestCorrection()
                     }
@@ -758,8 +758,8 @@ struct SpecialEventSheet: View {
                         .foregroundStyle(BMTheme.secondaryText)
                     ForEach(ViolationCategory.allCases) { category in
                         specialButton(
-                            "\(category.rawValue)犯规",
-                            detail: "查看\(category.rawValue)相关判罚",
+                            String(localized: "\(AppLanguage.label(category.rawValue))犯规"),
+                            detail: String(localized: "查看\(AppLanguage.label(category.rawValue))相关判罚"),
                             icon: "chevron.right.circle.fill",
                             id: "violation-category-\(category.rawValue)"
                         ) {
@@ -811,7 +811,7 @@ struct SpecialEventSheet: View {
                                     .background(BMTheme.surface)
                                     .clipShape(RoundedRectangle(cornerRadius: 13))
                             }
-                            .accessibilityLabel("自定义\(violation.rawValue)宣判")
+                            .accessibilityLabel("自定义\(AppLanguage.label(violation.rawValue))宣判")
                             .accessibilityIdentifier("custom-violation-\(violation.rawValue)")
                         }
                     }
@@ -819,7 +819,7 @@ struct SpecialEventSheet: View {
                 .padding(18)
             }
             .bmScreenBackground()
-            .navigationTitle("\(category.rawValue)犯规")
+            .navigationTitle("\(AppLanguage.label(category.rawValue))犯规")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -836,18 +836,18 @@ struct SpecialEventSheet: View {
                     .font(.system(size: 14))
                     .foregroundStyle(BMTheme.secondaryText)
                 if store.canConfirmExtraInning {
-                    specialButton("普通延长局", detail: "垒上无人开始本局", icon: "arrow.right.circle.fill", id: "extra-normal") {
+                    specialButton(String(localized: "普通延长局"), detail: String(localized: "垒上无人开始本局"), icon: "arrow.right.circle.fill", id: "extra-normal") {
                         store.confirmExtraInning(useTiebreak: false)
                         dismiss()
                     }
                 }
-                specialButton("TB · 二垒 1 人", detail: "常见国际赛制", icon: "diamond.fill", id: "extra-tiebreak") {
+                specialButton(String(localized: "TB · 二垒 1 人"), detail: String(localized: "常见国际赛制"), icon: "diamond.fill", id: "extra-tiebreak") {
                     enableTiebreak(on: [.second])
                 }
-                specialButton("TB · 一、二垒 2 人", detail: "按赛事规程在两个垒位放人", icon: "diamond.lefthalf.filled", id: "extra-tiebreak-two") {
+                specialButton(String(localized: "TB · 一、二垒 2 人"), detail: String(localized: "按赛事规程在两个垒位放人"), icon: "diamond.lefthalf.filled", id: "extra-tiebreak-two") {
                     enableTiebreak(on: [.first, .second])
                 }
-                specialButton("TB · 满垒 3 人", detail: "按赛事规程在一、二、三垒放人", icon: "diamond.inset.filled", id: "extra-tiebreak-three") {
+                specialButton(String(localized: "TB · 满垒 3 人"), detail: String(localized: "按赛事规程在一、二、三垒放人"), icon: "diamond.inset.filled", id: "extra-tiebreak-three") {
                     enableTiebreak(on: [.first, .second, .third])
                 }
                 Spacer()
@@ -947,17 +947,17 @@ struct ViolationAdjudicationSheet: View {
                 Section("裁判最终宣判") {
                     Picker("球状态", selection: $ballStatus) {
                         ForEach(BallStatus.allCases) { status in
-                            Text(status.rawValue).tag(status)
+                            Text(AppLanguage.label(status.rawValue)).tag(status)
                         }
                     }
                     Picker("上一比赛结果", selection: $previousPlayDisposition) {
                         ForEach(PreviousPlayDisposition.allCases) { disposition in
-                            Text(disposition.rawValue).tag(disposition)
+                            Text(AppLanguage.label(disposition.rawValue)).tag(disposition)
                         }
                     }
                     Picker("当前打席", selection: $plateAppearanceDisposition) {
                         ForEach(PlateAppearanceDisposition.allCases) { disposition in
-                            Text(disposition.rawValue).tag(disposition)
+                            Text(AppLanguage.label(disposition.rawValue)).tag(disposition)
                         }
                     }
                     if plateAppearanceDisposition != .continueAtBat {
@@ -974,7 +974,7 @@ struct ViolationAdjudicationSheet: View {
                         ForEach(decisions.indices, id: \.self) { index in
                             Picker(decisionLabel(decisions[index]), selection: $decisions[index].destination) {
                                 ForEach(store.availableDestinations(for: decisions[index]), id: \.self) { destination in
-                                    Text(destination.title).tag(destination)
+                                    Text(AppLanguage.label(destination.title)).tag(destination)
                                 }
                             }
                         }
@@ -989,7 +989,7 @@ struct ViolationAdjudicationSheet: View {
                     Section("正式统计责任") {
                         Picker("打击结果", selection: $battingCredit) {
                             ForEach(AdjudicationBattingCredit.allCases) { credit in
-                                Text(credit.rawValue).tag(credit)
+                                Text(AppLanguage.label(credit.rawValue)).tag(credit)
                             }
                         }
                         if battingCredit == .reachedOnError {
@@ -1016,7 +1016,7 @@ struct ViolationAdjudicationSheet: View {
             }
             .scrollContentBackground(.hidden)
             .bmScreenBackground()
-            .navigationTitle(violation.rawValue)
+            .navigationTitle(AppLanguage.label(violation.rawValue))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1141,16 +1141,17 @@ struct GameStateCorrectionSheet: View {
                         Label("当前没有待确认事件", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(BMTheme.green)
                     } else {
+                        let narration = DisplayPlayText(store.game)
                         ForEach(store.pendingReviewEvents) { event in
                             NavigationLink {
                                 PendingEventReviewView(event: event)
                                     .environmentObject(store)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(event.title)
+                                    Text(narration.text(event))
                                         .font(.system(size: 14, weight: .bold))
                                         .lineLimit(2)
-                                    Text("\(event.inning)局\(event.isTop ? "上" : "下") · \(event.category.title)")
+                                    Text("\(event.inning)局\(event.isTop ? String(localized: "上") : String(localized: "下")) · \(AppLanguage.label(event.category.title))")
                                         .font(.system(size: 11))
                                         .foregroundStyle(BMTheme.secondaryText)
                                 }
@@ -1194,9 +1195,9 @@ struct GameStateCorrectionSheet: View {
                 }
 
                 Section("垒上跑者") {
-                    runnerPicker("一垒", selection: $firstRunnerID)
-                    runnerPicker("二垒", selection: $secondRunnerID)
-                    runnerPicker("三垒", selection: $thirdRunnerID)
+                    runnerPicker(String(localized: "一垒"), selection: $firstRunnerID)
+                    runnerPicker(String(localized: "二垒"), selection: $secondRunnerID)
+                    runnerPicker(String(localized: "三垒"), selection: $thirdRunnerID)
                     if hasDuplicateRunner {
                         Label("同一名球员不能同时站在两个垒位。", systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 12, weight: .bold))
@@ -1328,7 +1329,7 @@ struct PendingEventReviewView: View {
                     .accessibilityIdentifier("review-event-title")
                 Picker("事件类型", selection: $category) {
                     ForEach(ScoringEventCategory.allCases) { value in
-                        Text(value.title).tag(value)
+                        Text(AppLanguage.label(value.title)).tag(value)
                     }
                 }
                 TextField("记分符号（可不填）", text: $notation)
@@ -1339,17 +1340,17 @@ struct PendingEventReviewView: View {
                 if requiresOutcomeReview {
                     Picker("正式记分结果", selection: $resolvedOutcome) {
                         ForEach(reviewableOutcomes) { outcome in
-                            Text("\(outcome.rawValue)（\(outcome.notation)）").tag(outcome)
+                            Text("\(AppLanguage.label(outcome.rawValue))（\(outcome.notation)）").tag(outcome)
                         }
                     }
                     .accessibilityIdentifier("review-event-outcome")
                 }
-                playerPicker("主要球员／责任人", selection: $primaryPlayerID)
-                playerPicker("次要球员／责任人", selection: $secondaryPlayerID)
+                playerPicker(String(localized: "主要球员／责任人"), selection: $primaryPlayerID)
+                playerPicker(String(localized: "次要球员／责任人"), selection: $secondaryPlayerID)
                 Picker("球状态", selection: $ballStatus) {
                     Text("不适用").tag(BallStatus?.none)
                     ForEach(BallStatus.allCases) { status in
-                        Text(status.rawValue).tag(Optional(status))
+                        Text(AppLanguage.label(status.rawValue)).tag(Optional(status))
                     }
                 }
             }
@@ -1361,8 +1362,8 @@ struct PendingEventReviewView: View {
             }
 
             Section("局面链") {
-                Text(snapshotSummary(event.beforeSituation, prefix: "修改前"))
-                Text(snapshotSummary(event.afterSituation, prefix: "修改后"))
+                Text(snapshotSummary(event.beforeSituation, prefix: String(localized: "修改前")))
+                Text(snapshotSummary(event.afterSituation, prefix: String(localized: "修改后")))
                 Text("保存前会从这条记录开始重放并检查全部后续事件；若局面不衔接，将拒绝修改并指出冲突记录。")
                     .font(.system(size: 12))
                     .foregroundStyle(BMTheme.secondaryText)
@@ -1412,9 +1413,9 @@ struct PendingEventReviewView: View {
     }
 
     private func snapshotSummary(_ snapshot: GameSituationSnapshot?, prefix: String) -> String {
-        guard let snapshot else { return "\(prefix)：旧版记录未保存局面快照" }
+        guard let snapshot else { return String(localized: "\(prefix)：旧版记录未保存局面快照") }
         let score = "\(snapshot.awayRunsByInning.reduce(0, +)):\(snapshot.homeRunsByInning.reduce(0, +))"
-        return "\(prefix)：\(snapshot.inning)局\(snapshot.isTop ? "上" : "下")，\(snapshot.balls)坏 \(snapshot.strikes)好 \(snapshot.outs)出局，比分 \(score)，垒上 \(snapshot.baseRunners.count) 人"
+        return String(localized: "\(prefix)：\(snapshot.inning)局\(snapshot.isTop ? String(localized: "上") : String(localized: "下"))，\(snapshot.balls)坏 \(snapshot.strikes)好 \(snapshot.outs)出局，比分 \(score)，垒上 \(snapshot.baseRunners.count) 人")
     }
 }
 

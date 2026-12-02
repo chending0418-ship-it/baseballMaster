@@ -39,7 +39,7 @@ struct SharedTeamsView: View {
         Button {
             let draft = item.draft
             let profile = directory.state.profiles?.first { $0.id == draft.teamID }
-                ?? SharedTeamProfile(id: draft.teamID, name: "原共享球队", revision: draft.baseRevision,
+                ?? SharedTeamProfile(id: draft.teamID, name: String(localized: "原共享球队"), revision: draft.baseRevision,
                                      shortName: "", city: "", players: [])
             preservedBulkEditor = RosterEditorContext(profile: profile, kind: "players", draft: draft)
         } label: {
@@ -58,7 +58,7 @@ struct SharedTeamsView: View {
                     .foregroundStyle(BMTheme.secondaryText)
                 SharedTeamStatusView(directory: directory)
                 if !preservedBulkDrafts.isEmpty {
-                    SectionHeader(title: "保留的批量名单", subtitle: "\(preservedBulkDrafts.count) 个批次")
+                    SectionHeader(title: String(localized: "保留的批量名单"), subtitle: String(localized: "\(preservedBulkDrafts.count) 个批次"))
                     ForEach(preservedBulkDrafts) { item in preservedBatchButton(item) }
                     Text("每个批次的完整输入分别保存在本机；无球队权限时可查看，恢复权限并核对后才能新增。等待确认结果的批次仍须原样重试。")
                         .font(.footnote).foregroundStyle(BMTheme.secondaryText)
@@ -86,7 +86,7 @@ struct SharedTeamsView: View {
                     .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("open-management-recovery")
                 NavigationLink("已解散的球队") { DissolvedTeamsView(directory: directory) }
                     .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("open-dissolved-teams")
-                SectionHeader(title: "已加入的球队", subtitle: "\(directory.teams.count) 支")
+                SectionHeader(title: String(localized: "已加入的球队"), subtitle: String(localized: "\(directory.teams.count) 支"))
                 if directory.teams.isEmpty && !directory.isBusy {
                     Text("尚无可显示的共享球队。创建或加入后，会出现在这里。")
                         .foregroundStyle(BMTheme.secondaryText)
@@ -99,7 +99,7 @@ struct SharedTeamsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(team.name).font(.headline).foregroundStyle(BMTheme.navy)
-                                    Text("队内共享 · \(team.role.title)").foregroundStyle(BMTheme.green).font(.subheadline)
+                                    Text("队内共享 · \(AppLanguage.label(team.role.title))").foregroundStyle(BMTheme.green).font(.subheadline)
                                 }
                                 Spacer(); Image(systemName: "chevron.right").foregroundStyle(BMTheme.secondaryText)
                             }
@@ -170,15 +170,15 @@ struct CreateSharedTeamView: View {
                         Text(team.name).tag(Optional(team.id))
                     }
                 }.accessibilityIdentifier("shared-source-team")
-                if source == nil { TextField("球队名称", text: $name).focused($focusedField, equals: "name").accessibilityIdentifier("shared-team-name") }
+                if source == nil { TextField(String(localized: "球队名称"), text: $name).focused($focusedField, equals: "name").accessibilityIdentifier("shared-team-name") }
             }
             Section("你在队内的称呼") {
-                TextField("例如：陈教练", text: $nickname).focused($focusedField, equals: "nickname").accessibilityIdentifier("shared-nickname")
+                TextField(String(localized: "例如：陈教练"), text: $nickname).focused($focusedField, equals: "nickname").accessibilityIdentifier("shared-nickname")
                 Text("创建后你是管理员。称呼用于队内辨认，无需手机号、邮箱或密码。")
                     .font(.footnote).foregroundStyle(BMTheme.secondaryText)
             }
             Section("共享范围") {
-                Label(source?.name ?? (name.isEmpty ? "球队名称" : name), systemImage: "person.3.fill")
+                Label(source?.name ?? (name.isEmpty ? String(localized: "球队名称") : name), systemImage: "person.3.fill")
                 Text("\(source?.players.count ?? 0) 名球员的姓名与背号")
                 Text("受邀成员可以查看本次共享的名单。历史比赛保留在本机，本次不上传；本机名单的后续修改不会自动覆盖这份共享名单。")
                     .font(.footnote).foregroundStyle(BMTheme.secondaryText)
@@ -245,12 +245,12 @@ struct JoinSharedTeamView: View {
             if let preview {
                 Section("邀请核对") {
                     Text(preview.teamName).font(.headline).accessibilityIdentifier("invitation-team-name")
-                    Text("加入后的角色：\(preview.role.title)")
+                    Text("加入后的角色：\(AppLanguage.label(preview.role.title))")
                     Text(preview.role.explanation).font(.subheadline)
                     Text(preview.expiresAt > 8e15 ? "球队固定链接 · 管理员更换前有效" : "有效期至 \(Date(timeIntervalSince1970: preview.expiresAt / 1000).formatted(date: .abbreviated, time: .shortened))")
                         .font(.footnote).foregroundStyle(BMTheme.secondaryText)
                 }
-                Section("你在队内的称呼") { TextField("例如：球员家长", text: $nickname).accessibilityIdentifier("join-nickname") }
+                Section("你在队内的称呼") { TextField(String(localized: "例如：球员家长"), text: $nickname).accessibilityIdentifier("join-nickname") }
                 Section {
                     Button("确认加入球队") {
                         guard let token = checkedToken else { return }
@@ -350,7 +350,7 @@ struct SharedTeamDetailView: View {
         BMCard {
             VStack(alignment: .leading, spacing: 8) {
                 Text(detail.team.name).font(.title2.bold())
-                Text("队内共享 · \(detail.role.title)").foregroundStyle(BMTheme.green)
+                Text("队内共享 · \(AppLanguage.label(detail.role.title))").foregroundStyle(BMTheme.green)
                 Text(detail.role.explanation).font(.subheadline).foregroundStyle(BMTheme.secondaryText)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -375,12 +375,12 @@ struct SharedTeamDetailView: View {
     private func administrationSection(_ detail: SharedTeamDetail) -> some View {
         Button("邀请成员", action: openInvitation).buttonStyle(PrimaryButtonStyle())
             .disabled(!directory.canMutate).accessibilityIdentifier("invite-team-member")
-        SectionHeader(title: "成员管理", subtitle: "\(members.count) 人")
+        SectionHeader(title: String(localized: "成员管理"), subtitle: String(localized: "\(members.count) 人"))
         Text("管理员 \(administratorCount) / 3 · 每支球队最多三名管理员")
             .font(.footnote).foregroundStyle(BMTheme.secondaryText).accessibilityIdentifier("team-admin-limit")
         ForEach(members) { member in memberCard(member, detail: detail) }
         if !invitations.isEmpty {
-            SectionHeader(title: "邀请链接")
+            SectionHeader(title: String(localized: "邀请链接"))
             ForEach(invitations) { invitation in invitationCard(invitation) }
         }
     }
@@ -390,7 +390,7 @@ struct SharedTeamDetailView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(memberDisplayName(member, detail: detail)).font(.headline)
-                    Text(member.role.title).font(.subheadline).foregroundStyle(BMTheme.secondaryText)
+                    Text(AppLanguage.label(member.role.title)).font(.subheadline).foregroundStyle(BMTheme.secondaryText)
                 }
                 Spacer()
                 memberMenu(member, detail: detail)
@@ -401,7 +401,7 @@ struct SharedTeamDetailView: View {
     private func memberMenu(_ member: SharedTeamMember, detail: SharedTeamDetail) -> some View {
         Menu {
             ForEach(SharedTeamRole.allCases.filter { $0 != member.role }, id: \.rawValue) { role in
-                Button("设为\(role.title)") { change = MemberChange(member: member, role: role, remove: false) }
+                Button("设为\(AppLanguage.label(role.title))") { change = MemberChange(member: member, role: role, remove: false) }
                     .disabled(role == .admin && administratorCount >= 3)
             }
             if member.id != detail.memberID {
@@ -415,7 +415,7 @@ struct SharedTeamDetailView: View {
         BMCard {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("邀请\(invitation.role.title)")
+                    Text("邀请\(AppLanguage.label(invitation.role.title))")
                     Text(invitationExpiry(invitation)).font(.footnote).foregroundStyle(BMTheme.secondaryText)
                 }
                 Spacer()
@@ -459,7 +459,7 @@ struct SharedTeamDetailView: View {
     private var preservedBatchButtons: some View {
         let items = bulkDraftItems(directory, teamID: teamID)
         if !items.isEmpty {
-            SectionHeader(title: "保留的批量输入", subtitle: "\(items.count) 个批次")
+            SectionHeader(title: String(localized: "保留的批量输入"), subtitle: String(localized: "\(items.count) 个批次"))
             ForEach(items) { item in
                 Button { openPreservedBulkDraft(item.draft) } label: {
                     VStack(alignment: .leading, spacing: 3) {
@@ -480,33 +480,33 @@ struct SharedTeamDetailView: View {
     private var administratorCount: Int { members.filter { $0.role == .admin }.count }
     private var recoveryCardTitle: String {
         directory.state.recoveryCards?.first(where: { $0.teamID == teamID })?.confirmedSaved == true
-            ? "管理恢复卡" : "管理恢复卡 · 请确认已保存"
+            ? String(localized: "管理恢复卡") : String(localized: "管理恢复卡 · 请确认已保存")
     }
-    private var archiveTitle: String { archivePlayer?.isArchived == true ? "恢复这位球员？" : "停用这位球员？" }
+    private var archiveTitle: String { archivePlayer?.isArchived == true ? String(localized: "恢复这位球员？") : String(localized: "停用这位球员？") }
     private var archivePresented: Binding<Bool> {
         Binding(get: { archivePlayer != nil }, set: { if !$0 { archivePlayer = nil } })
     }
-    private var memberChangeTitle: String { change?.remove == true ? "移除这位成员？" : "调整成员角色？" }
+    private var memberChangeTitle: String { change?.remove == true ? String(localized: "移除这位成员？") : String(localized: "调整成员角色？") }
     private var memberChangePresented: Binding<Bool> {
         Binding(get: { change != nil }, set: { if !$0 { change = nil } })
     }
     private func memberDisplayName(_ member: SharedTeamMember, detail: SharedTeamDetail) -> String {
-        member.nickname + (member.id == detail.memberID ? "（你）" : "")
+        member.nickname + (member.id == detail.memberID ? String(localized: "（你）") : "")
     }
     private func invitationExpiry(_ invitation: SharedTeamInvitation) -> String {
-        invitation.expiresAt > 8e15 ? "固定链接 · 可供多人加入"
+        invitation.expiresAt > 8e15 ? String(localized: "固定链接 · 可供多人加入")
             : Date(timeIntervalSince1970: invitation.expiresAt / 1000).formatted(date: .abbreviated, time: .shortened)
     }
     private func archiveExplanation(_ player: SharedRosterPlayer) -> String {
-        player.isArchived ? "恢复后，新比赛可再次选择这位球员。" : "从新比赛可选名单移除；已开始和已结束比赛的阵容、成绩都保留。"
+        player.isArchived ? String(localized: "恢复后，新比赛可再次选择这位球员。") : String(localized: "从新比赛可选名单移除；已开始和已结束比赛的阵容、成绩都保留。")
     }
     private func memberChangeExplanation(_ value: MemberChange) -> String {
-        value.remove ? "\(value.member.nickname) 将无法继续访问球队资料。球队记录保留。"
-            : "将“\(value.member.nickname)”设为\(value.role.title)。\(value.role.explanation)"
+        value.remove ? String(localized: "\(value.member.nickname) 将无法继续访问球队资料。球队记录保留。")
+            : String(localized: "将“\(value.member.nickname)”设为\(value.role.title)。\(value.role.explanation)")
     }
     private func openPreservedBulkDraft(_ draft: SharedRosterChange) {
         let profile = detail?.team ?? directory.state.profiles?.first { $0.id == draft.teamID }
-            ?? SharedTeamProfile(id: teamID, name: "原共享球队", revision: draft.baseRevision, shortName: "", city: "", players: [])
+            ?? SharedTeamProfile(id: teamID, name: String(localized: "原共享球队"), revision: draft.baseRevision, shortName: "", city: "", players: [])
         rosterEditor = RosterEditorContext(profile: profile, kind: "players", draft: draft)
     }
     private func openInvitation() {
@@ -543,7 +543,7 @@ struct SharedTeamDetailView: View {
 
     @ViewBuilder
     private func sharedRosterSection(_ detail: SharedTeamDetail) -> some View {
-        SectionHeader(title: "共享名单", subtitle: "\(detail.team.players.filter { !$0.isArchived }.count) 名现役球员")
+        SectionHeader(title: String(localized: "共享名单"), subtitle: String(localized: "\(detail.team.players.filter { !$0.isArchived }.count) 名现役球员"))
         if detail.role.canEditPlayers {
             HStack {
                 if detail.role == .admin {
@@ -564,7 +564,7 @@ struct SharedTeamDetailView: View {
         preservedBatchButtons
         if detail.team.players.isEmpty { Text("这支球队还没有共享球员名单。").foregroundStyle(BMTheme.secondaryText) }
         ForEach([false, true], id: \.self) { archived in
-            if archived && detail.team.players.contains(where: \.isArchived) { SectionHeader(title: "已停用球员", subtitle: "历史成绩保留，可恢复到现役名单") }
+            if archived && detail.team.players.contains(where: \.isArchived) { SectionHeader(title: String(localized: "已停用球员"), subtitle: String(localized: "历史成绩保留，可恢复到现役名单")) }
             ForEach(detail.team.players.filter { $0.isArchived == archived }) { player in
                 sharedPlayerCard(player, detail: detail)
             }
@@ -653,8 +653,8 @@ private struct PreservedBulkDraftItem: Identifiable {
     var id: UUID { draft.players?.first?.id ?? draft.teamID }
     func summary(teamName: String? = nil) -> String {
         let count = draft.players?.count ?? 0
-        let firstName = draft.players?.first?.name ?? "待核对名单"
-        let batch = "\(count) 名 · \(firstName)" + (count > 1 ? " 等" : "")
+        let firstName = draft.players?.first?.name ?? String(localized: "待核对名单")
+        let batch = String(localized: "\(count) 名 · \(firstName)") + (count > 1 ? String(localized: " 等") : "")
         return teamName.map { $0 + " · " + batch } ?? batch
     }
 }
@@ -681,7 +681,7 @@ private struct SharedBulkRosterEditor: View {
     @ObservedObject var directory: TeamSharingStore
     let context: RosterEditorContext
     @State private var reviewedProfile: SharedTeamProfile
-    @State private var reviewMessage = "整批新增会同步给全队；发生冲突时请刷新名单、重新预览并确认，原名单和历史比赛不变。"
+    @State private var reviewMessage = String(localized: "整批新增会同步给全队；发生冲突时请刷新名单、重新预览并确认，原名单和历史比赛不变。")
 
     init(directory: TeamSharingStore, context: RosterEditorContext) {
         self.directory = directory; self.context = context
@@ -696,9 +696,9 @@ private struct SharedBulkRosterEditor: View {
                               refreshReview: {
             if let result = await directory.details(teamID: context.profile.id) {
                 reviewedProfile = result.0.team
-                reviewMessage = "已刷新至名单第 \(reviewedProfile.revision) 版。请重新预览整批输入后确认新增。"
+                reviewMessage = String(localized: "已刷新至名单第 \(reviewedProfile.revision) 版。请重新预览整批输入后确认新增。")
             } else {
-                reviewMessage = directory.errorMessage ?? "暂未能刷新名单；输入已保留，请恢复访问后重新核对。"
+                reviewMessage = directory.errorMessage ?? String(localized: "暂未能刷新名单；输入已保留，请恢复访问后重新核对。")
             }
         }, importPlayers: { input in
             let outcome = await directory.importRoster(teamID: context.profile.id, input: input,
@@ -749,7 +749,7 @@ private struct SharedRosterEditor: View {
             if let draft = directory.state.rosterDraft, draft.teamID == context.profile.id {
                 Section("你的修改已保留，请核对最新资料") {
                     if context.kind == "profile" { Text("球队当前资料：\(latest.name) · \(latest.shortName) · \(latest.city)") }
-                    else if let player = latest.players.first(where: { $0.id == playerID }) { Text("球队当前资料：\(player.name) · \(player.numberText) · \(player.isArchived ? "已停用" : "现役")") }
+                    else if let player = latest.players.first(where: { $0.id == playerID }) { Text("球队当前资料：\(player.name) · \(player.numberText) · \(player.isArchived ? String(localized: "已停用") : String(localized: "现役"))") }
                     else { Text("共享球队的名单中还没有这位球员。") }
                     Button("刷新最新资料，保留我的填写") {
                         Task { if let result = await directory.details(teamID: context.profile.id) { latest = result.0.team; revision = latest.revision } }
@@ -764,9 +764,9 @@ private struct SharedRosterEditor: View {
                 }
             }
             Section(context.kind == "profile" ? "球队资料" : "球员资料") {
-                TextField(context.kind == "profile" ? "球队名称" : "中文姓名", text: $name).focused($fieldFocused).accessibilityIdentifier("roster-name")
-                TextField(context.kind == "profile" ? "球队简称" : "英文姓名（可选）", text: $english).focused($fieldFocused).accessibilityIdentifier("roster-english")
-                TextField(context.kind == "profile" ? "城市（可选）" : "背号，如 00 12（可选）", text: $numbers).focused($fieldFocused).accessibilityIdentifier("roster-numbers")
+                TextField(context.kind == "profile" ? String(localized: "球队名称") : String(localized: "中文姓名"), text: $name).focused($fieldFocused).accessibilityIdentifier("roster-name")
+                TextField(context.kind == "profile" ? String(localized: "球队简称") : String(localized: "英文姓名（可选）"), text: $english).focused($fieldFocused).accessibilityIdentifier("roster-english")
+                TextField(context.kind == "profile" ? String(localized: "城市（可选）") : String(localized: "背号，如 00 12（可选）"), text: $numbers).focused($fieldFocused).accessibilityIdentifier("roster-numbers")
                 if context.kind == "player" { Text("多个背号用空格分隔，支持 0–99 和 00。同名或同背号球员分别保留身份。").font(.footnote) }
             }.disabled(directory.isBusy || directory.state.pending != nil)
             Section {
@@ -779,7 +779,7 @@ private struct SharedRosterEditor: View {
                     }
                 }.disabled(!valid || !directory.canMutate).accessibilityIdentifier("save-shared-roster")
             }
-        }.scrollDismissesKeyboard(.interactively).navigationTitle(context.kind == "profile" ? "编辑共享球队" : "球员资料")
+        }.scrollDismissesKeyboard(.interactively).navigationTitle(context.kind == "profile" ? String(localized: "编辑共享球队") : String(localized: "球员资料"))
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.disabled(directory.isBusy) }
             ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("收起键盘") { fieldFocused = false } }
@@ -805,7 +805,7 @@ struct TeamBroadcastSourcesView: View {
     var body: some View {
         List {
             Section("当前转播") {
-                Text(sources?.activeMatch ?? (sources?.activeGameID == nil ? "暂无比赛转播" : "等待本场同步"))
+                Text(sources?.activeMatch ?? (sources?.activeGameID == nil ? String(localized: "暂无比赛转播") : String(localized: "等待本场同步")))
                     .accessibilityIdentifier("team-broadcast-current-match")
                 if let matchID, let sources, sources.activeGameID != coordinator.broadcastID(for: matchID) {
                     Button("切换到本场比赛") { confirmSwitch = true }
@@ -814,10 +814,10 @@ struct TeamBroadcastSourcesView: View {
             }
             if let code = sources?.code {
                 Section {
-                    source("比分＋投手", "640 × 116", code: code, view: "score")
-                    source("当前打者", "600 × 108", code: code, view: "batter")
-                    source("客队阵容", "440 × 540", code: code, view: "lineup", side: "away")
-                    source("主队阵容", "440 × 540", code: code, view: "lineup", side: "home")
+                    source(String(localized: "比分＋投手"), "640 × 116", code: code, view: "score")
+                    source(String(localized: "当前打者"), "600 × 108", code: code, view: "batter")
+                    source(String(localized: "客队阵容"), "440 × 540", code: code, view: "lineup", side: "away")
+                    source(String(localized: "主队阵容"), "440 × 540", code: code, view: "lineup", side: "home")
                 } header: {
                     Text("固定链接")
                 } footer: {
@@ -869,7 +869,7 @@ struct TeamBroadcastSourcesView: View {
         do {
             let result = try await coordinator.select(matchID, team: teamID, expectedGameID: sources.activeGameID)
             await reload()
-            if result?.selected != true { message = "请先开始比赛，或刷新后重新确认切换。" }
+            if result?.selected != true { message = String(localized: "请先开始比赛，或刷新后重新确认切换。") }
         } catch { message = error.localizedDescription }
     }
 

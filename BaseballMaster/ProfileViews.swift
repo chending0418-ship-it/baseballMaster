@@ -10,9 +10,9 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: "跟随系统"
-        case .light: "浅色"
-        case .dark: "深色"
+        case .system: String(localized: "跟随系统")
+        case .light: String(localized: "浅色")
+        case .dark: String(localized: "深色")
         }
     }
 
@@ -33,13 +33,13 @@ struct ProfileView: View {
             VStack(alignment: .leading, spacing: 20) {
                 identityCard
 
-                SectionHeader(title: "学习与帮助")
+                SectionHeader(title: String(localized: "学习与帮助"))
                 VStack(spacing: 10) {
                     NavigationLink(destination: BaseballRulesView()) {
                         ProfileMenuRow(
                             icon: "book.closed.fill",
-                            title: "棒球规则查询",
-                            subtitle: "常用规则解释与完整规则 PDF"
+                            title: String(localized: "棒球规则查询"),
+                            subtitle: String(localized: "常用规则解释与完整规则 PDF")
                         )
                     }
                     .accessibilityIdentifier("open-baseball-rules")
@@ -47,20 +47,20 @@ struct ProfileView: View {
                     NavigationLink(destination: PracticeInningView()) {
                         ProfileMenuRow(
                             icon: "figure.baseball",
-                            title: "练习一局",
-                            subtitle: "独立练习，不影响正式比赛数据"
+                            title: String(localized: "练习一局"),
+                            subtitle: String(localized: "独立练习，不影响正式比赛数据")
                         )
                     }
                     .accessibilityIdentifier("open-practice-inning")
                 }
 
-                SectionHeader(title: "本机数据与设置")
+                SectionHeader(title: String(localized: "本机数据与设置"))
                 VStack(spacing: 10) {
                     NavigationLink(destination: LocalDataManagementView()) {
                         ProfileMenuRow(
                             icon: "externaldrive.fill",
-                            title: "本地数据",
-                            subtitle: "查看存储范围与数据数量"
+                            title: String(localized: "本地数据"),
+                            subtitle: String(localized: "查看存储范围与数据数量")
                         )
                     }
                     .accessibilityIdentifier("open-local-data")
@@ -68,8 +68,8 @@ struct ProfileView: View {
                     NavigationLink(destination: AppSettingsView()) {
                         ProfileMenuRow(
                             icon: "gearshape.fill",
-                            title: "App 设置",
-                            subtitle: "外观与辅助提示"
+                            title: String(localized: "App 设置"),
+                            subtitle: String(localized: "外观与辅助提示")
                         )
                     }
                     .accessibilityIdentifier("open-app-settings")
@@ -77,8 +77,8 @@ struct ProfileView: View {
                     NavigationLink(destination: AppAboutView()) {
                         ProfileMenuRow(
                             icon: "info.circle.fill",
-                            title: "关于 BaseballMaster",
-                            subtitle: "版本信息与数据说明"
+                            title: String(localized: "关于 BaseballMaster"),
+                            subtitle: String(localized: "版本信息与数据说明")
                         )
                     }
                     .accessibilityIdentifier("open-app-about")
@@ -108,7 +108,7 @@ struct ProfileView: View {
                     Text("本机记分员")
                         .font(.system(size: 21, weight: .bold))
                         .foregroundStyle(BMTheme.navy)
-                    Text("当前球队 · \((store.currentTeam?.name ?? "尚未创建球队"))")
+                    Text("当前球队 · \((store.currentTeam?.name ?? String(localized: "尚未创建球队")))")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(BMTheme.secondaryText)
                     Label("Core Data 本地保存", systemImage: "checkmark.shield.fill")
@@ -119,7 +119,7 @@ struct ProfileView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("本机记分员，当前球队\((store.currentTeam?.name ?? "尚未创建球队"))，数据保存在本机")
+        .accessibilityLabel("本机记分员，当前球队\((store.currentTeam?.name ?? String(localized: "尚未创建球队")))，数据保存在本机")
     }
 }
 
@@ -187,16 +187,16 @@ struct LocalDataManagementView: View {
                     }
                 }
 
-                SectionHeader(title: "当前数据")
+                SectionHeader(title: String(localized: "当前数据"))
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    DataMetricCard(title: "本队", value: store.teams.count, icon: "person.3.fill")
-                    DataMetricCard(title: "对手", value: store.opponentTeams.count, icon: "shield.fill")
-                    DataMetricCard(title: "本队球员", value: playerCount, icon: "person.fill")
-                    DataMetricCard(title: "对手球员", value: opponentPlayerCount, icon: "person.2.fill")
-                    DataMetricCard(title: "年度", value: store.statisticsSeasons.count, icon: "calendar")
-                    DataMetricCard(title: "比赛记录", value: store.games.count, icon: "baseball.diamond.bases")
-                    DataMetricCard(title: "球员统计", value: store.recordedPlayerGameCount, icon: "chart.bar.doc.horizontal")
-                    DataMetricCard(title: "进行中", value: store.ongoingGames.count, icon: "play.circle.fill")
+                    DataMetricCard(title: String(localized: "本队"), value: store.teams.count, icon: "person.3.fill")
+                    DataMetricCard(title: String(localized: "对手"), value: store.opponentTeams.count, icon: "shield.fill")
+                    DataMetricCard(title: String(localized: "本队球员"), value: playerCount, icon: "person.fill")
+                    DataMetricCard(title: String(localized: "对手球员"), value: opponentPlayerCount, icon: "person.2.fill")
+                    DataMetricCard(title: String(localized: "年度"), value: store.statisticsSeasons.count, icon: "calendar")
+                    DataMetricCard(title: String(localized: "比赛记录"), value: store.games.count, icon: "baseball.diamond.bases")
+                    DataMetricCard(title: String(localized: "球员统计"), value: store.recordedPlayerGameCount, icon: "chart.bar.doc.horizontal")
+                    DataMetricCard(title: String(localized: "进行中"), value: store.ongoingGames.count, icon: "play.circle.fill")
                 }
 
                 NavigationLink(destination: TeamRosterView()) {
@@ -265,11 +265,11 @@ struct AppSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SectionHeader(title: "外观")
+                SectionHeader(title: String(localized: "外观"))
                 BMCard {
                     Picker("App 外观", selection: $appearance) {
                         ForEach(AppAppearance.allCases) { option in
-                            Text(option.title).tag(option.rawValue)
+                            Text(AppLanguage.label(option.title)).tag(option.rawValue)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -279,25 +279,25 @@ struct AppSettingsView: View {
                 BMCard {
                     LabeledContent("默认记录方式") {
                         Picker("默认记录方式", selection: $defaultRecordingMethod) {
-                            ForEach(RecordingMethod.allCases) { method in Text(method.title).tag(method) }
+                            ForEach(RecordingMethod.allCases) { method in Text(AppLanguage.label(method.title)).tag(method) }
                         }
                         .labelsHidden()
                         .accessibilityIdentifier("default-recording-method")
                     }
                 }
 
-                SectionHeader(title: "辅助提示")
+                SectionHeader(title: String(localized: "辅助提示"))
                 BMCard {
                     VStack(spacing: 0) {
                         settingsToggle(
-                            title: "显示练习引导",
-                            detail: "练习记分时显示下一步提示",
+                            title: String(localized: "显示练习引导"),
+                            detail: String(localized: "练习记分时显示下一步提示"),
                             isOn: $showPracticeGuidance
                         )
                         Divider().padding(.vertical, 12)
                         settingsToggle(
-                            title: "显示规则示例",
-                            detail: "常用规则条目中显示简短场景",
+                            title: String(localized: "显示规则示例"),
+                            detail: String(localized: "常用规则条目中显示简短场景"),
                             isOn: $showRuleExamples
                         )
                     }
@@ -329,7 +329,7 @@ struct AppAboutView: View {
     private var versionText: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
-        return "版本 \(version)（\(build)）"
+        return String(localized: "版本 \(version)（\(build)）")
     }
 
     var body: some View {
@@ -373,9 +373,9 @@ struct AppAboutView: View {
                             .accessibilityIdentifier("about-privacy-description")
                             .font(.system(size: 14))
                             .foregroundStyle(BMTheme.secondaryText)
-                        Link("查看完整隐私政策", destination: URL(string: "https://baseballmaster.cc/privacy.html")!)
+                        Link("查看完整隐私政策", destination: URL(string: AppLanguage.isJapanese ? "https://baseballmaster.cc/scorekeeper/privacy-ja.html" : "https://baseballmaster.cc/privacy.html")!)
                             .accessibilityIdentifier("about-privacy-policy")
-                        Link("技术支持与使用指南", destination: URL(string: "https://baseballmaster.cc/support.html")!)
+                        Link("技术支持与使用指南", destination: URL(string: AppLanguage.isJapanese ? "https://baseballmaster.cc/scorekeeper/support-ja.html" : "https://baseballmaster.cc/support.html")!)
                             .accessibilityIdentifier("about-support")
                     }
                 }
@@ -420,40 +420,40 @@ struct BaseballRulesView: View {
     @State private var selectedCategory = BaseballRuleCategory.basics
 
     private let items: [BaseballRuleItem] = [
-        .init(category: .basics, term: "界内球", abbreviation: "Fair", explanation: "击出的球停留或经过界内区域，且未按规则成为界外球。", example: "滚地球从一垒垒包上方通过后进入外野。"),
-        .init(category: .basics, term: "界外球", abbreviation: "Foul", explanation: "击出的球在界外区域停留，或按首次落点、触碰位置被判为界外。", example: "球在一垒前落入界内，随后滚出界外且未经过垒包。"),
-        .init(category: .basics, term: "活球", abbreviation: "Live Ball", explanation: "比赛正在进行，球员可以依规则完成传球、跑垒和出局。", example: "裁判宣布开始比赛后，投手持球准备投球。"),
-        .init(category: .basics, term: "死球", abbreviation: "Dead Ball", explanation: "比赛暂时停止，通常不能继续完成跑垒或制造出局。", example: "裁判叫暂停后，比赛进入死球状态。"),
+        .init(category: .basics, term: String(localized: "界内球"), abbreviation: "Fair", explanation: String(localized: "击出的球停留或经过界内区域，且未按规则成为界外球。"), example: String(localized: "滚地球从一垒垒包上方通过后进入外野。")),
+        .init(category: .basics, term: String(localized: "界外球"), abbreviation: "Foul", explanation: String(localized: "击出的球在界外区域停留，或按首次落点、触碰位置被判为界外。"), example: String(localized: "球在一垒前落入界内，随后滚出界外且未经过垒包。")),
+        .init(category: .basics, term: String(localized: "活球"), abbreviation: "Live Ball", explanation: String(localized: "比赛正在进行，球员可以依规则完成传球、跑垒和出局。"), example: String(localized: "裁判宣布开始比赛后，投手持球准备投球。")),
+        .init(category: .basics, term: String(localized: "死球"), abbreviation: "Dead Ball", explanation: String(localized: "比赛暂时停止，通常不能继续完成跑垒或制造出局。"), example: String(localized: "裁判叫暂停后，比赛进入死球状态。")),
 
-        .init(category: .offense, term: "安打", abbreviation: "H", explanation: "击球员依靠有效击球安全到垒，且不是因为守备失误或野手选择。", example: "球穿过内野，打者安全到达一垒。"),
-        .init(category: .offense, term: "四坏球", abbreviation: "BB", explanation: "击球员获得四个坏球后被判安全上一垒。", example: "垒上满垒时四坏球会迫使三垒跑者得分。"),
-        .init(category: .offense, term: "触身球", abbreviation: "HBP", explanation: "投球触及击球员，符合条件时击球员获得一垒。", example: "击球员没有挥棒，投球击中其手臂。"),
-        .init(category: .offense, term: "牺牲高飞", abbreviation: "SF", explanation: "两出局前的高飞球使打者出局，但跑者随后合法回本垒得分。", example: "三垒跑者在外野接杀后启动并得分。"),
-        .init(category: .offense, term: "野手选择", abbreviation: "FC", explanation: "守备选择处理其他跑者，使打者安全上垒，通常不记安打。", example: "游击手传二垒封杀跑者，打者到达一垒。"),
-        .init(category: .offense, term: "盗垒", abbreviation: "SB", explanation: "跑者在投球过程中主动推进，并依记录规则获得盗垒。", example: "一垒跑者在投手投球时成功进入二垒。"),
+        .init(category: .offense, term: String(localized: "安打"), abbreviation: "H", explanation: String(localized: "击球员依靠有效击球安全到垒，且不是因为守备失误或野手选择。"), example: String(localized: "球穿过内野，打者安全到达一垒。")),
+        .init(category: .offense, term: String(localized: "四坏球"), abbreviation: "BB", explanation: String(localized: "击球员获得四个坏球后被判安全上一垒。"), example: String(localized: "垒上满垒时四坏球会迫使三垒跑者得分。")),
+        .init(category: .offense, term: String(localized: "触身球"), abbreviation: "HBP", explanation: String(localized: "投球触及击球员，符合条件时击球员获得一垒。"), example: String(localized: "击球员没有挥棒，投球击中其手臂。")),
+        .init(category: .offense, term: String(localized: "牺牲高飞"), abbreviation: "SF", explanation: String(localized: "两出局前的高飞球使打者出局，但跑者随后合法回本垒得分。"), example: String(localized: "三垒跑者在外野接杀后启动并得分。")),
+        .init(category: .offense, term: String(localized: "野手选择"), abbreviation: "FC", explanation: String(localized: "守备选择处理其他跑者，使打者安全上垒，通常不记安打。"), example: String(localized: "游击手传二垒封杀跑者，打者到达一垒。")),
+        .init(category: .offense, term: String(localized: "盗垒"), abbreviation: "SB", explanation: String(localized: "跑者在投球过程中主动推进，并依记录规则获得盗垒。"), example: String(localized: "一垒跑者在投手投球时成功进入二垒。")),
 
-        .init(category: .defense, term: "刺杀", abbreviation: "PO", explanation: "守备员直接完成出局时取得的守备记录。", example: "一垒手接球并踩垒，使击跑员出局。"),
-        .init(category: .defense, term: "助杀", abbreviation: "A", explanation: "守备员传球或处理球，协助队友完成出局。", example: "游击手接滚地球后传给一垒手完成出局。"),
-        .init(category: .defense, term: "失误", abbreviation: "E", explanation: "守备员以正常努力本可完成处理，却因失误让进攻方获益。", example: "守备员漏接普通滚地球，打者安全上垒。"),
-        .init(category: .defense, term: "双杀", abbreviation: "DP", explanation: "同一连续攻守过程中，守备方使两名进攻球员出局。", example: "游击手传二垒封杀跑者，再传一垒封杀打者。"),
-        .init(category: .defense, term: "内野高飞", abbreviation: "IFF", explanation: "满足特定垒况和出局数时，普通努力可接住的内野高飞球会提前宣判打者出局。", example: "一、二垒有人且少于两出局时出现容易接住的内野高飞球。"),
+        .init(category: .defense, term: String(localized: "刺杀"), abbreviation: "PO", explanation: String(localized: "守备员直接完成出局时取得的守备记录。"), example: String(localized: "一垒手接球并踩垒，使击跑员出局。")),
+        .init(category: .defense, term: String(localized: "助杀"), abbreviation: "A", explanation: String(localized: "守备员传球或处理球，协助队友完成出局。"), example: String(localized: "游击手接滚地球后传给一垒手完成出局。")),
+        .init(category: .defense, term: String(localized: "失误"), abbreviation: "E", explanation: String(localized: "守备员以正常努力本可完成处理，却因失误让进攻方获益。"), example: String(localized: "守备员漏接普通滚地球，打者安全上垒。")),
+        .init(category: .defense, term: String(localized: "双杀"), abbreviation: "DP", explanation: String(localized: "同一连续攻守过程中，守备方使两名进攻球员出局。"), example: String(localized: "游击手传二垒封杀跑者，再传一垒封杀打者。")),
+        .init(category: .defense, term: String(localized: "内野高飞"), abbreviation: "IFF", explanation: String(localized: "满足特定垒况和出局数时，普通努力可接住的内野高飞球会提前宣判打者出局。"), example: String(localized: "一、二垒有人且少于两出局时出现容易接住的内野高飞球。")),
 
-        .init(category: .pitching, term: "三振", abbreviation: "K", explanation: "击球员累计三个好球后出局；三振未接住等情况可能允许其尝试上一垒。", example: "两好球后挥棒落空，捕手稳稳接住投球。"),
-        .init(category: .pitching, term: "暴投", abbreviation: "WP", explanation: "投球过高、过低或过偏，捕手以正常努力无法接住并导致跑者推进。", example: "投球落地弹离捕手，二垒跑者进入三垒。"),
-        .init(category: .pitching, term: "捕逸", abbreviation: "PB", explanation: "捕手以正常努力本应接住投球，却未能控制并导致跑者推进。", example: "普通投球从捕手手套弹开，跑者进垒。"),
-        .init(category: .pitching, term: "投手犯规", abbreviation: "BK", explanation: "垒上有跑者时，投手做出规则禁止的投球相关动作，通常判跑者推进一垒。", example: "投手开始投球动作后无正当理由中止。"),
-        .init(category: .pitching, term: "自责分", abbreviation: "ER", explanation: "在不考虑守备失误和捕逸影响的情况下，由投手责任造成的得分。", example: "连续安打带回的得分通常计入投手自责分。"),
+        .init(category: .pitching, term: String(localized: "三振"), abbreviation: "K", explanation: String(localized: "击球员累计三个好球后出局；三振未接住等情况可能允许其尝试上一垒。"), example: String(localized: "两好球后挥棒落空，捕手稳稳接住投球。")),
+        .init(category: .pitching, term: String(localized: "暴投"), abbreviation: "WP", explanation: String(localized: "投球过高、过低或过偏，捕手以正常努力无法接住并导致跑者推进。"), example: String(localized: "投球落地弹离捕手，二垒跑者进入三垒。")),
+        .init(category: .pitching, term: String(localized: "捕逸"), abbreviation: "PB", explanation: String(localized: "捕手以正常努力本应接住投球，却未能控制并导致跑者推进。"), example: String(localized: "普通投球从捕手手套弹开，跑者进垒。")),
+        .init(category: .pitching, term: String(localized: "投手犯规"), abbreviation: "BK", explanation: String(localized: "垒上有跑者时，投手做出规则禁止的投球相关动作，通常判跑者推进一垒。"), example: String(localized: "投手开始投球动作后无正当理由中止。")),
+        .init(category: .pitching, term: String(localized: "自责分"), abbreviation: "ER", explanation: String(localized: "在不考虑守备失误和捕逸影响的情况下，由投手责任造成的得分。"), example: String(localized: "连续安打带回的得分通常计入投手自责分。")),
 
-        .init(category: .violations, term: "妨碍", abbreviation: "Interference", explanation: "进攻球员、教练或其他人员干扰守备方处理球，裁判会按具体规则判罚。", example: "跑者故意阻挡守备员接正在飞行的击球。"),
-        .init(category: .violations, term: "阻挡", abbreviation: "Obstruction", explanation: "未持球且并非正在处理击出球的守备员阻碍跑者前进。", example: "守备员无球站在跑垒路径上，迫使跑者减速。"),
-        .init(category: .violations, term: "打击次序错误", abbreviation: "BOO", explanation: "未按正式打序击球时，防守方可在规定时机提出申诉。", example: "第三棒应上场时第四棒先完成了打席。"),
-        .init(category: .violations, term: "申诉行为", abbreviation: "Appeal", explanation: "守备方针对漏踏垒、过早离垒或打序错误等情况向裁判提出判罚请求。", example: "外野接杀后，守备方申诉三垒跑者过早离垒。"),
+        .init(category: .violations, term: String(localized: "妨碍"), abbreviation: "Interference", explanation: String(localized: "进攻球员、教练或其他人员干扰守备方处理球，裁判会按具体规则判罚。"), example: String(localized: "跑者故意阻挡守备员接正在飞行的击球。")),
+        .init(category: .violations, term: String(localized: "阻挡"), abbreviation: "Obstruction", explanation: String(localized: "未持球且并非正在处理击出球的守备员阻碍跑者前进。"), example: String(localized: "守备员无球站在跑垒路径上，迫使跑者减速。")),
+        .init(category: .violations, term: String(localized: "打击次序错误"), abbreviation: "BOO", explanation: String(localized: "未按正式打序击球时，防守方可在规定时机提出申诉。"), example: String(localized: "第三棒应上场时第四棒先完成了打席。")),
+        .init(category: .violations, term: String(localized: "申诉行为"), abbreviation: "Appeal", explanation: String(localized: "守备方针对漏踏垒、过早离垒或打序错误等情况向裁判提出判罚请求。"), example: String(localized: "外野接杀后，守备方申诉三垒跑者过早离垒。")),
 
-        .init(category: .scoring, term: "打率", abbreviation: "AVG", explanation: "安打数除以打数，用于描述击球员取得安打的比例。", example: "10 个打数击出 3 支安打，打率为 .300。"),
-        .init(category: .scoring, term: "上垒率", abbreviation: "OBP", explanation: "衡量击球员通过安打、保送和触身球等方式上垒的比例。", example: "保送虽然不是安打，但会提高上垒率。"),
-        .init(category: .scoring, term: "长打率", abbreviation: "SLG", explanation: "垒打数除以打数，用不同垒打价值反映击球威力。", example: "二垒打按两个垒打数计算。"),
-        .init(category: .scoring, term: "综合攻击指数", abbreviation: "OPS", explanation: "上垒率与长打率之和，用于概括上垒和长打贡献。", example: "OBP .380 加 SLG .450，OPS 为 .830。"),
-        .init(category: .scoring, term: "打点", abbreviation: "RBI", explanation: "击球员的打击行为使队友或自己得分时，依记录规则获得的统计。", example: "满垒时击出二垒打带回两名跑者。")
+        .init(category: .scoring, term: String(localized: "打率"), abbreviation: "AVG", explanation: String(localized: "安打数除以打数，用于描述击球员取得安打的比例。"), example: String(localized: "10 个打数击出 3 支安打，打率为 .300。")),
+        .init(category: .scoring, term: String(localized: "上垒率"), abbreviation: "OBP", explanation: String(localized: "衡量击球员通过安打、保送和触身球等方式上垒的比例。"), example: String(localized: "保送虽然不是安打，但会提高上垒率。")),
+        .init(category: .scoring, term: String(localized: "长打率"), abbreviation: "SLG", explanation: String(localized: "垒打数除以打数，用不同垒打价值反映击球威力。"), example: String(localized: "二垒打按两个垒打数计算。")),
+        .init(category: .scoring, term: String(localized: "综合攻击指数"), abbreviation: "OPS", explanation: String(localized: "上垒率与长打率之和，用于概括上垒和长打贡献。"), example: String(localized: "OBP .380 加 SLG .450，OPS 为 .830。")),
+        .init(category: .scoring, term: String(localized: "打点"), abbreviation: "RBI", explanation: String(localized: "击球员的打击行为使队友或自己得分时，依记录规则获得的统计。"), example: String(localized: "满垒时击出二垒打带回两名跑者。"))
     ]
 
     private var visibleItems: [BaseballRuleItem] {
@@ -499,12 +499,12 @@ struct BaseballRulesView: View {
                     .foregroundStyle(BMTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
 
-                SectionHeader(title: "常用规则与术语", subtitle: "\(visibleItems.count) 项")
+                SectionHeader(title: String(localized: "常用规则与术语"), subtitle: String(localized: "\(visibleItems.count) 项"))
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(BaseballRuleCategory.allCases) { category in
-                            Button(category.rawValue) {
+                            Button(AppLanguage.label(category.rawValue)) {
                                 selectedCategory = category
                             }
                             .font(.system(size: 14, weight: .bold))
@@ -597,9 +597,9 @@ struct BundledRulePDFView: View {
                 }
             } else {
                 SimpleEmptyState(
-                    title: "无法打开规则文件",
+                    title: String(localized: "无法打开规则文件"),
                     systemImage: "doc.badge.exclamationmark",
-                    message: "内置 PDF 文件缺失，请重新安装 App。"
+                    message: String(localized: "内置 PDF 文件缺失，请重新安装 App。")
                 )
             }
         }
@@ -810,12 +810,12 @@ struct PracticeInningView: View {
                 }
 
                 RecordingMethodPicker(method: $recordingMethod)
-                SectionHeader(title: "建议练习顺序")
+                SectionHeader(title: String(localized: "建议练习顺序"))
                 VStack(spacing: 10) {
-                    practiceStep(number: 1, title: "记录投球", detail: "尝试坏球、好球 - 看、好球 - 挥空和界外。")
-                    practiceStep(number: 2, title: "记录击球", detail: recordingMethod == .traditional ? "先选择打者最终位置，再确认发生原因。" : "选择常用结果、球型和去向，再核对守备与跑者。")
-                    practiceStep(number: 3, title: "处理跑者", detail: "确认跑者进垒、得分或出局。")
-                    practiceStep(number: 4, title: "修正与撤销", detail: "模拟看错现场后进行修正。")
+                    practiceStep(number: 1, title: String(localized: "记录投球"), detail: String(localized: "尝试坏球、好球 - 看、好球 - 挥空和界外。"))
+                    practiceStep(number: 2, title: String(localized: "记录击球"), detail: recordingMethod == .traditional ? String(localized: "先选择打者最终位置，再确认发生原因。") : String(localized: "选择常用结果、球型和去向，再核对守备与跑者。"))
+                    practiceStep(number: 3, title: String(localized: "处理跑者"), detail: String(localized: "确认跑者进垒、得分或出局。"))
+                    practiceStep(number: 4, title: String(localized: "修正与撤销"), detail: String(localized: "模拟看错现场后进行修正。"))
                 }
 
                 NavigationLink(destination: PracticeScorekeepingView(method: recordingMethod)) {
@@ -935,12 +935,12 @@ struct PracticeScorekeepingView: View {
 
     private var practicePrompt: String {
         if practiceStore.game.playLog.count <= 1 {
-            return "先尝试记录一个坏球或好球。"
+            return String(localized: "先尝试记录一个坏球或好球。")
         }
         if practiceStore.game.batting.values.allSatisfy({ $0.plateAppearances == 0 }) {
-            return "接着点击“球打出去了”，按你看到的结果完成记录。"
+            return String(localized: "接着点击“球打出去了”，按你看到的结果完成记录。")
         }
-        return "继续尝试跑者变化、撤销和现场修正。"
+        return String(localized: "继续尝试跑者变化、撤销和现场修正。")
     }
 }
 

@@ -130,6 +130,9 @@ export class TeamBroadcasts {
     const selection = this.selection(team, epoch, now);
     const current = this.session(team, epoch);
     const sameGame = selection?.game_id === snapshot.gameID;
+    if (shared?.recording_language === 'ja' || (sameGame && current?.snapshot.language === 'ja')) {
+      this.check(snapshot.language === 'ja', 426, 'upgrade_required', '请更新 App 后继续这场日语比赛的转播。');
+    }
     const match = current ? current.snapshot.away.name + ' vs ' + current.snapshot.home.name : null;
     const blocked = { selected: false, activeGameID: selection?.game_id ?? null, activeMatch: match };
     const switching = Object.hasOwn(body, 'expectedGameID');

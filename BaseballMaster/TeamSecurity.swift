@@ -120,7 +120,7 @@ extension TeamDirectoryState {
 }
 extension TeamSharingStore {
     func securityRead<T: Decodable>(_ path: String, method: String = "GET", fields: [String: MatchJSON]? = nil) async throws -> T {
-        guard let api = service as? TeamSecurityService, !state.requiresRecoveryReview else { throw TeamServiceError.message("请先联网核对球队授权。") }
+        guard let api = service as? TeamSecurityService, !state.requiresRecoveryReview else { throw TeamServiceError.message(String(localized: "请先联网核对球队授权。")) }
         let response = try await api.securityRequest(path: path, method: method, body: fields.map(MatchJSON.object))
         let value = try JSONDecoder().decode(T.self, from: JSONEncoder().encode(response))
         if state.pending == nil { errorMessage = nil }
@@ -136,7 +136,7 @@ extension TeamSharingStore {
         // A read started before rotation can arrive after its new card was saved.
         // Keep the newer secret; a delayed read must never erase the recovery path.
         if let card = state.recoveryCards?.first(where: { $0.teamID == teamID }), card.version > result.version {
-            throw TeamServiceError.message("恢复码已更新，请刷新后查看新卡。")
+            throw TeamServiceError.message(String(localized: "恢复码已更新，请刷新后查看新卡。"))
         }
         if state.recoveryCards?.contains(where: { $0.teamID == teamID && $0.version != result.version }) == true {
             var next = state; next.recoveryCards?.removeAll { $0.teamID == teamID }; try persist(next)
@@ -171,7 +171,7 @@ extension TeamSharingStore {
         } catch { errorMessage = "无法保存配对请求，请重试。" }
     }
     func previewPairing(teamID: UUID, input: String) async throws -> DevicePairing {
-        guard let token = DevicePairingLink.token(from: input) else { throw TeamServiceError.message("请使用新设备提供的完整配对请求。") }
+        guard let token = DevicePairingLink.token(from: input) else { throw TeamServiceError.message(String(localized: "请使用新设备提供的完整配对请求。")) }
         return try await securityRead("teams/\(teamID.uuidString.lowercased())/pairings/preview", method: "POST", fields: ["token": .string(token)])
     }
     func approvePairing(_ pairing: DevicePairing, token: String) async -> Bool {
@@ -199,7 +199,7 @@ extension TeamSharingStore {
         } catch { errorMessage = "无法保存新的恢复码，请重试。"; return false }
     }
     func previewRecovery(_ input: String) async throws -> TeamRecoveryStatus {
-        guard let card = SavedRecoveryCard.parse(input) else { throw TeamServiceError.message("请粘贴完整恢复卡或以 BMREC1 开头的恢复码。") }
+        guard let card = SavedRecoveryCard.parse(input) else { throw TeamServiceError.message(String(localized: "请粘贴完整恢复卡或以 BMREC1 开头的恢复码。")) }
         return try await securityRead("recovery/preview", method: "POST", fields: ["teamID": .uuid(card.teamID), "token": .string(card.token)])
     }
     func recoverManagement(input: String, preview: TeamRecoveryStatus, nickname: String) async -> Bool {

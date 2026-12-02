@@ -89,7 +89,7 @@ struct SituationFieldView: View {
                         let local = CGPoint(x: value.location.x - extraSideMargin, y: value.location.y)
                         let point = fieldPoint(local, in: proxy.size, scale: 1 / fieldZoom)
                         onPoint(BaseballFieldLayout.contactCoordinate(at: point, in: proxy.size))
-                    }).accessibilityLabel("在球场点选击球落点").accessibilityIdentifier("contact-field")
+                    }).accessibilityLabel(String(localized: "在球场点选击球落点")).accessibilityIdentifier("contact-field")
                         .frame(width: proxy.size.width, height: proxy.size.height)
                 }
                 Path { path in
@@ -113,7 +113,7 @@ struct SituationFieldView: View {
                             else { fielding.touch(position) }
                         } label: {
                             VStack(spacing: 1) {
-                                Text(player?.name ?? "未记录").font(.system(size: 10, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                                Text(player?.name ?? String(localized: "未记录")).font(.system(size: 10, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
                                 Text("#\(player?.numberText ?? "—")").font(.system(size: 9, weight: .bold))
                             }.foregroundStyle(selected ? Color(red: 0.30, green: 0.23, blue: 0.07) : Color(red: 0.13, green: 0.26, blue: 0.21))
                                 .frame(width: 60, height: 44)
@@ -125,7 +125,7 @@ struct SituationFieldView: View {
                                 }
                         }.buttonStyle(.plain).disabled(player == nil).position(scaled(position, proxy.size))
                             .accessibilityIdentifier("situation-fielder-\(position.rawValue)")
-                            .accessibilityLabel((mode == .error ? "失误责任人，" : "处理球，") + position.fullName + (player?.name ?? "姓名未记录"))
+                            .accessibilityLabel((mode == .error ? String(localized: "失误责任人，") : String(localized: "处理球，")) + AppLanguage.label(position.fullName) + (player?.name ?? String(localized: "姓名未记录")))
                     }
                 }
                 VStack {
@@ -210,14 +210,14 @@ struct SituationPlayFlowSheet: View {
         store.hasRunners || [.error, .fieldersChoice, .runnerTagOut, .infieldFly, .pending, .pendingOut, .other].contains(outcome)
     }
     private var fieldIssue: String? {
-        if selectedType == nil { return "请选择球型" }
-        if outcome == .sacrificeBunt && selectedType != .bunt { return "牺牲触击请将球型选为触击。" }
-        if outcome == .sacrificeFly && !(selectedType.map { [BattedBallType.fly, .line, .popup].contains($0) } ?? false) { return "牺牲高飞请核对高飞、平飞或内野小飞球型。" }
-        if !observation.hasLocation { return "请在球场点选落点，或选择大致区域" }
-        if fielding.status == nil { return "请点第一位处理球的守备员，再按传球顺序继续点选" }
-        if !fielding.isValid { return "请核对守备路线" }
-        if fielding.status == .noFielding && outcome != .homeRun { return "只有越过围墙的本垒打可选择无人处理" }
-        if outcome == .error && fielding.errorPosition == nil && fielding.status != .pending { return "请在同一球场点选失误责任人" }
+        if selectedType == nil { return String(localized: "请选择球型") }
+        if outcome == .sacrificeBunt && selectedType != .bunt { return String(localized: "牺牲触击请将球型选为触击。") }
+        if outcome == .sacrificeFly && !(selectedType.map { [BattedBallType.fly, .line, .popup].contains($0) } ?? false) { return String(localized: "牺牲高飞请核对高飞、平飞或内野小飞球型。") }
+        if !observation.hasLocation { return String(localized: "请在球场点选落点，或选择大致区域") }
+        if fielding.status == nil { return String(localized: "请点第一位处理球的守备员，再按传球顺序继续点选") }
+        if !fielding.isValid { return String(localized: "请核对守备路线") }
+        if fielding.status == .noFielding && outcome != .homeRun { return String(localized: "只有越过围墙的本垒打可选择无人处理") }
+        if outcome == .error && fielding.errorPosition == nil && fielding.status != .pending { return String(localized: "请在同一球场点选失误责任人") }
         return nil
     }
     var body: some View {
@@ -234,7 +234,7 @@ struct SituationPlayFlowSheet: View {
                         }
                         Button(action: close) { Image(systemName: "xmark") }
                             .frame(width: 44, height: 44)
-                            .accessibilityLabel("取消本球").accessibilityIdentifier("cancel-situation-play")
+                            .accessibilityLabel(String(localized: "取消本球")).accessibilityIdentifier("cancel-situation-play")
                     }
                     .padding(.horizontal, 16)
                     Divider()
@@ -257,7 +257,7 @@ struct SituationPlayFlowSheet: View {
                                         .accessibilityIdentifier("all-batted-outcomes")
                                 }
                                 Button(action: close) { Image(systemName: "xmark") }
-                                    .accessibilityLabel("取消本球").accessibilityIdentifier("cancel-situation-play")
+                                    .accessibilityLabel(String(localized: "取消本球")).accessibilityIdentifier("cancel-situation-play")
                             }
                         }
                 }
@@ -334,17 +334,17 @@ struct SituationPlayFlowSheet: View {
     }
     private var title: String {
         switch stage {
-        case .entry: "记录击球"
-        case .catalog: "全部击球"
-        case .process: "是什么球？"
-        case .processResult: "\(selectedType?.title ?? "击球") · 结果"
-        case .contact: outcome.rawValue
-        case .review: "核对本球"
-        case .timing: "第三出局，核对得分"
+        case .entry: String(localized: "记录击球")
+        case .catalog: String(localized: "全部击球")
+        case .process: String(localized: "是什么球？")
+        case .processResult: String(localized: "\(selectedType.map { AppLanguage.label($0.title) } ?? String(localized: "击球")) · 结果")
+        case .contact: AppLanguage.label(outcome.rawValue)
+        case .review: String(localized: "核对本球")
+        case .timing: String(localized: "第三出局，核对得分")
         }
     }
     private var context: some View {
-        Text("第 \(store.game.inning) 局\(store.game.isTop ? "上" : "下") · \(store.game.outs) 出局 · 打者 \(store.currentBatter.compactName)")
+        Text("第 \(store.game.inning) 局\(AppLanguage.label(store.game.isTop ? "上" : "下")) · \(store.game.outs) 出局 · 打者 \(store.currentBatter.compactName)")
             .font(.caption).foregroundStyle(BMTheme.secondaryText)
     }
     private var entry: some View {
@@ -362,18 +362,18 @@ struct SituationPlayFlowSheet: View {
         VStack(spacing: 14) {
             TextField("搜索：牺牲、野手选择、待确认…", text: $search).textFieldStyle(.roundedBorder)
             ForEach(Array(catalogGroups.enumerated()), id: \.offset) { _, group in
-                let values = group.1.filter { search.isEmpty || $0.rawValue.contains(search) }
-                if !values.isEmpty { Text(group.0).font(.headline).frame(maxWidth: .infinity, alignment: .leading); outcomeGrid(values) }
+                let values = group.1.filter { search.isEmpty || AppLanguage.label($0.rawValue).localizedStandardContains(search) }
+                if !values.isEmpty { Text(AppLanguage.label(group.0)).font(.headline).frame(maxWidth: .infinity, alignment: .leading); outcomeGrid(values) }
             }
-            if !search.isEmpty && !PlayOutcome.allCases.contains(where: { $0.rawValue.contains(search) }) { Text("没有匹配结果，请试试失误或接杀。") }
+            if !search.isEmpty && !PlayOutcome.allCases.contains(where: { AppLanguage.label($0.rawValue).localizedStandardContains(search) }) { Text("没有匹配结果，请试试失误或接杀。") }
         }
     }
     private var catalogGroups: [(String, [PlayOutcome])] {
-        [("安打", [.single, .double, .triple, .homeRun]),
-         ("接杀与出局", [.groundOut, .flyOut, .lineOut, .foulFlyOut, .infieldFly]),
-         ("战术与多人出局", [.sacrificeBunt, .sacrificeFly, .doublePlay, .triplePlay]),
-         ("其他结果", [.error, .fieldersChoice, .runnerTagOut]),
-         ("待确认", [.pendingOut, .pending, .other])]
+        [(String(localized: "安打"), [.single, .double, .triple, .homeRun]),
+         (String(localized: "接杀与出局"), [.groundOut, .flyOut, .lineOut, .foulFlyOut, .infieldFly]),
+         (String(localized: "战术与多人出局"), [.sacrificeBunt, .sacrificeFly, .doublePlay, .triplePlay]),
+         (String(localized: "其他结果"), [.error, .fieldersChoice, .runnerTagOut]),
+         (String(localized: "待确认"), [.pendingOut, .pending, .other])]
     }
     private var processOutcomes: [PlayOutcome] {
         switch selectedType {
@@ -387,7 +387,7 @@ struct SituationPlayFlowSheet: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
             ForEach(values) { result in
                 VStack(alignment: .leading, spacing: 4) {
-                    Button(result == .flyOut ? "高飞接杀" : result == .error ? "守备失误" : result == .other ? "结果待确认" : result.rawValue) { choose(result) }
+                    Button(AppLanguage.label(result == .flyOut ? "高飞接杀" : result == .error ? "守备失误" : result == .other ? "结果待确认" : result.rawValue)) { choose(result) }
                         .buttonStyle(SecondaryButtonStyle(color: result.isHit ? BMTheme.green : BMTheme.navy))
                         .disabled(!available(result)).accessibilityIdentifier("quick-outcome-\(result.notation)")
                         .accessibilityHint(unavailableReason(result) ?? "")
@@ -403,28 +403,28 @@ struct SituationPlayFlowSheet: View {
     private func unavailableReason(_ result: PlayOutcome) -> String? {
         switch result {
         case .doublePlay:
-            return store.game.outs >= 2 ? "已有两出局，不能记录双杀。" : !store.hasRunners ? "双杀需要垒上有跑者。" : nil
+            return store.game.outs >= 2 ? String(localized: "已有两出局，不能记录双杀。") : !store.hasRunners ? String(localized: "双杀需要垒上有跑者。") : nil
         case .triplePlay:
-            return store.game.outs != 0 ? "三杀需要零出局。" : store.game.baseRunners.count < 2 ? "三杀需要至少两名跑者。" : nil
+            return store.game.outs != 0 ? String(localized: "三杀需要零出局。") : store.game.baseRunners.count < 2 ? String(localized: "三杀需要至少两名跑者。") : nil
         case .sacrificeBunt:
-            if store.isSlowPitch { return "慢垒不允许触击。" }
-            return store.game.outs >= 2 ? "牺牲触击需要少于两出局。" : !store.hasRunners ? "牺牲触击需要垒上有跑者。" : nil
+            if store.isSlowPitch { return String(localized: "慢垒不允许触击。") }
+            return store.game.outs >= 2 ? String(localized: "牺牲触击需要少于两出局。") : !store.hasRunners ? String(localized: "牺牲触击需要垒上有跑者。") : nil
         case .sacrificeFly:
-            return store.game.outs >= 2 ? "牺牲高飞需要少于两出局。" : store.game.baseRunners[.third] == nil ? "牺牲高飞需要三垒有跑者。" : nil
+            return store.game.outs >= 2 ? String(localized: "牺牲高飞需要少于两出局。") : store.game.baseRunners[.third] == nil ? String(localized: "牺牲高飞需要三垒有跑者。") : nil
         case .infieldFly:
-            return store.game.outs >= 2 ? "内野高飞必死需要少于两出局。" : store.game.baseRunners[.first] == nil || store.game.baseRunners[.second] == nil ? "需一、二垒均有跑者。" : nil
+            return store.game.outs >= 2 ? String(localized: "内野高飞必死需要少于两出局。") : store.game.baseRunners[.first] == nil || store.game.baseRunners[.second] == nil ? String(localized: "需一、二垒均有跑者。") : nil
         default: return nil
         }
     }
     private func typeGrid(isProcess: Bool = false) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
             ForEach(BattedBallType.allCases) { type in
-                Button(type.title) {
+                Button(AppLanguage.label(type.title)) {
                     selectedType = type; observation.type = type
                     if isProcess { stage = .processResult }
                 }.buttonStyle(SecondaryButtonStyle(color: selectedType == type ? BMTheme.orange : BMTheme.green))
                     .disabled(type == .bunt && store.isSlowPitch).accessibilityIdentifier("contact-type-\(type.rawValue)")
-                    .accessibilityValue(selectedType == type ? "已选择" : "未选择")
+                    .accessibilityValue(selectedType == type ? String(localized: "已选择") : String(localized: "未选择"))
             }
         }
     }
@@ -432,22 +432,22 @@ struct SituationPlayFlowSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             typeGrid()
             Picker("球场记录内容", selection: $fieldMode) {
-                ForEach(SituationFieldMode.allCases.filter { $0 != .error || outcome == .error }) { Text($0.rawValue).tag($0) }
+                ForEach(SituationFieldMode.allCases.filter { $0 != .error || outcome == .error }) { Text(AppLanguage.label($0.rawValue)).tag($0) }
             }.pickerStyle(.segmented).accessibilityIdentifier("situation-field-mode")
             SituationFieldView(game: store.game, observation: observation, fielding: $fielding, mode: fieldMode) { point in
                 observation.selectPoint(point); fieldMode = .defense
             }
             routeStrip
-            Text((fieldMode == .landing ? "点选落点" : fieldMode == .error ? "点选失误责任人" : fielding.route.isEmpty ? "点第一位处理球的人" : "继续点传球对象") + " · " + observation.summary)
+            Text(AppLanguage.label(fieldMode == .landing ? "点选落点" : fieldMode == .error ? "点选失误责任人" : fielding.route.isEmpty ? "点第一位处理球的人" : "继续点传球对象") + " · " + observation.displaySummary)
                 .font(.caption).accessibilityIdentifier("contact-summary")
-            if fielding.status == .recorded { Text(fielding.route.map { String($0.rawValue) }.joined(separator: " → ") + (fielding.route.count == 1 ? " · 处理后未传球" : ""))
+            if fielding.status == .recorded { Text(fielding.route.map { String($0.rawValue) }.joined(separator: " → ") + (fielding.route.count == 1 ? String(localized: " · 处理后未传球") : ""))
                 .font(.caption.bold()).accessibilityIdentifier("situation-route") }
             if fielding.status == .pending { Text(fielding.route.isEmpty ? "守备待补" : "已记部分路线，后续待补").font(.caption).foregroundStyle(BMTheme.orange) }
-            if let position = fielding.errorPosition { Text("失误责任：" + position.fullName + (fielder(position)?.name ?? "姓名未记录")).font(.caption).foregroundStyle(BMTheme.red) }
+            if let position = fielding.errorPosition { Text(String(localized: "失误责任：") + AppLanguage.label(position.fullName) + (fielder(position)?.name ?? String(localized: "姓名未记录"))).font(.caption).foregroundStyle(BMTheme.red) }
             DisclosureGroup("区域选择／其他处理") {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
                     ForEach(BattedBallRegion.allCases) { region in
-                        Button(region.title) { observation.selectRegion(region); fieldMode = .defense }
+                        Button(AppLanguage.label(region.title)) { observation.selectRegion(region); fieldMode = .defense }
                             .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("contact-region-\(region.rawValue)")
                     }
                 }
@@ -480,7 +480,7 @@ struct SituationPlayFlowSheet: View {
             }
             Spacer(minLength: 0)
             Button { _ = fielding.route.popLast(); if fielding.route.isEmpty { fielding.status = nil } } label: { Image(systemName: "arrow.uturn.backward") }
-                .frame(width: 44, height: 44).disabled(fielding.route.isEmpty).accessibilityLabel("撤回最后一位守备员").accessibilityIdentifier("situation-undo-route")
+                .frame(width: 44, height: 44).disabled(fielding.route.isEmpty).accessibilityLabel(String(localized: "撤回最后一位守备员")).accessibilityIdentifier("situation-undo-route")
         }
     }
     @ViewBuilder private var footer: some View {
@@ -505,7 +505,7 @@ struct SituationPlayFlowSheet: View {
     private var review: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(outcome.rawValue) · \(observation.type.title)").font(.subheadline.weight(.semibold))
+                Text("\(AppLanguage.label(outcome.rawValue)) · \(AppLanguage.label(observation.type.title))").font(.subheadline.weight(.semibold))
                 Spacer(minLength: 8)
                 Button("修改球场记录") {
                     contactReturnToReview = true
@@ -526,9 +526,9 @@ struct SituationPlayFlowSheet: View {
                     .id(selectedRunner)
             }
 
-            Text(fielding.description).font(.caption).accessibilityIdentifier("situation-defense-description")
-            if let position = fielding.errorPosition { Text("失误责任：" + fielding.name(position)).font(.caption).foregroundStyle(BMTheme.red).accessibilityIdentifier("situation-error-responsibility") }
-            Text("落点：\(observation.summary)").font(.caption).foregroundStyle(BMTheme.secondaryText)
+            Text(fielding.displayDescription).font(.caption).accessibilityIdentifier("situation-defense-description")
+            if let position = fielding.errorPosition { Text(String(localized: "失误责任：") + fielding.displayName(position)).font(.caption).foregroundStyle(BMTheme.red).accessibilityIdentifier("situation-error-responsibility") }
+            Text("落点：\(observation.displaySummary)").font(.caption).foregroundStyle(BMTheme.secondaryText)
         }
     }
 
@@ -554,10 +554,10 @@ struct SituationPlayFlowSheet: View {
                     }
                 }
                 Picker("变化原因", selection: $runnerDetails[index].cause) {
-                    ForEach(BattedBallRunnerCause.allCases.filter { decision.destination == .out ? [.hit, .tag, .appeal, .pending].contains($0) : ![.tag, .appeal].contains($0) }) { Text($0.title).tag($0) }
+                    ForEach(BattedBallRunnerCause.allCases.filter { decision.destination == .out ? [.hit, .tag, .appeal, .pending].contains($0) : ![.tag, .appeal].contains($0) }) { Text(AppLanguage.label($0.title)).tag($0) }
                 }.accessibilityIdentifier("situation-cause-\(index)")
                 if runnerDetails[index].cause.asksForFielding {
-                    Button("补充跑垒处理" + (runnerDetails[index].fielding?.route.isEmpty == false ? " · 已记录" : "")) { extraRunner = decision.id }
+                    Button(String(localized: "补充跑垒处理") + (runnerDetails[index].fielding?.route.isEmpty == false ? String(localized: " · 已记录") : "")) { extraRunner = decision.id }
                         .font(.caption.bold()).accessibilityIdentifier("situation-extra-route-\(index)")
                 }
             }
@@ -572,8 +572,8 @@ struct SituationPlayFlowSheet: View {
             if decision.destination == .hold, case .base(let base) = decision.origin { return base }
             return nil
         }
-        let baseText = store.game.outs + outs >= 3 || bases.isEmpty ? "垒上无人" : bases.sorted { $0.rawValue < $1.rawValue }.map(\.title).joined(separator: "、") + "有人"
-        return "记录后：\(store.game.awayScore + (store.game.isTop ? runs : 0)) : \(store.game.homeScore + (store.game.isTop ? 0 : runs)) · \(min(3, store.game.outs + outs)) 出局 · " + baseText
+        let baseText = store.game.outs + outs >= 3 || bases.isEmpty ? String(localized: "垒上无人") : bases.sorted { $0.rawValue < $1.rawValue }.map { AppLanguage.label($0.title) }.joined(separator: "、") + String(localized: "有人")
+        return String(localized: "记录后：\(store.game.awayScore + (store.game.isTop ? runs : 0)) : \(store.game.homeScore + (store.game.isTop ? 0 : runs)) · \(min(3, store.game.outs + outs)) 出局 · ") + baseText
     }
     private var timingOptions: some View {
         VStack(spacing: 12) {
@@ -589,9 +589,9 @@ struct SituationPlayFlowSheet: View {
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(decisions[index].player.compactName + " · " + runnerDetails[index].cause.title).font(.headline)
+                    Text(decisions[index].player.compactName + " · " + AppLanguage.label(runnerDetails[index].cause.title)).font(.headline)
                     if !fielding.route.isEmpty {
-                        Button("沿用本球路线：" + fielding.route.map { String($0.rawValue) }.joined(separator: "-")) { runnerDetails[index].fielding = fielding; extraRunner = nil }
+                        Button(String(localized: "沿用本球路线：") + fielding.route.map { String($0.rawValue) }.joined(separator: "-")) { runnerDetails[index].fielding = fielding; extraRunner = nil }
                             .buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("situation-reuse-route")
                     }
                     SituationFieldView(game: store.game, fielding: binding, mode: .defense)
@@ -600,14 +600,14 @@ struct SituationPlayFlowSheet: View {
                     if runnerDetails[index].cause == .error {
                         Picker("失误责任人", selection: Binding(get: { binding.wrappedValue.errorPosition }, set: { binding.wrappedValue.errorPosition = $0 })) {
                             Text("待补").tag(nil as FieldPosition?)
-                            ForEach(store.availableFieldPositions) { Text($0.fullName + (fielder($0)?.name ?? "")).tag(Optional($0)) }
+                            ForEach(store.availableFieldPositions) { Text(AppLanguage.label($0.fullName) + (fielder($0)?.name ?? "")).tag(Optional($0)) }
                         }
                     }
                     Button("没看清处理，标记待补") { binding.wrappedValue.status = .pending; extraRunner = nil }
                     Text("本次跑垒处理独立保存，不改变原本的安打结果。")
                         .font(.caption).foregroundStyle(BMTheme.secondaryText)
                 }.padding(16)
-            }.navigationTitle("补充跑垒处理").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle(String(localized: "补充跑垒处理")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("返回") { extraRunner = nil } }
                     ToolbarItem(placement: .confirmationAction) { Button("完成路线") { extraRunner = nil }.disabled(binding.wrappedValue.route.isEmpty) }
@@ -646,18 +646,18 @@ struct SituationPlayFlowSheet: View {
     private func submit() {
         guard sourceGame == store.game, sourceGameID == store.activeGameID,
               sourcePracticeID == store.transientCorrectionID else {
-            store.actionErrorMessage = "比赛局面已变化，本球草稿未写入。请按当前局面重新记录。"
+            store.actionErrorMessage = String(localized: "比赛局面已变化，本球草稿未写入。请按当前局面重新记录。")
             close()
             return
         }
         guard fieldIssue == nil else { issue = fieldIssue; stage = .contact; return }
         let outs = decisions.filter { $0.destination == .out }.count
-        if outcome == .doublePlay && outs != 2 || outcome == .triplePlay && outs != 3 { issue = "请明确本次\(outcome.rawValue)的实际出局者"; stage = .review; return }
+        if outcome == .doublePlay && outs != 2 || outcome == .triplePlay && outs != 3 { issue = String(localized: "请明确本次\(AppLanguage.label(outcome.rawValue))的实际出局者"); stage = .review; return }
         if store.situationNeedsTimingDecision(outcome, decisions: decisions), timing == nil { stage = .timing; return }
         for index in runnerDetails.indices {
             if runnerDetails[index].cause.asksForFielding, decisions[index].destination != .hold,
                runnerDetails[index].fielding?.status == nil {
-                issue = "请补充\(decisions[index].player.name)的跑垒处理，或明确标记待补"
+                issue = String(localized: "请补充\(decisions[index].player.name)的跑垒处理，或明确标记待补")
                 stage = .review
                 showsRunnerPreview = false
                 selectedRunner = decisions[index].id
@@ -669,7 +669,7 @@ struct SituationPlayFlowSheet: View {
         let defense = situationDefensivePlay(outcome: outcome, observation: observation, decisions: decisions)
         if let onSave {
             if onSave(outcome, defense, decisions, timing, observation) { close() }
-            else { issue = "修改未保存，请核对比赛是否已变化。" }
+            else { issue = String(localized: "修改未保存，请核对比赛是否已变化。") }
             return
         }
         let result = illegalPitch
@@ -727,24 +727,24 @@ extension GameStore {
 
     func situationObservationError(_ observation: BattedBallObservation?, outcome: PlayOutcome, decisions: [RunnerDecision]) -> String? {
         guard let observation, let fielding = observation.fielding else { return nil }
-        if !observation.hasLocation { return "请记录本球落点或大致区域。" }
-        if fielding.status == nil || !fielding.isValid { return "请记录处理球的人，或明确标记守备待补。" }
-        if fielding.status == .noFielding && outcome != .homeRun { return "只有越过围墙的本垒打可记录无人处理。" }
+        if !observation.hasLocation { return String(localized: "请记录本球落点或大致区域。") }
+        if fielding.status == nil || !fielding.isValid { return String(localized: "请记录处理球的人，或明确标记守备待补。") }
+        if fielding.status == .noFielding && outcome != .homeRun { return String(localized: "只有越过围墙的本垒打可记录无人处理。") }
         let active = Set(activeFielders.map(\.primaryPosition))
-        if !Set(fielding.route).isSubset(of: active) || fielding.errorPosition.map({ !active.contains($0) }) == true { return "守备路线与当前场上人员不一致。" }
-        if outcome == .error && fielding.status != .pending && fielding.errorPosition == nil { return "请指定失误责任人。" }
+        if !Set(fielding.route).isSubset(of: active) || fielding.errorPosition.map({ !active.contains($0) }) == true { return String(localized: "守备路线与当前场上人员不一致。") }
+        if outcome == .error && fielding.status != .pending && fielding.errorPosition == nil { return String(localized: "请指定失误责任人。") }
         let outs = decisions.filter { $0.destination == .out }.count
-        if outcome == .doublePlay && outs != 2 || outcome == .triplePlay && outs != 3 { return "请核对本球实际出局人数。" }
+        if outcome == .doublePlay && outs != 2 || outcome == .triplePlay && outs != 3 { return String(localized: "请核对本球实际出局人数。") }
         if [.groundOut, .flyOut, .lineOut, .foulFlyOut, .infieldFly, .sacrificeBunt, .sacrificeFly, .pendingOut].contains(outcome),
-           !decisions.contains(where: { $0.origin == .batter && $0.destination == .out }) { return "该结果要求打者出局，请核对实际结果。" }
+           !decisions.contains(where: { $0.origin == .batter && $0.destination == .out }) { return String(localized: "该结果要求打者出局，请核对实际结果。") }
         if let details = observation.runnerDetails {
-            guard Set(details.map(\.playerID)).count == details.count, Set(details.map(\.playerID)) == Set(decisions.map(\.id)) else { return "跑者处理与本球人员不一致。" }
+            guard Set(details.map(\.playerID)).count == details.count, Set(details.map(\.playerID)) == Set(decisions.map(\.id)) else { return String(localized: "跑者处理与本球人员不一致。") }
             for detail in details {
-                guard let decision = decisions.first(where: { $0.id == detail.playerID }) else { return "跑者资料缺失。" }
+                guard let decision = decisions.first(where: { $0.id == detail.playerID }) else { return String(localized: "跑者资料缺失。") }
                 if detail.cause.asksForFielding && decision.hasActualMovement {
                     guard let extra = detail.fielding, extra.status != nil, extra.isValid,
-                          Set(extra.route).isSubset(of: active), extra.status != .noFielding else { return "请补充实际跑垒处理，或标记待补。" }
-                    if detail.cause == .error && extra.errorPosition == nil && extra.status != .pending { return "请核对跑垒处理中的失误责任人。" }
+                          Set(extra.route).isSubset(of: active), extra.status != .noFielding else { return String(localized: "请补充实际跑垒处理，或标记待补。") }
+                    if detail.cause == .error && extra.errorPosition == nil && extra.status != .pending { return String(localized: "请核对跑垒处理中的失误责任人。") }
                 }
             }
         }
@@ -793,7 +793,7 @@ struct SituationAmendmentSheet: View {
         } else {
             NavigationStack {
                 Text("这条旧记录需要从“纠正记录”中核对后补充。没有修改原比赛。")
-                    .padding().navigationTitle("补充这球")
+                    .padding().navigationTitle(String(localized: "补充这球"))
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
             }
         }
@@ -805,7 +805,7 @@ struct SituationAmendmentSheet: View {
         } else { draft.journal.operations[index].command = .play(outcome, defense, decisions, timing) }
         draft.journal.operations[index].battedBall = observation
         draft.journal.operations[index].edited = true; draft.journal.operations[index].correctedAt = Date()
-        draft.reason = "补充刚才这球"
+        draft.reason = String(localized: "补充刚才这球")
         let saved = original.saveCorrection(draft)
         if !saved { worker.actionErrorMessage = original.actionErrorMessage }
         return saved

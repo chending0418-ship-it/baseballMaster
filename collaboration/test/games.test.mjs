@@ -257,3 +257,26 @@ test('V4 same-field fielding, return throws, independent error and archive write
  pending.payload.state.scoringEvents[0].battedBall.fielding={status:'pending',route:[7]};
  assert.equal((await a.req(a.admin.key,'POST',`/teams/${a.team}/games`,op(pending))).status,200);
 });
+
+test('saved Japanese broadcasts retain their language in shared and historical reads', async t => {
+  const a = await setup(t);
+  const game = fixture(false);
+  game.payload.recordingLanguage = 'ja';
+  game.projection.language = 'ja';
+  const collection = '/teams/' + a.team + '/games';
+  const created = await a.req(a.admin.key, 'POST', collection, op(game));
+  assert.equal(created.status, 200);
+  const path = collection + '/' + created.data.id;
+  const opened = await a.req(a.admin.key, 'POST', path + '/live', op({ enabled:true }));
+  assert.equal((await a.req('', 'GET', '/live/' + opened.data.liveCode)).data.snapshot.language, 'ja');
+  const legacy = structuredClone(game);
+  delete legacy.payload.recordingLanguage;
+  delete legacy.projection.language;
+  assert.equal((await a.req(a.admin.key, 'PUT', path, op({ ...legacy, writerEpoch:1, baseRevision:1 }))).status, 426);
+  game.payload.status = 1;
+  game.payload.state.isFinal = game.projection.isFinal = true;
+  game.projection.endedAt = Date.now();
+  assert.equal((await a.req(a.admin.key, 'PUT', path, op({ ...game, writerEpoch:1, baseRevision:1 }))).status, 200);
+  await a.req(a.admin.key, 'POST', path + '/access', op({ mode:'public', baseAccessVersion:1 }));
+  assert.equal((await a.req('', 'GET', '/watch/' + created.data.viewCode)).data.snapshot.language, 'ja');
+});

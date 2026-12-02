@@ -176,7 +176,7 @@ struct SharedMatchFile: SharedMatchStorage {
     init(store: GameStore, service: MatchService, storage: SharedMatchStorage) {
         self.store = store; self.service = service; self.storage = storage
         do { state = try storage.load(); loaded = true; try migrateIndependentCopies() }
-        catch { message = "暂时无法读取这台设备保存的共享比赛。资料仍会保留，请解锁设备后重试。" }
+        catch { message = String(localized: "暂时无法读取这台设备保存的共享比赛。资料仍会保留，请解锁设备后重试。") }
     }
     static func deviceStore(store: GameStore) -> SharedMatchCoordinator {
         let configuration = TeamSharingStore.connectionConfiguration()
@@ -343,28 +343,28 @@ struct SharedMatchFile: SharedMatchStorage {
     /// Only this explicitly confirmed action queues a complete final snapshot.
     func publish(_ game: StoredGame, teamID: UUID, reviewedServerRevision: Int? = nil) async {
         guard loaded, !state.requiresRecoveryReview, store?.teamSharing.state.requiresRecoveryReview != true else {
-            message = "共享资料需要先读取或核对，本机记录已保留。"; return
+            message = String(localized: "共享资料需要先读取或核对，本机记录已保留。"); return
         }
         guard let current = store?.games.first(where: { $0.id == game.id }), current == game,
               current.status == .completed, current.state.isFinal, current.sharedGameID == nil, !isShared(game.id) else {
-            message = "请先结束并保存本机比赛，再确认上传。记录若已更改，请重新核对。"; return
+            message = String(localized: "请先结束并保存本机比赛，再确认上传。记录若已更改，请重新核对。"); return
         }
-        guard !busy else { message = "正在处理其他请求，本机记录已保留，请稍后确认上传。"; return }
+        guard !busy else { message = String(localized: "正在处理其他请求，本机记录已保留，请稍后确认上传。"); return }
         let uploads = pendingPostgameUploads(sourceID: game.id)
         guard uploads.allSatisfy({ $0.teamID == teamID }) else {
-            message = "这场比赛已有确认过的上传等待核对，不能在结果未明时改投另一支球队。原请求和本机原件均已保留。"
+            message = String(localized: "这场比赛已有确认过的上传等待核对，不能在结果未明时改投另一支球队。原请求和本机原件均已保留。")
             return
         }
         if let pending = uploads.first {
             do {
                 guard case .object(let queuedFields) = pending.body, let queuedPayload = queuedFields["payload"],
                       let proposedPayload = try documentFields(game)["payload"] else {
-                    throw TeamServiceError.message("原上传快照无法读取，已保留请求和本机记录，请先核对。")
+                    throw TeamServiceError.message(String(localized: "原上传快照无法读取，已保留请求和本机记录，请先核对。"))
                 }
                 let queued = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(queuedPayload))
                 let proposed = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(proposedPayload))
                 guard queued == proposed else {
-                    message = "此前确认的终场版本仍待上传。本机已有新修改，请先核对旧上传结果，再重新确认上传最新版；原请求和本机原件均已保留。"
+                    message = String(localized: "此前确认的终场版本仍待上传。本机已有新修改，请先核对旧上传结果，再重新确认上传最新版；原请求和本机原件均已保留。")
                     return
                 }
                 await synchronize()
@@ -373,7 +373,7 @@ struct SharedMatchFile: SharedMatchStorage {
         }
         let key = "\(teamID):\(game.id)"
         if state.acknowledgedRevisions["postgame:" + key] == (game.revision ?? 0) {
-            message = "这个版本已上传，本机原件仍保留。"; return
+            message = String(localized: "这个版本已上传，本机原件仍保留。"); return
         }
         do {
             try migrateIndependentCopies()
@@ -387,7 +387,7 @@ struct SharedMatchFile: SharedMatchStorage {
                       remote.payload?.status == .scheduled || state.postgameDocumentBaselines?[key]?.matches(remote) == true,
                       !state.pending.contains(where: { $0.gameID == remote.id }),
                       !state.conflicts.contains(where: { $0.localID == remote.id }) else {
-                    throw TeamServiceError.message("球队记录或权限已有变化，请先核对；本机原件不会覆盖它。")
+                    throw TeamServiceError.message(String(localized: "球队记录或权限已有变化，请先核对；本机原件不会覆盖它。"))
                 }
                 fields["baseRevision"] = .number(Double(remote.serverRevision))
                 fields["writerEpoch"] = .number(Double(remote.writerEpoch))
@@ -410,7 +410,7 @@ struct SharedMatchFile: SharedMatchStorage {
             let teams = try await service.teams()
             if let epoch = state.recoveryEpoch, epoch != teams.recoveryEpoch {
                 var next = state; next.requiresRecoveryReview = true; try persist(next)
-                throw TeamServiceError.message("球队服务已恢复资料，请先核对；本机未同步记录已保留。")
+                throw TeamServiceError.message(String(localized: "球队服务已恢复资料，请先核对；本机未同步记录已保留。"))
             }
             var next = state; next.deviceID = device; next.recoveryEpoch = teams.recoveryEpoch
             for team in teams.teams {
@@ -461,7 +461,7 @@ struct SharedMatchFile: SharedMatchStorage {
                     else { gameID = try JSONDecoder().decode(SharedMatch.self, from: JSONEncoder().encode(result)).id }
                     let remote = try await fetchMatch(teamID: pending.teamID, gameID: gameID)
                     if pending.kind.hasPrefix("postgame") {
-                        guard case .object(let fields) = pending.body, let payload = fields["payload"] else { throw TeamServiceError.message("上传快照无法读取，本机原件保留。") }
+                        guard case .object(let fields) = pending.body, let payload = fields["payload"] else { throw TeamServiceError.message(String(localized: "上传快照无法读取，本机原件保留。")) }
                         let expected = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(payload))
                         var received = remote.payload
                         received?.id = remote.wireLocalID ?? remote.payload?.id ?? remote.id
@@ -523,7 +523,7 @@ struct SharedMatchFile: SharedMatchStorage {
         let remote = remote.isolated
         let old = next.matches.first(where: { $0.id == remote.id })
         if let old, remote.serverRevision < old.serverRevision || remote.writerEpoch < old.writerEpoch {
-            throw TeamServiceError.message("收到较旧的比赛版本，已保留当前记录，请刷新。")
+            throw TeamServiceError.message(String(localized: "收到较旧的比赛版本，已保留当前记录，请刷新。"))
         }
         if remote.deleted, let localID = next.matches.first(where: { $0.id == remote.id })?.payload?.id {
             preserveDraft(localID, reason: "比赛已从共享球队删除", into: &next)
@@ -561,7 +561,7 @@ struct SharedMatchFile: SharedMatchStorage {
         payload.sharedTeamID = remote.teamID; payload.sharedGameID = remote.id
         payload.sharedPlayerLinks = remote.playerLinks; payload.historySourceID = remote.historySourceID
         if remote.historySourceID != nil, let existing = store?.games.first(where: { $0.id == payload.id }), existing.sharedGameID == nil {
-            throw TeamServiceError.message("无法将这场共享比赛与本机比赛区分开，已停止导入。原有比赛仍会保留，请联系支持。")
+            throw TeamServiceError.message(String(localized: "无法将这场共享比赛与本机比赛区分开，已停止导入。原有比赛仍会保留，请联系支持。"))
         }
         try store?.installSharedCopy(payload)
     }
@@ -583,7 +583,7 @@ struct SharedMatchFile: SharedMatchStorage {
             guard page.recoveryEpoch == state.recoveryEpoch else { throw TeamServiceError.message("服务版本已变化，请重新核对。") }
             more = page.hasMore
             if page.games.isEmpty && page.cursor == cursor {
-                if more { throw TeamServiceError.message("同步进度未更新，请重试。") }
+                if more { throw TeamServiceError.message(String(localized: "同步进度未更新，请重试。")) }
                 continue
             }
             var next = state
@@ -616,13 +616,13 @@ struct SharedMatchFile: SharedMatchStorage {
         guard message == nil, !state.pending.contains(where: { $0.localID == localID }), let current = self.match(id: match.id) else { return }
         do {
             if ["access", "viewers"].contains(resource), current.accessVersion != match.accessVersion {
-                throw TeamServiceError.message("观看设置已有更新，请重新核对后操作。")
+                throw TeamServiceError.message(String(localized: "观看设置已有更新，请重新核对后操作。"))
             }
             if resource == "handoff/force", current.serverRevision != match.serverRevision || current.writerEpoch != match.writerEpoch {
-                throw TeamServiceError.message("比赛已有更新，请重新核对最后同步版本后接管。")
+                throw TeamServiceError.message(String(localized: "比赛已有更新，请重新核对最后同步版本后接管。"))
             }
             if resource == "player-links" || resource.hasPrefix("drafts/"), current.serverRevision != match.serverRevision || current.writerEpoch != match.writerEpoch {
-                throw TeamServiceError.message("比赛已有更新，你的选择已保留，请刷新核对后再保存。")
+                throw TeamServiceError.message(String(localized: "比赛已有更新，你的选择已保留，请刷新核对后再保存。"))
             }
             var body = fields
             body["baseRevision"] = .number(Double(current.serverRevision)); body["writerEpoch"] = .number(Double(current.writerEpoch))
@@ -695,7 +695,7 @@ struct SharedMatchFile: SharedMatchStorage {
             }
             let finalTeams = try await service.teams()
             guard teams.recoveryEpoch == finalTeams.recoveryEpoch, teams.teams == finalTeams.teams else {
-                throw TeamServiceError.message("球队授权在核对期间发生变化，请重新核对。")
+                throw TeamServiceError.message(String(localized: "球队授权在核对期间发生变化，请重新核对。"))
             }
             var next = state
             for game in store?.games ?? [] {
@@ -729,7 +729,7 @@ struct SharedMatchFile: SharedMatchStorage {
     func finishRecoveryReview() throws {
         var next = state; next.requiresRecoveryReview = false; try persist(next)
     }
-    func report(_ error: Error) { message = (error as? TeamServiceError)?.localizedDescription ?? "共享资料未能保存，原记录已保留，请重试。" }
+    func report(_ error: Error) { message = (error as? TeamServiceError)?.localizedDescription ?? String(localized: "共享资料未能保存，原记录已保留，请重试。") }
 }
 
 struct MatchPlayerLink: Codable, Equatable {
@@ -749,7 +749,7 @@ struct HistoricalImportPreview: Codable {
         case "duplicate": return "这场已在队内，跳过重复记录"
         case "conflict": return "这场比赛已导入，但两边内容不同。请打开球队中的比赛核对，不会自动覆盖。"
         case "deleted": return "这场比赛已从共享球队删除，重复导入不会恢复它"
-        default: return "有同日同对手比赛，请核对是否为另一场"
+        default: return String(localized: "有同日同对手比赛，请核对是否为另一场")
         }
     }
 }
@@ -782,7 +782,7 @@ extension SharedMatchCoordinator {
     }
     private func importFields(_ row: HistoricalImportRow, batch: HistoricalImportBatch) throws -> [String: MatchJSON] {
         var fields = try documentFields(row.original)
-        guard case .object(var payload) = fields["payload"], case .object(var projection) = fields["projection"] else { throw TeamServiceError.message("比赛资料无法读取。") }
+        guard case .object(var payload) = fields["payload"], case .object(var projection) = fields["projection"] else { throw TeamServiceError.message(String(localized: "比赛资料无法读取。")) }
         payload["id"] = .uuid(row.copyID); projection["gameID"] = .uuid(row.copyID)
         fields["payload"] = .object(payload); fields["projection"] = .object(projection)
         fields["sourceID"] = .uuid(row.id); fields["sourceTeamID"] = .uuid(batch.sourceTeamID)
@@ -796,7 +796,7 @@ extension SharedMatchCoordinator {
         guard state.historyImport == nil || state.historyImport?.finished == true else { message = "请先完成或结束上一批导入。"; return }
         guard !games.isEmpty, games.count <= 50, Set(games.map(\.id)).count == games.count,
               games.allSatisfy({ $0.status == .completed && $0.state.isFinal && $0.sharedGameID == nil && !isShared($0.id) }) else {
-            message = "每批请选择 1 至 50 场已结束的本机比赛。"; return
+            message = String(localized: "每批请选择 1 至 50 场已结束的本机比赛。"); return
         }
         busy = true; defer { busy = false }
         do {
@@ -868,7 +868,7 @@ extension SharedMatchCoordinator {
             }
             if let backup = state.historyImport?.backupURL { _ = try LocalBackup.read(backup) }
             for rowID in batch.rows.map(\.id) {
-                if cancelImportRequested { message = "已暂停，完成的比赛保留，可稍后继续。"; break }
+                if cancelImportRequested { message = String(localized: "已暂停，完成的比赛保留，可稍后继续。"); break }
                 guard let current = state.historyImport, current.id == batch.id else { return }
                 guard let i = current.rows.firstIndex(where: { $0.id == rowID }), current.rows[i].status == "waiting" else { continue }
                 let row = current.rows[i]
@@ -876,7 +876,7 @@ extension SharedMatchCoordinator {
                     var next = state; next.historyImport?.rows[i].status = "skipped"; try persist(next); continue
                 }
                 if row.pending == nil {
-                    guard let preview = row.preview else { throw TeamServiceError.message("请先重新预览核对。") }
+                    guard let preview = row.preview else { throw TeamServiceError.message(String(localized: "请先重新预览核对。")) }
                     var body = try importFields(row, batch: current)
                     body["operationID"] = .uuid(UUID()); body["previewToken"] = .string(preview.token); body["independent"] = .bool(row.decision == "independent")
                     var next = state; next.historyImport?.rows[i].pending = .object(body); try persist(next)

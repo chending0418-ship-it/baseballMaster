@@ -221,7 +221,7 @@ struct HistoryCorrectionPreview {
 
 enum HistoryCorrectionError: LocalizedError {
     case invalid(String)
-    var errorDescription: String? { if case .invalid(let s) = self { return s }; return nil }
+    var errorDescription: String? { if case .invalid(let s) = self { return AppLanguage.label(s) }; return nil }
 }
 
 extension GameState {

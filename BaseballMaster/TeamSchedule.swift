@@ -268,7 +268,7 @@ struct MemberScheduleRow: View {
             HStack(spacing: 12) {
                 Image(systemName: "calendar.badge.clock").foregroundStyle(BMTheme.green)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(notice.away + " 对 " + notice.home).font(.headline).foregroundStyle(BMTheme.navy)
+                    Text(notice.away + String(localized: " 对 ") + notice.home).font(.headline).foregroundStyle(BMTheme.navy)
                     if let scoring = notice.scoring { Text(scoring.description).font(.footnote) }
                     Text(notice.date.formatted(date: .abbreviated, time: .shortened)).font(.subheadline)
                     if !notice.venue.isEmpty { Label(notice.venue, systemImage: "mappin.and.ellipse").font(.footnote) }

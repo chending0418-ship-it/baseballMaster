@@ -21,7 +21,7 @@ struct TeamRosterView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 SharedTeamsEntryView(directory: store.teamSharing)
-                SectionHeader(title: "本机球队管理", subtitle: "\(store.teams.count) 支球队")
+                SectionHeader(title: String(localized: "本机球队管理"), subtitle: String(localized: "\(store.teams.count) 支球队"))
 
                 if store.teams.isEmpty {
                     BMCard {
@@ -108,7 +108,7 @@ struct TeamRosterView: View {
         }
         .bmScreenBackground()
         .navigationTitle("球队")
-        .alert("球队暂不能删除", isPresented: Binding(get: { store.actionErrorMessage != nil }, set: { if !$0 { store.actionErrorMessage = nil } })) {
+        .alert(String(localized: "球队暂不能删除"), isPresented: Binding(get: { store.actionErrorMessage != nil }, set: { if !$0 { store.actionErrorMessage = nil } })) {
             Button("查看比赛／赛程") { store.selectedTab = 0; store.actionErrorMessage = nil }
             Button("知道了", role: .cancel) { store.actionErrorMessage = nil }
         } message: { Text(store.actionErrorMessage ?? "") }
@@ -189,7 +189,7 @@ struct TeamDetailView: View {
                         }
 
                         HStack {
-                            SectionHeader(title: "球队名单")
+                            SectionHeader(title: String(localized: "球队名单"))
                             Button {
                                 playerEditorContext = PlayerEditorContext(teamID: teamID, player: nil)
                             } label: {
@@ -352,7 +352,7 @@ struct TeamEditorSheet: View {
                         .foregroundStyle(BMTheme.secondaryText)
                 }
             }
-            .navigationTitle(team == nil ? (isOpponent ? "添加对手" : "添加球队") : "编辑球队")
+            .navigationTitle(team == nil ? (isOpponent ? String(localized: "添加对手") : String(localized: "添加球队")) : String(localized: "编辑球队"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -479,7 +479,7 @@ struct PlayerEditorSheet: View {
                         .foregroundStyle(BMTheme.secondaryText)
                 }
             }
-            .navigationTitle(player == nil ? "添加球员" : "编辑球员")
+            .navigationTitle(player == nil ? String(localized: "添加球员") : String(localized: "编辑球员"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -671,38 +671,38 @@ struct NewGameSetupView: View {
         }
         if mode == .spectator {
             guard let away = spectatorAwayTeam, let home = spectatorHomeTeam else {
-                messages.append("请选择观赛的客队和主队")
-                if store.opponentTeams.count < 2 { messages.append("观赛记录至少需要创建 2 支对手球队") }
+                messages.append(String(localized: "请选择观赛的客队和主队"))
+                if store.opponentTeams.count < 2 { messages.append(String(localized: "观赛记录至少需要创建 2 支对手球队")) }
                 if !scheduleForLater, let issue = rules.startingValidationMessage { messages.append(issue) }
         return messages
             }
-            if away.id == home.id { messages.append("观赛的客队和主队不能相同") }
+            if away.id == home.id { messages.append(String(localized: "观赛的客队和主队不能相同")) }
             if scheduleForLater && !configureScheduleNow { return messages }
             let requiredPlayers = fieldersCount + (usesDesignatedHitter && !allowsTwoWayPlayer ? 1 : 0)
             if away.players.count < requiredPlayers {
-                messages.append("客队至少需要 \(requiredPlayers) 名球员，当前有 \(away.players.count) 名")
+                messages.append(String(localized: "客队至少需要 \(requiredPlayers) 名球员，当前有 \(away.players.count) 名"))
             }
             if home.players.count < requiredPlayers {
-                messages.append("主队至少需要 \(requiredPlayers) 名球员，当前有 \(home.players.count) 名")
+                messages.append(String(localized: "主队至少需要 \(requiredPlayers) 名球员，当前有 \(home.players.count) 名"))
             }
             return messages
         }
         guard let selectedTeam else {
-            messages.append("请选择本队")
-            if selectedOpponent == nil { messages.append("请选择对手球队") }
+            messages.append(String(localized: "请选择本队"))
+            if selectedOpponent == nil { messages.append(String(localized: "请选择对手球队")) }
             return messages
         }
         guard let selectedOpponent else {
-            messages.append("请选择对手球队")
+            messages.append(String(localized: "请选择对手球队"))
             return messages
         }
         if scheduleForLater && !configureScheduleNow { return messages }
         let requiredPlayers = fieldersCount + (usesDesignatedHitter && !allowsTwoWayPlayer ? 1 : 0)
         if selectedTeam.players.count < requiredPlayers {
-            messages.append("本队至少需要 \(requiredPlayers) 名球员，当前有 \(selectedTeam.players.count) 名")
+            messages.append(String(localized: "本队至少需要 \(requiredPlayers) 名球员，当前有 \(selectedTeam.players.count) 名"))
         }
         if selectedOpponent.players.count < requiredPlayers {
-            messages.append("对手至少需要 \(requiredPlayers) 名球员，当前有 \(selectedOpponent.players.count) 名")
+            messages.append(String(localized: "对手至少需要 \(requiredPlayers) 名球员，当前有 \(selectedOpponent.players.count) 名"))
         }
         return messages
     }
@@ -715,11 +715,11 @@ struct NewGameSetupView: View {
                     set: { recordingMethod = $0 }
                 ))
                 SectionHeader(
-                    title: "参赛球队",
-                    subtitle: scheduleForLater ? "安排时只需基本信息" : "第 1 步，共 2 步"
+                    title: String(localized: "参赛球队"),
+                    subtitle: scheduleForLater ? String(localized: "安排时只需基本信息") : String(localized: "第 1 步，共 2 步")
                 )
                 Picker("记录类型", selection: $mode) {
-                    ForEach(NewGameMode.allCases) { value in Text(value.rawValue).tag(value) }
+                    ForEach(NewGameMode.allCases) { value in Text(AppLanguage.label(value.rawValue)).tag(value) }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("game-mode-picker")
@@ -727,7 +727,7 @@ struct NewGameSetupView: View {
                 BMCard {
                     VStack(spacing: 0) {
                         if mode == .team {
-                            settingPickerRow(title: "本队", icon: "person.3.fill") {
+                            settingPickerRow(title: String(localized: "本队"), icon: "person.3.fill") {
                                 Picker("本队", selection: $selectedTeamID) {
                                     ForEach(store.scheduleTeamChoices) { team in
                                         Text(team.shortName).tag(Optional(team.id))
@@ -738,7 +738,7 @@ struct NewGameSetupView: View {
 
                             Divider().padding(.leading, 42)
 
-                            settingPickerRow(title: "对手", icon: "shield.fill") {
+                            settingPickerRow(title: String(localized: "对手"), icon: "shield.fill") {
                                 if store.opponentTeams.isEmpty {
                                     Text("尚未创建")
                                         .foregroundStyle(BMTheme.orange)
@@ -752,7 +752,7 @@ struct NewGameSetupView: View {
                                 }
                             }
                         } else {
-                            settingPickerRow(title: "客队 · 先攻", icon: "airplane.departure") {
+                            settingPickerRow(title: String(localized: "客队 · 先攻"), icon: "airplane.departure") {
                                 Picker("观赛客队", selection: $spectatorAwayTeamID) {
                                     ForEach(store.opponentTeams) { team in
                                         Text("\(team.shortName) · \(team.players.count) 人").tag(Optional(team.id))
@@ -763,7 +763,7 @@ struct NewGameSetupView: View {
 
                             Divider().padding(.leading, 42)
 
-                            settingPickerRow(title: "主队 · 后攻", icon: "house.fill") {
+                            settingPickerRow(title: String(localized: "主队 · 后攻"), icon: "house.fill") {
                                 Picker("观赛主队", selection: $spectatorHomeTeamID) {
                                     ForEach(store.opponentTeams) { team in
                                         Text("\(team.shortName) · \(team.players.count) 人").tag(Optional(team.id))
@@ -786,9 +786,9 @@ struct NewGameSetupView: View {
                 }
 
                 if mode == .team {
-                    SectionHeader(title: "主客关系")
+                    SectionHeader(title: String(localized: "主客关系"))
                     BMCard {
-                        settingPickerRow(title: "本队身份", icon: "house.fill") {
+                        settingPickerRow(title: String(localized: "本队身份"), icon: "house.fill") {
                             Picker("本队身份", selection: $isHome) {
                                 Text("客队 · 先攻").tag(false)
                                 Text("主队 · 后攻").tag(true)
@@ -798,7 +798,7 @@ struct NewGameSetupView: View {
                     }
                 }
 
-                SectionHeader(title: "比赛时间")
+                SectionHeader(title: String(localized: "比赛时间"))
                 BMCard {
                     VStack(spacing: 0) {
                         Toggle("安排未来比赛", isOn: $scheduleForLater)
@@ -818,7 +818,7 @@ struct NewGameSetupView: View {
                             .accessibilityIdentifier("scheduled-game-date")
                             if mode == .team {
                                 Divider()
-                                settingPickerRow(title: "场地", icon: "mappin.and.ellipse") {
+                                settingPickerRow(title: String(localized: "场地"), icon: "mappin.and.ellipse") {
                                     TextField("选填", text: $venue).multilineTextAlignment(.trailing)
                                 }
                             }
@@ -864,11 +864,11 @@ struct NewGameSetupView: View {
                 }
 
                 if !scheduleForLater || configureScheduleNow {
-                    SectionHeader(title: "比赛规则")
+                    SectionHeader(title: String(localized: "比赛规则"))
                     BMCard {
                         VStack(spacing: 0) {
                             if !versionRules.isSlowPitch {
-                            settingPickerRow(title: "规定局数", icon: "number.circle.fill") {
+                            settingPickerRow(title: String(localized: "规定局数"), icon: "number.circle.fill") {
                                 Picker("规定局数", selection: $innings) {
                                     ForEach(1...9, id: \.self) { Text("\($0) 局").tag($0) }
                                 }
@@ -878,7 +878,7 @@ struct NewGameSetupView: View {
 
                             Divider().padding(.leading, 42)
 
-                            settingPickerRow(title: "守备人数", icon: "person.3.fill") {
+                            settingPickerRow(title: String(localized: "守备人数"), icon: "person.3.fill") {
                                 Picker("守备人数", selection: $fieldersCount) {
                                     ForEach(versionRules.isSlowPitch ? [10] : Array(6...9), id: \.self) { Text("\($0) 人").tag($0) }
                                 }
@@ -910,7 +910,7 @@ struct NewGameSetupView: View {
                                 hasPitchLimit = false; hasPitcherInningsLimit = false
                             }
                         }
-                    SectionHeader(title: versionRules.isSlowPitch ? "投手提醒" : "时间与投球提醒", subtitle: "只提醒，不自动结束比赛")
+                    SectionHeader(title: versionRules.isSlowPitch ? String(localized: "投手提醒") : String(localized: "时间与投球提醒"), subtitle: String(localized: "只提醒，不自动结束比赛"))
                     BMCard {
                         VStack(spacing: 0) {
                             if !versionRules.isSlowPitch {
@@ -920,14 +920,14 @@ struct NewGameSetupView: View {
                                 .frame(minHeight: 54)
                             if hasTimeLimit {
                                 Divider()
-                                settingPickerRow(title: "比赛时长", icon: "timer") {
+                                settingPickerRow(title: String(localized: "比赛时长"), icon: "timer") {
                                     Picker("比赛时长", selection: $timeLimitMinutes) {
                                         ForEach([60, 75, 90, 120], id: \.self) { Text("\($0) 分钟").tag($0) }
                                     }
                                     .pickerStyle(.menu)
                                 }
                                 Divider().padding(.leading, 42)
-                                settingPickerRow(title: "提前提醒", icon: "bell.fill") {
+                                settingPickerRow(title: String(localized: "提前提醒"), icon: "bell.fill") {
                                     Picker("提前提醒", selection: $timeWarningMinutes) {
                                         ForEach([5, 10, 15, 20], id: \.self) { Text("剩余 \($0) 分").tag($0) }
                                     }
@@ -945,14 +945,14 @@ struct NewGameSetupView: View {
                                 .frame(minHeight: 54)
                             if hasPitchLimit {
                                 Divider()
-                                settingPickerRow(title: "投球上限", icon: "baseball.fill") {
+                                settingPickerRow(title: String(localized: "投球上限"), icon: "baseball.fill") {
                                     PitchLimitInput(text: $pitchLimitText)
                                 }
                                 Text("球数到限只提醒，可继续记分。")
                                     .font(.footnote).foregroundStyle(BMTheme.secondaryText)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Divider().padding(.leading, 42)
-                                settingPickerRow(title: "提前提醒", icon: "bell.fill") {
+                                settingPickerRow(title: String(localized: "提前提醒"), icon: "bell.fill") {
                                     Picker("投球提醒", selection: $pitchWarningRemaining) {
                                         ForEach([5, 10, 15, 20], id: \.self) { Text("剩余 \($0) 球").tag($0) }
                                     }
@@ -971,7 +971,7 @@ struct NewGameSetupView: View {
                                 Divider()
                                 Text("达到球数或登板局数只提醒，仍可继续记分。明确确认登板即计一局，自动沿用投手时实际投球才计新局。")
                                     .font(.footnote).foregroundStyle(BMTheme.secondaryText)
-                                settingPickerRow(title: "投球局数上限", icon: "number.circle.fill") {
+                                settingPickerRow(title: String(localized: "投球局数上限"), icon: "number.circle.fill") {
                                     Picker("投球局数上限", selection: $pitcherInningsLimit) {
                                         ForEach(1...7, id: \.self) { Text("\($0) 局").tag($0) }
                                     }
@@ -1001,7 +1001,7 @@ struct NewGameSetupView: View {
                             Toggle("确认阵容后发布到球队赛程", isOn: $publishAfterLineup)
                                 .tint(BMTheme.green)
                         } else {
-                            Text("发布后，" + target.name + " 全体成员可在「比赛」中查看。")
+                            Text(String(localized: "发布后，") + target.name + String(localized: " 全体成员可在「比赛」中查看。"))
                                 .font(.footnote).foregroundStyle(BMTheme.secondaryText)
                             Button {
                                 publishing = true
@@ -1010,9 +1010,9 @@ struct NewGameSetupView: View {
                                 Task { @MainActor in
                                     do {
                                         try await store.publishSchedule(id, date: scheduledAt, venue: venue)
-                                        publicationResult = "已发布到球队赛程，队员可在「比赛 → 即将进行」查看。"
+                                        publicationResult = String(localized: "已发布到球队赛程，队员可在「比赛 → 即将进行」查看。")
                                     } catch {
-                                        publicationResult = "球队发布尚未确认。打开这场比赛安排可核对或重试。" + error.localizedDescription
+                                        publicationResult = String(localized: "球队发布尚未确认。打开这场比赛安排可核对或重试。") + error.localizedDescription
                                     }
                                     publishing = false; showScheduledCreated = true
                                 }
@@ -1122,12 +1122,12 @@ struct NewGameSetupView: View {
             Button("返回比赛首页") { store.returnToGameHome() }
             Button("制作宣传海报") { posterGame = store.games.first { $0.id == createdGameID } }
         } message: {
-            Text(publicationResult ?? ("可从比赛首页的“即将进行”打开，并在开赛前补充名单和完成设置。" + scheduledSharingResult))
+            Text(publicationResult ?? (String(localized: "可从比赛首页的“即将进行”打开，并在开赛前补充名单和完成设置。") + scheduledSharingResult))
         }
     }
 
     private var scheduledSharingResult: String {
-        shareTeamID == nil ? "" : "\n已预设赛后上传目标；比赛结束后仍需确认是否上传。现在只保存在本机。"
+        shareTeamID == nil ? "" : String(localized: "\n已预设赛后上传目标；比赛结束后仍需确认是否上传。现在只保存在本机。")
     }
 
     private func saveSchedule(showResult: Bool = true) {
@@ -1171,7 +1171,7 @@ struct OpponentTeamsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                SectionHeader(title: "对手球队", subtitle: "与本队资料分开保存")
+                SectionHeader(title: String(localized: "对手球队"), subtitle: String(localized: "与本队资料分开保存"))
                 if store.opponentTeams.isEmpty {
                     BMCard {
                         VStack(spacing: 10) {
@@ -1237,7 +1237,7 @@ struct OpponentTeamsView: View {
         }
         .bmScreenBackground()
         .navigationTitle("对手管理")
-        .alert("球队暂不能删除", isPresented: Binding(get: { store.actionErrorMessage != nil }, set: { if !$0 { store.actionErrorMessage = nil } })) {
+        .alert(String(localized: "球队暂不能删除"), isPresented: Binding(get: { store.actionErrorMessage != nil }, set: { if !$0 { store.actionErrorMessage = nil } })) {
             Button("查看比赛／赛程") { store.selectedTab = 0; store.actionErrorMessage = nil }
             Button("知道了", role: .cancel) { store.actionErrorMessage = nil }
         } message: { Text(store.actionErrorMessage ?? "") }
@@ -1308,7 +1308,7 @@ struct OpponentTeamDetailView: View {
                         }
 
                         HStack {
-                            SectionHeader(title: "对手名单")
+                            SectionHeader(title: String(localized: "对手名单"))
                             Button {
                                 playerEditorContext = PlayerEditorContext(teamID: teamID, player: nil)
                             } label: {
@@ -1412,7 +1412,7 @@ struct OpponentTeamDetailView: View {
             while usedNumbers.contains(number) { number += 1 }
             _ = store.addOpponentPlayer(
                 to: team.id,
-                chineseName: "对手球员 \(index + 1)",
+                chineseName: String(localized: "对手球员 \(index + 1)"),
                 englishName: "Opponent \(index + 1)",
                 numbers: [number]
             )
@@ -1461,31 +1461,31 @@ struct ScheduledGamePreparationView: View {
     }
 
     private var validationMessages: [String] {
-        guard let stored else { return ["比赛安排不存在"] }
+        guard let stored else { return [String(localized: "比赛安排不存在")] }
         if rules.pitchLimit != nil, configuredRules.pitchLimit == nil { return [PitchLimitInput.invalidMessage] }
         let requiredPlayers = rules.fieldersCount + (rules.designatedHitterEnabled && !rules.twoWayPlayerEnabled ? 1 : 0)
         if stored.isObservation {
             guard let away = observedAwayTeam, let home = observedHomeTeam else {
-                return ["观赛球队已被删除，请重新创建比赛安排"]
+                return [String(localized: "观赛球队已被删除，请重新创建比赛安排")]
             }
             return [
                 away.players.count < requiredPlayers
-                    ? "客队至少需要 \(requiredPlayers) 名球员，当前有 \(away.players.count) 名"
+                    ? String(localized: "客队至少需要 \(requiredPlayers) 名球员，当前有 \(away.players.count) 名")
                     : nil,
                 home.players.count < requiredPlayers
-                    ? "主队至少需要 \(requiredPlayers) 名球员，当前有 \(home.players.count) 名"
+                    ? String(localized: "主队至少需要 \(requiredPlayers) 名球员，当前有 \(home.players.count) 名")
                     : nil
             ].compactMap { $0 }
         }
         guard let team = localTeam, let opponent = localOpponent else {
-            return ["参赛球队已被删除，请重新创建比赛安排"]
+            return [String(localized: "参赛球队已被删除，请重新创建比赛安排")]
         }
         return [
             team.players.count < requiredPlayers
-                ? "本队至少需要 \(requiredPlayers) 名球员，当前有 \(team.players.count) 名"
+                ? String(localized: "本队至少需要 \(requiredPlayers) 名球员，当前有 \(team.players.count) 名")
                 : nil,
             opponent.players.count < requiredPlayers
-                ? "对手至少需要 \(requiredPlayers) 名球员，当前有 \(opponent.players.count) 名"
+                ? String(localized: "对手至少需要 \(requiredPlayers) 名球员，当前有 \(opponent.players.count) 名")
                 : nil
         ].compactMap { $0 }
     }
@@ -1505,13 +1505,13 @@ struct ScheduledGamePreparationView: View {
                     }
                 }
 
-                SectionHeader(title: "球队名单", subtitle: "不足时可先进入补充")
+                SectionHeader(title: String(localized: "球队名单"), subtitle: String(localized: "不足时可先进入补充"))
                 if let stored, stored.isObservation {
-                    rosterLink(team: observedAwayTeam, role: "客队名单", isOpponent: true)
-                    rosterLink(team: observedHomeTeam, role: "主队名单", isOpponent: true)
+                    rosterLink(team: observedAwayTeam, role: String(localized: "客队名单"), isOpponent: true)
+                    rosterLink(team: observedHomeTeam, role: String(localized: "主队名单"), isOpponent: true)
                 } else {
-                    rosterLink(team: localTeam, role: "本队名单", isOpponent: false)
-                    rosterLink(team: localOpponent, role: "对手名单", isOpponent: true)
+                    rosterLink(team: localTeam, role: String(localized: "本队名单"), isOpponent: false)
+                    rosterLink(team: localOpponent, role: String(localized: "对手名单"), isOpponent: true)
                 }
 
                 GameRulesEditor(rules: $rules, pitchLimitText: $pitchLimitText)
@@ -1628,7 +1628,7 @@ private struct PitchLimitInput: View {
     @Binding var text: String
     @FocusState private var focused: Bool
 
-    static let invalidMessage = "投球上限请输入 1 至 1,000,000 的整数。"
+    static let invalidMessage = String(localized: "投球上限请输入 1 至 1,000,000 的整数。")
 
     static func value(_ text: String) -> Int? {
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1710,18 +1710,18 @@ private struct GameRulesEditor: View {
 
     var body: some View {
         RecordingMethodPicker(method: Binding(get: { rules.effectiveRecordingMethod }, set: { rules.recordingMethod = $0 }))
-        SectionHeader(title: "比赛规则")
+        SectionHeader(title: String(localized: "比赛规则"))
         BMCard {
             VStack(spacing: 0) {
             BM11RulesControls(rules: $rules)
-                settingPickerRow(title: "规定局数", icon: "number.circle.fill") {
+                settingPickerRow(title: String(localized: "规定局数"), icon: "number.circle.fill") {
                     Picker("规定局数", selection: $rules.scheduledInnings) {
                         ForEach(1...9, id: \.self) { Text("\($0) 局").tag($0) }
                     }
                     .pickerStyle(.menu)
                 }
                 Divider().padding(.leading, 42)
-                settingPickerRow(title: "守备人数", icon: "person.3.fill") {
+                settingPickerRow(title: String(localized: "守备人数"), icon: "person.3.fill") {
                     Picker("守备人数", selection: $rules.fieldersCount) {
                         ForEach(rules.isSlowPitch ? [10] : Array(6...9), id: \.self) { Text("\($0) 人").tag($0) }
                     }
@@ -1743,7 +1743,7 @@ private struct GameRulesEditor: View {
             }
         }
 
-        SectionHeader(title: "时间与投球提醒", subtitle: "只提醒，不自动结束比赛")
+        SectionHeader(title: String(localized: "时间与投球提醒"), subtitle: String(localized: "只提醒，不自动结束比赛"))
         BMCard {
             VStack(spacing: 0) {
                 Toggle("比赛时间限制", isOn: hasTimeLimit)
@@ -1752,7 +1752,7 @@ private struct GameRulesEditor: View {
                     .frame(minHeight: 54)
                 if rules.timeLimitMinutes != nil {
                     Divider()
-                    settingPickerRow(title: "比赛时长", icon: "timer") {
+                    settingPickerRow(title: String(localized: "比赛时长"), icon: "timer") {
                         Picker(
                             "比赛时长",
                             selection: Binding(
@@ -1765,7 +1765,7 @@ private struct GameRulesEditor: View {
                         .pickerStyle(.menu)
                     }
                     Divider().padding(.leading, 42)
-                    settingPickerRow(title: "提前提醒", icon: "bell.fill") {
+                    settingPickerRow(title: String(localized: "提前提醒"), icon: "bell.fill") {
                         Picker(
                             "提前提醒",
                             selection: Binding(
@@ -1787,14 +1787,14 @@ private struct GameRulesEditor: View {
                     .frame(minHeight: 54)
                 if rules.pitchLimit != nil {
                     Divider()
-                    settingPickerRow(title: "投球上限", icon: "baseball.fill") {
+                    settingPickerRow(title: String(localized: "投球上限"), icon: "baseball.fill") {
                         PitchLimitInput(text: $pitchLimitText)
                     }
                     Text("球数到限只提醒，可继续记分。")
                         .font(.footnote).foregroundStyle(BMTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Divider().padding(.leading, 42)
-                    settingPickerRow(title: "提前提醒", icon: "bell.fill") {
+                    settingPickerRow(title: String(localized: "提前提醒"), icon: "bell.fill") {
                         Picker(
                             "投球提醒",
                             selection: Binding(
@@ -1818,7 +1818,7 @@ private struct GameRulesEditor: View {
                     Divider()
                     Text("达到球数或登板局数只提醒，仍可继续记分。明确确认登板即计一局，自动沿用投手时实际投球才计新局。")
                         .font(.footnote).foregroundStyle(BMTheme.secondaryText)
-                    settingPickerRow(title: "投球局数上限", icon: "number.circle.fill") {
+                    settingPickerRow(title: String(localized: "投球局数上限"), icon: "number.circle.fill") {
                         Picker(
                             "投球局数上限",
                             selection: Binding(
@@ -1904,7 +1904,7 @@ struct LineupSelectionView: View {
     }
 
     private var lineupTeam: Team {
-        lineupTeamID.flatMap(store.team(withID:)) ?? store.currentTeam ?? Team(name: "请选择球队", shortName: "", city: "", players: [])
+        lineupTeamID.flatMap(store.team(withID:)) ?? store.currentTeam ?? Team(name: String(localized: "请选择球队"), shortName: "", city: "", players: [])
     }
 
     private var benchPlayers: [Player] {
@@ -1924,22 +1924,22 @@ struct LineupSelectionView: View {
     private var validationMessages: [String] {
         var messages: [String] = []
         if assignments.count != rules.fieldersCount {
-            messages.append("需要选择 \(rules.fieldersCount) 名先发，当前为 \(assignments.count) 名")
+            messages.append(String(localized: "需要选择 \(rules.fieldersCount) 名先发，当前为 \(assignments.count) 名"))
         }
         if Set(assignments.map(\.playerID)).count != assignments.count {
-            messages.append("同一名球员不能重复进入打序")
+            messages.append(String(localized: "同一名球员不能重复进入打序"))
         }
         if Set(assignments.map(\.position)).count != assignments.count {
-            messages.append("同一个守备位置不能安排两名先发")
+            messages.append(String(localized: "同一个守备位置不能安排两名先发"))
         }
         if rules.fieldersCount >= 2 && !assignments.contains(where: { $0.position == .pitcher }) {
-            messages.append("先发阵容必须包含投手")
+            messages.append(String(localized: "先发阵容必须包含投手"))
         }
         if rules.fieldersCount >= 2 && !assignments.contains(where: { $0.position == .catcher }) {
-            messages.append("先发阵容必须包含捕手")
+            messages.append(String(localized: "先发阵容必须包含捕手"))
         }
         if rules.designatedHitterEnabled && designatedHitter == nil {
-            messages.append("DH 赛制需要指定打者；非大谷条款时名单需比守备人数多 1 人")
+            messages.append(String(localized: "DH 赛制需要指定打者；非大谷条款时名单需比守备人数多 1 人"))
         }
         return messages
     }
@@ -1971,7 +1971,7 @@ struct LineupSelectionView: View {
                             .buttonStyle(SecondaryButtonStyle(color: BMTheme.orange))
                     }
 
-                    SectionHeader(title: "先发与打序", subtitle: "守位不可重复")
+                    SectionHeader(title: String(localized: "先发与打序"), subtitle: String(localized: "守位不可重复"))
                     LazyVStack(spacing: 9) {
                         ForEach(Array(assignments.enumerated()), id: \.element.playerID) { index, assignment in
                             if let player = lineupTeam.players.first(where: { $0.id == assignment.playerID }) {
@@ -2002,12 +2002,12 @@ struct LineupSelectionView: View {
                                     Spacer()
                                     Menu {
                                         ForEach(FieldPosition.allCases) { position in
-                                            Button(position.fullName) {
+                                            Button(AppLanguage.label(position.fullName)) {
                                                 assignments[index].position = position
                                             }
                                         }
                                     } label: {
-                                        Text(assignment.position?.shortName ?? "暂不守备")
+                                        Text(assignment.position?.shortName ?? String(localized: "暂不守备"))
                                             .font(.system(size: 13, weight: .black))
                                             .foregroundStyle(BMTheme.green)
                                             .padding(.horizontal, 9)
@@ -2044,7 +2044,7 @@ struct LineupSelectionView: View {
                         }
                     }
 
-                    SectionHeader(title: "替补球员", subtitle: "\(benchPlayers.count) 人")
+                    SectionHeader(title: String(localized: "替补球员"), subtitle: String(localized: "\(benchPlayers.count) 人"))
                     if benchPlayers.isEmpty {
                         BMCard {
                             Text("所有球员都已进入先发阵容")
@@ -2186,24 +2186,24 @@ struct LineupSelectionView: View {
 
     private var confirmationSummary: String {
         var parts = [
-            "\(lineupTeam.shortName) 对 \(opponent.shortName)",
-            isHome ? "本队为主队、后攻" : "本队为客队、先攻",
-            "\(rules.scheduledInnings) 局，\(rules.fieldersCount) 人守备"
+            String(localized: "\(lineupTeam.shortName) 对 \(opponent.shortName)"),
+            isHome ? String(localized: "本队为主队、后攻") : String(localized: "本队为客队、先攻"),
+            String(localized: "\(rules.scheduledInnings) 局，\(rules.fieldersCount) 人守备")
         ]
         if !startImmediately {
-            parts.append("开赛：\(scheduledAt.formatted(date: .abbreviated, time: .shortened))")
+            parts.append(String(localized: "开赛：\(scheduledAt.formatted(date: .abbreviated, time: .shortened))"))
         }
         if let minutes = rules.timeLimitMinutes {
-            parts.append("\(minutes) 分钟限制，剩余 \(rules.timeWarningMinutes ?? 0) 分钟提醒")
+            parts.append(String(localized: "\(minutes) 分钟限制，剩余 \(rules.timeWarningMinutes ?? 0) 分钟提醒"))
         }
         if let pitches = rules.pitchLimit {
-            parts.append("单投手 \(pitches) 球提醒上限，剩余 \(rules.pitchWarningRemaining ?? 0) 球提醒")
+            parts.append(String(localized: "单投手 \(pitches) 球提醒上限，剩余 \(rules.pitchWarningRemaining ?? 0) 球提醒"))
         }
         if let innings = rules.pitcherInningsLimit {
-            parts.append("单投手登板 \(innings) 局时提醒（明确确认登板或实际投球计入）")
+            parts.append(String(localized: "单投手登板 \(innings) 局时提醒（明确确认登板或实际投球计入）"))
         }
         if rules.designatedHitterEnabled {
-            parts.append(rules.twoWayPlayerEnabled ? "启用大谷条款" : "启用指定打击 DH")
+            parts.append(rules.twoWayPlayerEnabled ? String(localized: "启用大谷条款") : String(localized: "启用指定打击 DH"))
         }
         return parts.joined(separator: "\n")
     }
@@ -2220,7 +2220,7 @@ struct LineupSelectionView: View {
 
     private func reusePreviousLineup() {
         guard let previous = store.previousLineup(for: lineupTeam.id, excluding: scheduledGameID) else {
-            historyMessage = "这支球队还没有可沿用的历史阵容。"
+            historyMessage = String(localized: "这支球队还没有可沿用的历史阵容。")
             return
         }
         let availableIDs = Set(lineupTeam.players.map(\.id))
@@ -2228,7 +2228,7 @@ struct LineupSelectionView: View {
             .filter { availableIDs.contains($0.playerID) }
             .prefix(rules.fieldersCount)
         guard retained.count == rules.fieldersCount else {
-            historyMessage = "上一场的部分球员已不在当前名单中，请重新选择。"
+            historyMessage = String(localized: "上一场的部分球员已不在当前名单中，请重新选择。")
             return
         }
         assignments = retained.enumerated().map { index, assignment in
@@ -2329,7 +2329,7 @@ struct ObservedGameLineupView: View {
     }
 
     private var lineupValidationMessages: [String] {
-        lineupErrors(assignments: awayAssignments, role: "客队") + lineupErrors(assignments: homeAssignments, role: "主队")
+        lineupErrors(assignments: awayAssignments, role: String(localized: "客队")) + lineupErrors(assignments: homeAssignments, role: String(localized: "主队"))
     }
     private var validationMessages: [String] {
         var errors = lineupValidationMessages
@@ -2353,8 +2353,8 @@ struct ObservedGameLineupView: View {
                         }
                     }
 
-                    editableObservedLineup(team: awayTeam, role: "客队 · 先攻", assignments: $awayAssignments)
-                    editableObservedLineup(team: homeTeam, role: "主队 · 后攻", assignments: $homeAssignments)
+                    editableObservedLineup(team: awayTeam, role: String(localized: "客队 · 先攻"), assignments: $awayAssignments)
+                    editableObservedLineup(team: homeTeam, role: String(localized: "主队 · 后攻"), assignments: $homeAssignments)
 
                     if !validationMessages.isEmpty {
                         BMCard {
@@ -2375,7 +2375,7 @@ struct ObservedGameLineupView: View {
                 if let savedMessage { Text(savedMessage).font(.footnote).foregroundStyle(BMTheme.green) }
                 Button("保存赛前阵容") {
                     if store.saveScheduledLineups(id: scheduledGameID, rules: rules, awayLineup: awayAssignments, homeLineup: homeAssignments) {
-                        savedMessage = "双方阵容已保存，可继续调整或稍后开赛"
+                        savedMessage = String(localized: "双方阵容已保存，可继续调整或稍后开赛")
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
@@ -2395,10 +2395,10 @@ struct ObservedGameLineupView: View {
             .background(BMTheme.background)
         }
         .bmScreenBackground()
-        .navigationTitle(ourTeamID == nil ? "观赛阵容" : "双方阵容")
+        .navigationTitle(ourTeamID == nil ? String(localized: "观赛阵容") : String(localized: "双方阵容"))
         .navigationBarTitleDisplayMode(.inline)
         .gameActionErrorAlert(store)
-        .alert(ourTeamID == nil ? (startImmediately ? "开始观赛记录？" : "创建未来观赛？") : (startImmediately ? "建立比赛并开始记录？" : "确认创建未来比赛？"), isPresented: $showConfirmation) {
+        .alert(ourTeamID == nil ? (startImmediately ? String(localized: "开始观赛记录？") : String(localized: "创建未来观赛？")) : (startImmediately ? String(localized: "建立比赛并开始记录？") : String(localized: "确认创建未来比赛？")), isPresented: $showConfirmation) {
             Button("取消", role: .cancel) {}
             Button(startImmediately ? "开始记录" : "创建比赛") {
                 if let ourTeamID {
@@ -2418,8 +2418,8 @@ struct ObservedGameLineupView: View {
                             if publishTeamSchedule {
                                 Task { @MainActor in
                                     do { try await store.publishSchedule(id, date: scheduledAt, venue: scheduleVenue)
-                                        publicationMessage = "球队赛程已发布。"
-                                    } catch { publicationMessage = "球队发布尚未确认，可从比赛安排重试。" + error.localizedDescription }
+                                        publicationMessage = String(localized: "球队赛程已发布。")
+                                    } catch { publicationMessage = String(localized: "球队发布尚未确认，可从比赛安排重试。") + error.localizedDescription }
                                     showScheduledCreated = true
                                 }
                             } else { showScheduledCreated = true }
@@ -2469,7 +2469,7 @@ struct ObservedGameLineupView: View {
             Button("返回比赛首页") { store.returnToGameHome() }
             Button("制作宣传海报") { posterGame = store.games.first { $0.id == createdGameID } }
         } message: {
-            Text(publicationMessage ?? "双方阵容已保存，可从比赛首页的“即将进行”中继续调整并开赛。")
+            Text(publicationMessage ?? String(localized: "双方阵容已保存，可从比赛首页的“即将进行”中继续调整并开赛。"))
         }
         .navigationDestination(isPresented: $showGame) {
             ScorekeepingView(showsGameHomeButton: true)
@@ -2484,7 +2484,7 @@ struct ObservedGameLineupView: View {
         let selectedIDs = Set(assignments.wrappedValue.map(\.playerID))
         let bench = team.sortedPlayers.filter { !selectedIDs.contains($0.id) }
         return VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: role, subtitle: "\(team.name) · \(assignments.wrappedValue.count) 棒 · 守备 \(assignments.wrappedValue.compactMap(\.position).count)/\(rules.fieldersCount)")
+            SectionHeader(title: role, subtitle: String(localized: "\(team.name) · \(assignments.wrappedValue.count) 棒 · 守备 \(assignments.wrappedValue.compactMap(\.position).count)/\(rules.fieldersCount)"))
             if let previous = store.previousLineup(for: team.id, excluding: scheduledGameID, mode: rules.gameMode) {
                 Button("沿用上一场阵容") {
                     let rosterIDs = Set(team.players.map(\.id))
@@ -2549,7 +2549,7 @@ struct ObservedGameLineupView: View {
                                 Button("暂不守备 · 额外打者") { assignments.wrappedValue[index].position = nil }
                             }
                             ForEach(rules.positions) { position in
-                                Button(position.fullName) {
+                                Button(AppLanguage.label(position.fullName)) {
                                     let previous = assignments.wrappedValue[index].position
                                     if let other = assignments.wrappedValue.indices.first(where: { $0 != index && assignments.wrappedValue[$0].position == position }) {
                                         assignments.wrappedValue[other].position = previous
@@ -2558,7 +2558,7 @@ struct ObservedGameLineupView: View {
                                 }
                             }
                         } label: {
-                            Text(assignment.position?.shortName ?? "暂不守备")
+                            Text(assignment.position?.shortName ?? String(localized: "暂不守备"))
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(BMTheme.green)
                                 .padding(.horizontal, 8)
@@ -2614,30 +2614,30 @@ struct ObservedGameLineupView: View {
     private func lineupErrors(assignments: [LineupAssignment], role: String) -> [String] {
         var messages: [String] = []
         if rules.isSlowPitch ? assignments.count < 10 : assignments.count != rules.fieldersCount {
-            messages.append("\(role)需要至少 \(rules.fieldersCount) 个有效棒次")
+            messages.append(String(localized: "\(role)需要至少 \(rules.fieldersCount) 个有效棒次"))
         }
         if Set(assignments.map(\.playerID)).count != assignments.count {
-            messages.append("\(role)先发球员不能重复")
+            messages.append(String(localized: "\(role)先发球员不能重复"))
         }
         let defense = assignments.compactMap(\.position)
-        if defense.count != rules.fieldersCount { messages.append("\(role)需要 \(rules.fieldersCount) 人守备，当前 \(defense.count) 人") }
+        if defense.count != rules.fieldersCount { messages.append(String(localized: "\(role)需要 \(rules.fieldersCount) 人守备，当前 \(defense.count) 人")) }
         if Set(defense).count != defense.count {
-            messages.append("\(role)守备位置不能重复")
+            messages.append(String(localized: "\(role)守备位置不能重复"))
         }
         if !assignments.contains(where: { $0.position == .pitcher }) {
-            messages.append("\(role)必须包含投手")
+            messages.append(String(localized: "\(role)必须包含投手"))
         }
         if !assignments.contains(where: { $0.position == .catcher }) {
-            messages.append("\(role)必须包含捕手")
+            messages.append(String(localized: "\(role)必须包含捕手"))
         }
         return messages
     }
 
     private var confirmationSummary: String {
-        var text = "\(awayTeam.shortName)（客队）对 \(homeTeam.shortName)（主队）\n\(rules.summary)"
-        if let playedAt { text += "\n补填比赛：\(playedAt.formatted(date: .abbreviated, time: .shortened))" }
+        var text = String(localized: "\(awayTeam.shortName)（客队）对 \(homeTeam.shortName)（主队）\n\(rules.displaySummary)")
+        if let playedAt { text += String(localized: "\n补填比赛：\(playedAt.formatted(date: .abbreviated, time: .shortened))") }
         if !startImmediately {
-            text += "\n开赛：\(scheduledAt.formatted(date: .abbreviated, time: .shortened))"
+            text += String(localized: "\n开赛：\(scheduledAt.formatted(date: .abbreviated, time: .shortened))")
         }
         return text
     }
@@ -2715,12 +2715,12 @@ struct BM11RulesControls: View {
                         rules.coachPitchLimit = rules.coachPitchLimit ?? 6
                     }
                 })) {
-                    ForEach(GameMode.allCases) { Text($0.title).tag($0) }
+                    ForEach(GameMode.allCases) { Text(AppLanguage.label($0.title)).tag($0) }
                 }
                 .accessibilityIdentifier("game-mode")
                 if rules.isSlowPitch {
                     Picker("赛制", selection: Binding(get: { rules.competitionFormat ?? .timed }, set: { rules.competitionFormat = $0 })) {
-                        ForEach(CompetitionFormat.allCases) { Text($0.title).tag($0) }
+                        ForEach(CompetitionFormat.allCases) { Text(AppLanguage.label($0.title)).tag($0) }
                     }
                     if rules.isTimeGame {
                         TextField("比赛时长（分钟，开赛前填写）", text: Binding(get: { rules.timeLimitMinutes.map(String.init) ?? "" }, set: { rules.timeLimitMinutes = Int($0) }))
@@ -2739,7 +2739,7 @@ struct BM11RulesControls: View {
                     Stepper("初始坏球 \(rules.startingBalls)", value: Binding(get: { rules.startingBalls }, set: { rules.initialBalls = $0 }), in: 0...3)
                     Picker("两好后界外", selection: $rules.twoStrikeFoulPolicy) {
                         Text("开赛前请选择").tag(Optional<TwoStrikeFoulPolicy>.none)
-                        ForEach(TwoStrikeFoulPolicy.allCases) { Text($0.title).tag(Optional($0)) }
+                        ForEach(TwoStrikeFoulPolicy.allCases) { Text(AppLanguage.label($0.title)).tag(Optional($0)) }
                     }.accessibilityIdentifier("slow-pitch-foul-policy")
                     Text("10 人守备，打序可多于 10 人；预设球数不计实际投球。")
                         .font(.footnote).foregroundStyle(BMTheme.secondaryText)

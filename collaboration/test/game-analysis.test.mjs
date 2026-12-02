@@ -51,6 +51,7 @@ test('game analysis is device-scoped, asynchronous and sends only allowed baseba
       assert.equal(url.href, 'https://api.vveai.com/v1/chat/completions');
       const body = JSON.parse(request.body);
       assert.equal(request.headers.Authorization, 'Bearer fixture-key');
+      assert.match(body.messages[0].content, /简体中文/);
       assert.deepEqual(JSON.parse(body.messages[1].content), {
         ...input, scoreTurningPoint: { inning: 3, top: false, before: [2, 1], after: [2, 4], runs: 3 }
       });
@@ -146,13 +147,16 @@ test('one official report across team members, workers, restarts, later edits an
   const wait = new Promise(resolve => { release = resolve; });
   let now = Date.now();
   const options = { database, now:() => now, gameAnalysis: { apiKey:'fixture', fetcher: async (_, req) => {
-    const input = JSON.parse(JSON.parse(req.body).messages[1].content);
+    const messages = JSON.parse(req.body).messages;
+    assert.match(messages[0].content, /自然な日本語/);
+    const input = JSON.parse(messages[1].content);
+    assert.equal(input.reportLanguage, 'ja');
     assert.equal(input.games[0].totals[0], 2);
     assert.equal(input.players[0].id, 'P1');
     assert.ok(!JSON.stringify(input).includes('甲球员'));
     count++;
     await wait;
-    return Response.json({choices:[{message:{content:JSON.stringify({overview:'客队首局领先。', situations:[],
+    return Response.json({choices:[{message:{content:JSON.stringify({overview:'先攻チームが初回に先制。', situations:[],
       reviewFocus:'回看首局的长打。', players:[{id:'P1',evaluation:'一支长打。'}], mvp:{id:'P1',reason:'长打推进跑者。'}})}}]});
   } } };
   const a = await serverTest(t, options), b = await serverTest(t, options);
@@ -163,6 +167,8 @@ test('one official report across team members, workers, restarts, later edits an
   await a.request('POST',`teams/${team}/invitations`,op({token:invite,role:'member'}),admin);
   const membership = (await b.request('POST','invitations/redeem',op({token:invite,nickname:'队员'}),member)).body;
   const document = fixture(true), game = document.payload, playerID = randomUUID();
+  game.recordingLanguage = 'ja';
+  document.projection.language = 'ja';
   game.state.awayTeam.players = [{id:playerID,chineseName:'甲球员',englishName:'',numbers:[7]}];
   game.state.awayBattingOrderIDs = [playerID];
   game.state.batting = [playerID, {plateAppearances:1,atBats:1,hits:1,doubles:1}];
@@ -179,6 +185,8 @@ test('one official report across team members, workers, restarts, later edits an
   release();
   const original = (await b.request('GET',path,null,member)).body;
   assert.equal(original.state,'ready');
+  assert.equal(original.report.overview,'先攻チームが初回に先制。');
+  assert.equal(original.snapshot.input.reportLanguage,'ja');
   assert.equal(original.snapshot.names.P1,'客队 #7 甲球员');
   assert.deepEqual(original.snapshot.input.players[0].batting.slice(0,4),[1,1,1,2]);
   assert.equal(original.report.mvp.id,'P1');

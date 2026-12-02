@@ -87,5 +87,5 @@ export function postgameSnapshot(game) {
     away: s.awayRunsByInning.slice(0,s.inning), home: s.homeRunsByInning.slice(0,s.inning),
     totals: [sum(s.awayRunsByInning), s.awayHits, s.awayErrors, sum(s.homeRunsByInning), s.homeHits, s.homeErrors],
     incomplete: !records.length || s.statisticsIncomplete === true || records.some(e => e?.needsReview), events };
-  return { input: { scope: 'single', games: [match], players }, names, teamNames, subtitle: [gameDate(game), '已结束'].filter(Boolean).join(' · ') };
+  return { input: { scope: 'single', games: [match], players, ...(game.recordingLanguage === 'ja' ? { reportLanguage: 'ja' } : {}) }, names, teamNames, subtitle: [gameDate(game), '已结束'].filter(Boolean).join(' · ') };
 }

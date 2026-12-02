@@ -48,8 +48,8 @@ struct ReportPDFPreview: View {
     private var pageSummary: String {
         let document = PDFDocument(url: url)
         let bounds = document?.page(at: 0)?.bounds(for: .mediaBox) ?? .zero
-        let orientation = bounds.width > bounds.height ? "横版" : "竖版"
-        return "A4 \(orientation) · \(document?.pageCount ?? 0) 页 · 可缩放阅读、保存或打印"
+        let orientation = bounds.width > bounds.height ? String(localized: "横版") : String(localized: "竖版")
+        return String(localized: "A4 \(orientation) · \(document?.pageCount ?? 0) 页 · 可缩放阅读、保存或打印")
     }
 
     var body: some View {

@@ -2900,6 +2900,40 @@ extension GameStoreTests {
         XCTAssertFalse(oldLive.contains("好球 -"))
     }
 
+    func testJapaneseLiveLanguageSurvivesReloadWithoutChangingStoredEvents() throws {
+        let store = v11Store()
+        let batter = store.game.currentBatter.name
+        store.recordPitch(.calledStrike)
+        store.recordPitch(.swingingStrike)
+        store.recordPitch(.calledStrike)
+        XCTAssertTrue(store.applyPlay(.single))
+        store.recordSubstitution("交代メモ：一垒手はそのまま")
+        var saved = try XCTUnwrap(store.activeStoredGame)
+        let recordingInJapanese = Bundle.main.preferredLocalizations.first?.hasPrefix("ja") == true
+        XCTAssertEqual(saved.recordingLanguage, recordingInJapanese ? "ja" : nil)
+        saved.recordingLanguage = "ja"
+        let restored = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(GameAnalysisSource(single: restored).snapshot.input.reportLanguage, "ja")
+        let japanese = LiveSnapshot(restored)
+        XCTAssertEqual(japanese.language, "ja")
+        let snapshotEvidence = XCTAttachment(data: try japanese.data(), uniformTypeIdentifier: "public.json")
+        snapshotEvidence.name = "JapaneseLiveSnapshot.json"
+        snapshotEvidence.lifetime = .keepAlways
+        add(snapshotEvidence)
+        let output = japanese.entries.flatMap { [$0.summary] + $0.details.map(\.text) }.joined(separator: "\n")
+        for term in [batter, "見逃しストライク", "空振り", "見逃し三振", "シングルヒット", "交代メモ：一垒手はそのまま"] {
+            XCTAssertTrue(output.contains(term), term)
+        }
+        saved.recordingLanguage = nil
+        let chinese = LiveSnapshot(saved)
+        XCTAssertEqual(chinese.away.hits, japanese.away.hits)
+        XCTAssertEqual(chinese.revision, japanese.revision)
+        XCTAssertEqual(chinese.entries.map(\.id), japanese.entries.map(\.id))
+        let legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: chinese.data()) as? [String:Any])
+        XCTAssertNil(legacy["language"])
+        XCTAssertTrue(chinese.entries.flatMap(\.details).contains { $0.text.contains("好球 - 看") })
+    }
+
     func testLiveProjectionUsesStableAppearanceIDsAndUndoRemovesEvents() throws {
         let store = v11Store()
         let id = try XCTUnwrap(store.game.currentPlateAppearanceID)
@@ -8476,6 +8510,13 @@ extension GameStoreTests {
         XCTAssertEqual(parsed.rows.map(\.numberText), ["00", "", "0"])
     }
 
+    func testJapaneseRosterHeaderIsAcceptedAndPlayerNamesStayVerbatim() {
+        let roster = BulkRosterParser.parse("氏名,英字名,背番号\n山田太郎,Taro Yamada,12\n鈴木一郎,,00")
+        XCTAssertTrue(roster.canImport)
+        XCTAssertEqual(roster.rows.map(\.chineseName), ["山田太郎", "鈴木一郎"])
+        XCTAssertEqual(roster.rows.map(\.numberText), ["12", "00"])
+    }
+
     func testV312BulkRosterParserRejectsMalformedRowsWithPhysicalLineNumbers() {
         let parsed = BulkRosterParser.parse("\n张三,,9\n少一列,4\n,,7\n多一列,Name,7,extra\n零开头,,07\n越界,,100\n负数,,-1")
         XCTAssertFalse(parsed.canImport)
@@ -10109,6 +10150,29 @@ extension GameStoreTests {
         XCTAssertEqual(onlyHighlight?.kind, "K")
         XCTAssertEqual(onlyHighlight?.before?[3], 2)
         XCTAssertEqual(onlyHighlight?.beforeScore, onlyHighlight?.afterScore)
+    }
+
+    func testJapaneseSavedAnalysisPreservesReportLanguageInPDF() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        var game = try XCTUnwrap(store.activeStoredGame)
+        game.recordingLanguage = "ja"
+        let source = GameAnalysisSource(single: game)
+        let snapshot = try JSONDecoder().decode(PostgameSnapshot.self, from: JSONEncoder().encode(source.snapshot))
+        let saved = GameAnalysisSource(snapshot: snapshot, key: .personal(game.id))
+        let report = GameAnalysisReport(overview: "初回の本塁打で先制。", reviewFocus: "先制した打席を振り返る。",
+                                        situations: [], players: [], mvp: nil)
+        let result = GameAnalysisPDFReport(source: saved, report: report).document()
+        XCTAssertEqual(saved.input.reportLanguage, "ja")
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(data: result.pdf)?.string).contains("初回の本塁打で先制。"))
+        XCTAssertFalse(result.plainText.contains("中国語原文"))
+        game.recordingLanguage = nil
+        let legacy = GameAnalysisSource(single: game)
+        XCTAssertNil(legacy.snapshot.input.reportLanguage)
+        if AppLanguage.isJapanese {
+            XCTAssertTrue(GameAnalysisPDFReport(source: legacy, report: report).document().plainText.contains("中国語原文"))
+        }
     }
 
     func testFinishedAnalysisUsesServerSnapshotForThePDFAndText() throws {

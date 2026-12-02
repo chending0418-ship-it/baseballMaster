@@ -73,7 +73,7 @@ struct GameHomeView: View {
                 .accessibilityIdentifier("start-new-game")
 
                 if !scheduledGames.isEmpty {
-                    SectionHeader(title: "即将进行", subtitle: "\(scheduledGames.count) 场")
+                    SectionHeader(title: String(localized: "即将进行"), subtitle: String(localized: "\(scheduledGames.count) 场"))
                     LazyVStack(spacing: 12) {
                         ForEach(scheduledGames) { entry in
                             switch entry {
@@ -114,12 +114,12 @@ struct GameHomeView: View {
                     Text(error).font(.footnote).foregroundStyle(BMTheme.secondaryText)
                 }
 
-                SectionHeader(title: "正在进行", subtitle: ongoingGames.isEmpty ? nil : "\(ongoingGames.count) 场")
+                SectionHeader(title: String(localized: "正在进行"), subtitle: ongoingGames.isEmpty ? nil : String(localized: "\(ongoingGames.count) 场"))
                 if ongoingGames.isEmpty {
                     emptyGameCard(
                         icon: "play.slash",
-                        title: "没有进行中的比赛",
-                        detail: "新比赛创建后会自动保存在这里，可在 App 重启后继续。"
+                        title: String(localized: "没有进行中的比赛"),
+                        detail: String(localized: "新比赛创建后会自动保存在这里，可在 App 重启后继续。")
                     )
                 } else {
                     LazyVStack(spacing: 12) {
@@ -152,12 +152,12 @@ struct GameHomeView: View {
                     }
                 }
 
-                SectionHeader(title: "最近比赛", subtitle: "按比赛日期排序")
+                SectionHeader(title: String(localized: "最近比赛"), subtitle: String(localized: "按比赛日期排序"))
                 if recentGames.isEmpty {
                     emptyGameCard(
                         icon: "clock",
-                        title: "还没有已完成的比赛",
-                        detail: "比赛结束并保存后，会按时间显示在这里。"
+                        title: String(localized: "还没有已完成的比赛"),
+                        detail: String(localized: "比赛结束并保存后，会按时间显示在这里。")
                     )
                 } else {
                     LazyVStack(spacing: 10) {
@@ -253,10 +253,10 @@ struct GameHomeView: View {
         HStack(spacing: 13) {
             if let team = store.currentTeam { TeamMark(team: team, size: 56) }
             VStack(alignment: .leading, spacing: 4) {
-                Text((store.currentTeam?.name ?? "尚未创建球队"))
+                Text((store.currentTeam?.name ?? String(localized: "尚未创建球队")))
                     .font(.system(size: 24, weight: .black))
                     .foregroundStyle(BMTheme.navy)
-                Text("\(MatchYear.current + " 年") · \((store.currentTeam?.players.count ?? 0)) 名球员")
+                Text("\(MatchYear.current + String(localized: " 年")) · \((store.currentTeam?.players.count ?? 0)) 名球员")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(BMTheme.secondaryText)
             }
@@ -277,11 +277,11 @@ struct GameHomeView: View {
         let completed = recentGames.filter {
             store.belongsToStatisticsTeam($0, teamID: teamID) && $0.yearID == year
         }
-        guard !completed.isEmpty else { return "暂无战绩" }
+        guard !completed.isEmpty else { return String(localized: "暂无战绩") }
         let wins = completed.filter { $0.ourScore > $0.opponentScore }.count
         let losses = completed.filter { $0.ourScore < $0.opponentScore }.count
         let ties = completed.count - wins - losses
-        return ties == 0 ? "\(wins)胜 \(losses)负" : "\(wins)胜 \(losses)负 \(ties)平"
+        return ties == 0 ? String(localized: "\(wins)胜 \(losses)负") : String(localized: "\(wins)胜 \(losses)负 \(ties)平")
     }
 
     private func gameCardContent(_ stored: StoredGame) -> some View {
@@ -291,7 +291,7 @@ struct GameHomeView: View {
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(BMTheme.navy)
                 HStack(spacing: 5) {
-                    Text("\(stored.state.inning)局\(stored.state.isTop ? "上" : "下")")
+                    Text("\(stored.state.inning)局\(stored.state.isTop ? String(localized: "上") : String(localized: "下"))")
                     if !stored.state.baseRunners.isEmpty {
                         Text("· \(stored.state.baseRunners.count) 名跑者在垒")
                     }
@@ -363,7 +363,7 @@ struct GameHomeView: View {
                     .foregroundStyle(BMTheme.secondaryText)
             }
             Spacer()
-            Text(stored.schedulePublication.map { $0.pending != nil ? "待确认" : ($0.cancelled ? "已取消" : "球队赛程") } ?? (stored.isObservation ? "观赛" : "本队"))
+            Text(stored.schedulePublication.map { $0.pending != nil ? String(localized: "待确认") : ($0.cancelled ? String(localized: "已取消") : String(localized: "球队赛程")) } ?? (stored.isObservation ? "观赛" : "本队"))
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(BMTheme.green)
                 .padding(.horizontal, 8)
@@ -466,7 +466,7 @@ private struct ScheduledGameDetailView: View {
                             NavigationLink("本场记录岗位", destination: ScheduleScoringDesk(key: key))
                                 .buttonStyle(PrimaryButtonStyle())
                         }
-                        SectionHeader(title: "赛前准备")
+                        SectionHeader(title: String(localized: "赛前准备"))
                         BMCard {
                             VStack(alignment: .leading, spacing: 10) {
                                 Label(

@@ -95,6 +95,7 @@ export class GameService {
   }
   broadcastMatch(team, game) {
     return this.db.prepare(`SELECT g.team_id, g.source_id, g.writer_device, g.responsible_member, g.epoch, g.deleted,
+      json_extract(g.payload, '$.recordingLanguage') AS recording_language,
       EXISTS(SELECT 1 FROM handoffs h WHERE h.game_id=g.id) AS handoff_pending
       FROM shared_games g WHERE g.team_id=? AND (g.id=? OR g.source_id=?)
       ORDER BY (g.id=?) DESC LIMIT 1`).get(team, game, game, game);
@@ -160,6 +161,7 @@ export class GameService {
     }
     let clean;
     try { clean = validateSnapshot(projection); } catch { this.check(false); }
+    this.check((p.recordingLanguage ?? 'zh-Hans') === (clean.language ?? 'zh-Hans'));
     this.check(id(clean.gameID) === id(p.id) && clean.mode === (p.rules.mode ?? 'standard') && clean.isFinal === s.isFinal && clean.inning === s.inning && clean.isTop === s.isTop
       && clean.balls === s.balls && clean.strikes === s.strikes && clean.outs === s.outs);
     for (const side of ['home','away']) this.check(clean[side].name === s[side + 'Team'].name && clean[side].runs === s[side + 'RunsByInning'].reduce((a,b) => a+b,0)
@@ -236,6 +238,7 @@ export class GameService {
     const valid = this.validate(body);
     return this.store.operation(device,body,`updateGame:${team}:${game}`, () => this.store.membership(team,device), () => {
       const row = this.row(team,game,device); this.writer(row,device);
+      this.check(JSON.parse(row.payload).recordingLanguage !== 'ja' || body.payload.recordingLanguage === 'ja',426,'upgrade_required','请更新 App 后继续这场日语比赛的记分。');
       this.check(JSON.parse(row.payload).minimumWriterFormat !== 2 || body.formatVersion === 2,426,'upgrade_required','请更新至 3.1.0 或更新版本后继续记分，避免丢失击球资料。');
       this.check(!this.db.prepare('SELECT id FROM handoffs WHERE game_id=?').get(game),409,'handoff_pending','正在交接，请暂停记分。');
       this.check(body.writerEpoch === row.epoch && body.baseRevision === row.revision,409,'revision_conflict','比赛已有新版本，本机修改已保留，请核对。');

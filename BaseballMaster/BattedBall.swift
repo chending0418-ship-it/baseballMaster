@@ -142,9 +142,9 @@ struct RecordingMethodPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("记录方式").font(.headline)
             Picker("记录方式", selection: $method) {
-                ForEach(RecordingMethod.allCases) { Text($0.title).tag($0) }
+                ForEach(RecordingMethod.allCases) { Text(AppLanguage.label($0.title)).tag($0) }
             }.pickerStyle(.segmented).accessibilityIdentifier("recording-method-picker")
-            Text(method.detail).font(.caption).foregroundStyle(BMTheme.secondaryText)
+            Text(AppLanguage.label(method.detail)).font(.caption).foregroundStyle(BMTheme.secondaryText)
         }.padding(.vertical, 8)
     }
 }
@@ -165,7 +165,7 @@ struct BattedBallField: View {
                 if let onPoint {
                     Color.clear.contentShape(Rectangle()).gesture(SpatialTapGesture().onEnded { value in
                         onPoint(BaseballFieldLayout.contactCoordinate(at: value.location, in: size))
-                    }).accessibilityLabel("击球去向球场，点选大致位置；也可使用下方区域按钮")
+                    }).accessibilityLabel(String(localized: "击球去向球场，点选大致位置；也可使用下方区域按钮"))
                         .accessibilityIdentifier("contact-field")
                 }
                 ForEach(marks) { mark in
@@ -199,7 +199,7 @@ struct BattedBallField: View {
         }.allowsHitTesting(false)
     }
     private func marker(_ observation: BattedBallObservation, color: Color) -> some View {
-        Text(observation.type.symbol).font(.caption2.bold()).foregroundStyle(color)
+        Text(AppLanguage.label(observation.type.symbol)).font(.caption2.bold()).foregroundStyle(color)
             .frame(width: observation.precision == .region ? 36 : 23, height: observation.precision == .region ? 36 : 23)
             .background(.white.opacity(0.95), in: Circle())
             .overlay(Circle().stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: observation.precision == .region ? [3, 2] : [])))
@@ -217,7 +217,7 @@ struct BattedBallObservationEditor: View {
             Text("球型").font(.headline)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(BattedBallType.allCases) { type in
-                    Button(type.title) { observation.type = type }
+                    Button(AppLanguage.label(type.title)) { observation.type = type }
                         .buttonStyle(SecondaryButtonStyle(color: observation.type == type ? BMTheme.orange : BMTheme.green))
                         .disabled(type == .bunt && !allowsBunting).accessibilityIdentifier("contact-type-\(type.rawValue)")
                 }
@@ -225,22 +225,22 @@ struct BattedBallObservationEditor: View {
             Text("击球去向").font(.headline)
             if let game, observation.fielding != nil {
                 Picker("球场记录内容", selection: $fieldMode) {
-                    ForEach(SituationFieldMode.allCases.filter { $0 != .error || outcome == .error }) { Text($0.rawValue).tag($0) }
+                    ForEach(SituationFieldMode.allCases.filter { $0 != .error || outcome == .error }) { Text(AppLanguage.label($0.rawValue)).tag($0) }
                 }.pickerStyle(.segmented)
                 SituationFieldView(game: game, observation: observation, fielding: fieldingBinding(game), mode: fieldMode) { point in observation.selectPoint(point); fieldMode = .defense }
-                Text(observation.fielding?.description ?? "").font(.caption)
+                Text(observation.fielding?.displayDescription ?? "").font(.caption)
                 Button("撤回最后一位守备员") { _ = observation.fielding?.route.popLast(); if observation.fielding?.route.isEmpty == true { observation.fielding?.status = nil } }
                 Button("守备／后续待补") { observation.fielding?.status = .pending }
                 if outcome == .homeRun { Button("越过围墙，无人处理") { observation.fielding?.route = []; observation.fielding?.errorPosition = nil; observation.fielding?.status = .noFielding } }
             } else {
                 BattedBallField(observation: observation, onPoint: { observation.selectPoint($0) })
             }
-            Text(observation.summary).font(.subheadline.bold()).accessibilityIdentifier("contact-summary")
+            Text(observation.displaySummary).font(.subheadline.bold()).accessibilityIdentifier("contact-summary")
             Text("点选大致去向，或只选择区域。连线不代表真实轨迹；区域虚线圈不代表实测落点。")
                 .font(.caption).foregroundStyle(BMTheme.secondaryText)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach(BattedBallRegion.allCases) { region in
-                    Button(region.title) { observation.selectRegion(region) }
+                    Button(AppLanguage.label(region.title)) { observation.selectRegion(region) }
                         .buttonStyle(SecondaryButtonStyle(color: observation.region == region ? BMTheme.orange : BMTheme.green))
                         .accessibilityIdentifier("contact-region-\(region.rawValue)")
                 }
@@ -323,7 +323,7 @@ extension GameStore {
                 if let observation = event.battedBall, observation.hasLocation {
                     let date = stored.displayDate.formatted(date: .numeric, time: .omitted)
                     result.contacts.append(BatterContact(id: stored.id.uuidString + event.id.uuidString, observation: observation,
-                        outcome: event.resolvedOutcome, detail: "\(date) · 第\(event.inning)局\(event.isTop ? "上" : "下") · \(observation.summary) · \(event.resolvedOutcome?.rawValue ?? event.title)"))
+                        outcome: event.resolvedOutcome, detail: "\(date) · \(AppLanguage.inning(event.inning, isTop: event.isTop)) · \(observation.displaySummary) · \(event.resolvedOutcome.map { AppLanguage.label($0.rawValue) } ?? event.title)"))
                 } else { result.missingLocations += 1 }
             }
         }
@@ -381,7 +381,7 @@ extension GameStore {
                 if let observation = event.battedBall, observation.hasLocation {
                     let date = stored.displayDate.formatted(date: .numeric, time: .omitted)
                     result.contacts.append(BatterContact(id: stored.id.uuidString + event.id.uuidString, observation: observation,
-                        outcome: event.resolvedOutcome, detail: "\(date) · 第\(event.inning)局\(event.isTop ? "上" : "下") · \(observation.summary) · \(event.resolvedOutcome?.rawValue ?? event.title)"))
+                        outcome: event.resolvedOutcome, detail: "\(date) · \(AppLanguage.inning(event.inning, isTop: event.isTop)) · \(observation.displaySummary) · \(event.resolvedOutcome.map { AppLanguage.label($0.rawValue) } ?? event.title)"))
                 } else { result.missingLocations += 1 }
             }
         }
@@ -406,11 +406,11 @@ struct BatterPerformanceSheet: View {
                         Text("\(store.activeStoredGame?.yearID ?? MatchYear.current) 年").tag(true)
                     }.pickerStyle(.segmented).accessibilityIdentifier("batter-performance-scope")
                     HStack {
-                        metric("打席", "\(performance.line.plateAppearances)")
-                        metric("安打／打数", "\(performance.line.hits) / \(performance.line.atBats)")
-                        metric("打击率", performance.line.atBats == 0 ? "—" : String(format: "%.3f", performance.line.average))
+                        metric(String(localized: "打席"), "\(performance.line.plateAppearances)")
+                        metric(String(localized: "安打／打数"), "\(performance.line.hits) / \(performance.line.atBats)")
+                        metric(String(localized: "打击率"), performance.line.atBats == 0 ? "—" : String(format: "%.3f", performance.line.average))
                     }
-                    Text("\(store.activeRules?.gameMode.title ?? "普通棒球") · \(performance.gameCount) 场 · 仅统计已完成打席")
+                    Text("\(AppLanguage.label(store.activeRules?.gameMode.title ?? "普通棒球")) · \(performance.gameCount) 场 · 仅统计已完成打席")
                         .font(.caption).foregroundStyle(BMTheme.secondaryText)
                     Text("击球图").font(.headline)
                     BattedBallField(marks: performance.contacts, onMark: { selected = $0 })
@@ -437,7 +437,7 @@ struct BatterPerformanceSheet: View {
                         }
                     }
                 }.padding(18)
-            }.bmScreenBackground().navigationTitle("打击表现").navigationBarTitleDisplayMode(.inline)
+            }.bmScreenBackground().navigationTitle(String(localized: "打击表现")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
     }

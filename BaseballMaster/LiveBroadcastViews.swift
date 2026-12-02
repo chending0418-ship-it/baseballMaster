@@ -31,7 +31,7 @@ struct LiveBroadcastSheet: View {
                         Text(error).foregroundStyle(.orange)
                     }
                     if let binding {
-                        Label(manager.messages[gameID] ?? (binding.closing ? "正在关闭直播…" : "正在检查同步状态…"), systemImage: binding.blocked ? "exclamationmark.triangle" : "dot.radiowaves.left.and.right")
+                        Label(manager.messages[gameID] ?? (binding.closing ? String(localized: "正在关闭直播…") : String(localized: "正在检查同步状态…")), systemImage: binding.blocked ? "exclamationmark.triangle" : "dot.radiowaves.left.and.right")
                             .font(.subheadline).accessibilityIdentifier("live-sync-status")
                         if let date = binding.lastSync { Text("最近同步：\(date.formatted(date: .omitted, time: .standard))").font(.caption).foregroundStyle(.secondary) }
                         if let url = manager.url(for: gameID) {
@@ -65,7 +65,7 @@ struct LiveBroadcastSheet: View {
                     Divider()
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("--live-production-persistent-test") {
-                        Button(integrationOffline ? "恢复测试网络" : "模拟测试断网") {
+                        Button(integrationOffline ? String(localized: "恢复测试网络") : String(localized: "模拟测试断网")) {
                             integrationOffline.toggle()
                             LiveIntegrationTransport.shared.offline = integrationOffline
                             manager.retry(gameID)
@@ -89,7 +89,7 @@ struct LiveBroadcastSheet: View {
             }
             .sheet(isPresented: $showShare) {
                 if let url = manager.url(for: gameID) {
-                    let title = stored.map { "\($0.state.awayTeam.name) vs \($0.state.homeTeam.name)｜文字直播" } ?? "文字直播 · BaseballMaster"
+                    let title = stored.map { String(localized: "\($0.state.awayTeam.name) vs \($0.state.homeTeam.name)｜文字直播") } ?? String(localized: "文字直播 · BaseballMaster")
                     LiveActivityShareSheet(items: [title, url]) { showShare = false }
                 }
             }

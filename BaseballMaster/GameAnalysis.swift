@@ -7,19 +7,19 @@ struct GameAnalysisInput: Codable {
 
         var title: String {
             switch self {
-            case .single: "比赛分析"
-            case .season: "全年比赛分析"
-            case .filtered: "筛选比赛分析"
+            case .single: String(localized: "比赛分析")
+            case .season: String(localized: "全年比赛分析")
+            case .filtered: String(localized: "筛选比赛分析")
             }
         }
 
-        var situationsTitle: String { self == .single ? "关键局面" : "比赛走势" }
+        var situationsTitle: String { AppLanguage.label(self == .single ? "关键局面" : "比赛走势") }
 
         var mvpTitle: String {
             switch self {
-            case .single: "本场 MVP"
-            case .season: "年度 MVP"
-            case .filtered: "所选比赛 MVP"
+            case .single: String(localized: "本场 MVP")
+            case .season: String(localized: "年度 MVP")
+            case .filtered: String(localized: "所选比赛 MVP")
             }
         }
     }
@@ -131,6 +131,7 @@ struct GameAnalysisInput: Codable {
     let scope: Scope
     let games: [Game]
     let players: [PlayerLine]
+    var reportLanguage: String? = nil
 }
 
 enum GameAnalysisKey: Hashable {
@@ -164,7 +165,7 @@ struct GameAnalysisSource: Identifiable {
     let names: [String: String]
     let teamNames: [String]
     let battingComparison: [[String]]
-    static let battingHeaders = ["球队", "安打 / 打数", "总垒数", "四坏＋触身", "三振"]
+    static let battingHeaders = ["球队", "安打 / 打数", "总垒数", "四坏＋触身", "三振"].map(AppLanguage.label)
 
     init(single game: StoredGame, reportKey: GameAnalysisKey? = nil) {
         let state = game.state
@@ -193,7 +194,7 @@ struct GameAnalysisSource: Identifiable {
                                  pitching: game.rules.gameMode == .coachPitch ? nil : state.pitching[player.id],
                                  fielding: state.fielding[player.id] ?? FieldingLine()))
         }
-        let input = GameAnalysisInput(scope: .single, games: [.init(game, people: aliases, eventLimit: 18)], players: players)
+        let input = GameAnalysisInput(scope: .single, games: [.init(game, people: aliases, eventLimit: 18)], players: players, reportLanguage: game.recordingLanguage == "ja" ? "ja" : nil)
         let snapshot = PostgameSnapshot(input: input, names: labels, teamNames: [state.awayTeam.shortName, state.homeTeam.shortName],
                                         subtitle: game.dateText + " · 已结束")
         let shared = game.sharedTeamID.flatMap { team in game.sharedGameID.map { GameAnalysisKey.shared(team: team, game: $0) } }
@@ -236,9 +237,9 @@ struct GameAnalysisSource: Identifiable {
             for id in game.statisticsParticipantIDs { people[id] = aliases[game.statisticsIdentity(for: id)] }
             return .init(game, people: people, eventLimit: 3)
         }
-        input = GameAnalysisInput(scope: filtered ? .filtered : .season, games: games, players: players)
+        input = GameAnalysisInput(scope: filtered ? .filtered : .season, games: games, players: players, reportLanguage: AppLanguage.isJapanese ? "ja" : nil)
         title = teamName.withAnalysisSpacing
-        subtitle = "\(year) 年 · \(filtered ? "所选" : "全年") \(games.count) 场已结束比赛"
+        subtitle = AppLanguage.isJapanese ? "\(year)年・\(filtered ? "選択した" : "年間の")終了試合 \(games.count)試合" : "\(year) 年 · \(filtered ? "所选" : "全年") \(games.count) 场已结束比赛"
         metrics = [
             ("比赛", "\(games.count)"),
             ("胜 / 负 / 平", "\(summary.wins) / \(summary.losses) / \(summary.ties)"),
@@ -250,11 +251,30 @@ struct GameAnalysisSource: Identifiable {
         battingComparison = []
     }
 
+    var displaySubtitle: String {
+        let suffix = " · 已结束"
+        if AppLanguage.isJapanese, input.scope == .single, subtitle.hasSuffix(suffix) {
+            return String(subtitle.dropLast(suffix.count)) + " · 試合終了"
+        }
+        return subtitle
+    }
+
+    func displayName(_ alias: String) -> String? {
+        guard let label = names[alias] else { return nil }
+        guard AppLanguage.isJapanese, input.scope == .single else { return label }
+        for (prefix, side) in [("客队 ", "先攻 "), ("主队 ", "後攻 ")] where label.hasPrefix(prefix) {
+            let rest = String(label.dropFirst(prefix.count))
+            let noNumber = "暂无背号 "
+            return side + (rest.hasPrefix(noNumber) ? "背番号未登録 " + rest.dropFirst(noNumber.count) : rest)
+        }
+        return label
+    }
+
     func display(_ text: String) -> String {
         let aliases = /P[1-9][0-9]{0,2}(?![0-9])/
         var output = text
         for match in text.matches(of: aliases).reversed() {
-            output.replaceSubrange(match.range, with: names[String(match.output)] ?? "球员")
+            output.replaceSubrange(match.range, with: displayName(String(match.output)) ?? AppLanguage.label("球员"))
         }
         return output.withAnalysisSpacing
     }
@@ -289,8 +309,8 @@ private enum GameAnalysisFailure: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .provider: "这次分析未生成，请稍后重试。"
-        case .timeout: "生成时间较长，请稍后重试。"
+        case .provider: String(localized: "这次分析未生成，请稍后重试。")
+        case .timeout: String(localized: "生成时间较长，请稍后重试。")
         }
     }
 }
@@ -358,21 +378,21 @@ struct GameAnalysisPDFReport {
     let report: GameAnalysisReport
 
     private var mvp: (title: String, detail: String) {
-        if let mvp = report.mvp, let name = source.names[mvp.id] {
+        if let mvp = report.mvp, let name = source.displayName(mvp.id) {
             return (source.input.scope.mvpTitle + " · " + name.withAnalysisSpacing, source.display(mvp.reason))
         }
-        return (source.input.scope.mvpTitle, "现有记录不足以评选。")
+        return (source.input.scope.mvpTitle, String(localized: "现有记录不足以评选。"))
     }
 
     private var playerGroups: [(name: String, rows: [[String]])] {
         let evaluations = Dictionary(uniqueKeysWithValues: report.players.map { ($0.id, $0.evaluation) })
         let grouped = Dictionary(grouping: source.input.players, by: \.side)
         let headings = source.teamNames.isEmpty
-            ? [(side: 2, name: "本队球员")]
+            ? [(side: 2, name: String(localized: "本队球员"))]
             : source.teamNames.enumerated().map { (side: $0.offset, name: $0.element) }
         return headings.compactMap { heading in
             let rows = (grouped[heading.side] ?? []).compactMap { player -> [String]? in
-                guard let name = source.names[player.id], let evaluation = evaluations[player.id] else { return nil }
+                guard let name = source.displayName(player.id), let evaluation = evaluations[player.id] else { return nil }
                 return [name.withAnalysisSpacing, source.display(evaluation)]
             }
             return rows.isEmpty ? nil : (heading.name.withAnalysisSpacing, rows)
@@ -382,29 +402,29 @@ struct GameAnalysisPDFReport {
     var generatedAt = Date()
 
     private var disclosure: String {
-        let author = source.reportKey == nil ? "AI 生成 · 请结合比赛记录核对"
-            : "AI 生成于 " + ReportPDFCanvas.dateText(generatedAt, includesTime: true) + " · 依据当时的比赛记录"
+        let author = (AppLanguage.isJapanese && source.input.reportLanguage != "ja" ? "AIによる分析（中国語原文） · " : "") + (source.reportKey == nil ? String(localized: "AI 生成 · 请结合比赛记录核对")
+            : String(localized: "AI 生成于 ") + ReportPDFCanvas.dateText(generatedAt, includesTime: true) + String(localized: " · 依据当时的比赛记录"))
         return source.input.games.contains(where: \.incomplete)
-            ? author + "。部分比赛过程或统计记录不全。"
+            ? author + String(localized: "。部分比赛过程或统计记录不全。")
             : author
     }
 
     func document() -> GameAnalysisDocument {
         let data = ReportPDFCanvas.render(kind: source.input.scope.title, title: source.title,
-                                         subtitle: source.subtitle, generatedAt: generatedAt, pageSize: ReportPDFCanvas.portraitPageSize,
+                                         subtitle: source.displaySubtitle, generatedAt: generatedAt, pageSize: ReportPDFCanvas.portraitPageSize,
                                          style: .scorekeeper) { canvas in
-            canvas.metrics(source.metrics)
+            canvas.metrics(source.metrics.map { (AppLanguage.label($0.0), $0.1) })
             canvas.paragraph(disclosure, size: 10, muted: true)
             canvas.highlight(title: mvp.title, detail: mvp.detail)
-            canvas.section(title: "比赛综述", paragraphs: [source.display(report.overview)])
+            canvas.section(title: String(localized: "比赛综述"), paragraphs: [source.display(report.overview)])
             canvas.section(title: source.input.scope.situationsTitle, paragraphs: report.situations.map(source.display))
-            if let focus = report.reviewFocus { canvas.section(title: "复盘重点", paragraphs: [source.display(focus)]) }
+            if let focus = report.reviewFocus { canvas.section(title: String(localized: "复盘重点"), paragraphs: [source.display(focus)]) }
             if !source.battingComparison.isEmpty {
-                canvas.table(title: "已记录打席对照", headers: GameAnalysisSource.battingHeaders,
+                canvas.table(title: String(localized: "已记录打席对照"), headers: GameAnalysisSource.battingHeaders,
                              rows: source.battingComparison, weights: [1.4, 1.2, 1, 1.2, 0.8], leftAlignedColumns: [0])
             }
             for group in playerGroups {
-                canvas.table(title: "球员评价 · " + group.name, headers: ["球员", "评价"], rows: group.rows,
+                canvas.table(title: String(localized: "球员评价 · ") + group.name, headers: [String(localized: "球员"), String(localized: "评价")], rows: group.rows,
                              weights: [1, 2.5], compact: true, leftAlignedColumns: [0, 1])
             }
         }
@@ -412,19 +432,19 @@ struct GameAnalysisPDFReport {
     }
 
     var plainText: String {
-        var lines = [source.input.scope.title, source.title, source.subtitle, disclosure, "", mvp.title, mvp.detail,
-                     "", "比赛综述", source.display(report.overview)]
+        var lines = [source.input.scope.title, source.title, source.displaySubtitle, disclosure, "", mvp.title, mvp.detail,
+                     "", String(localized: "比赛综述"), source.display(report.overview)]
         if !report.situations.isEmpty {
             lines += ["", source.input.scope.situationsTitle]
             lines += report.situations.map { "• " + source.display($0) }
         }
-        if let focus = report.reviewFocus { lines += ["", "复盘重点", source.display(focus)] }
+        if let focus = report.reviewFocus { lines += ["", String(localized: "复盘重点"), source.display(focus)] }
         if !source.battingComparison.isEmpty {
-            lines += ["", "已记录打席对照", GameAnalysisSource.battingHeaders.joined(separator: "｜")]
+            lines += ["", String(localized: "已记录打席对照"), GameAnalysisSource.battingHeaders.joined(separator: "｜")]
             lines += source.battingComparison.map { $0.joined(separator: "｜") }
         }
         for group in playerGroups {
-            lines += ["", "球员评价 · " + group.name]
+            lines += ["", String(localized: "球员评价 · ") + group.name]
             for row in group.rows { lines += ["", row[0], row[1]] }
         }
         return lines.joined(separator: "\n")
@@ -461,7 +481,11 @@ struct GameAnalysisView: View {
                         VStack(alignment: .leading, spacing: 16) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(source.title).font(.headline)
-                                Text(source.subtitle).font(.subheadline).foregroundStyle(BMTheme.secondaryText)
+                                Text(source.displaySubtitle).font(.subheadline).foregroundStyle(BMTheme.secondaryText)
+                                if AppLanguage.isJapanese && source.input.reportLanguage != "ja" {
+                                    Text(verbatim: "この試合のレポートは中国語の原文で表示します。")
+                                        .font(.footnote).foregroundStyle(BMTheme.secondaryText)
+                                }
                             }
                             if checkingSaved {
                                 ProgressView("正在打开报告…")
@@ -504,11 +528,11 @@ struct GameAnalysisView: View {
     }
 
     private var disclosure: String {
-        let provider = "生成时，第三方 AI 服务 V-API 只接收比赛统计、关键局面和球员代号。"
+        let provider = String(localized: "生成时，第三方 AI 服务 V-API 只接收比赛统计、关键局面和球员代号。")
         switch source.reportKey {
-        case .shared: return "球队服务器保存本场报告，有权查看比赛的球队成员可阅读同一份报告。" + provider
-        case .personal, .draft: return "服务器会为本设备保存报告及展示用的队名和球员姓名。" + provider
-        case nil: return provider + "球员姓名留在本机。"
+        case .shared: return String(localized: "球队服务器保存本场报告，有权查看比赛的球队成员可阅读同一份报告。") + provider
+        case .personal, .draft: return String(localized: "服务器会为本设备保存报告及展示用的队名和球员姓名。") + provider
+        case nil: return provider + String(localized: "球员姓名留在本机。")
         }
     }
 

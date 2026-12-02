@@ -16,7 +16,7 @@ struct BoxScoreView: View {
     @State private var shareURLs: [URL] = []
     @State private var exportErrorMessage: String?
     @State private var analysis: GameAnalysisSource?
-    private let sections = ["打击", "投手", "守备", "记录"]
+    private let sections = [String(localized: "打击"), String(localized: "投手"), String(localized: "守备"), String(localized: "记录")]
 
     var body: some View {
         ScrollView {
@@ -123,7 +123,7 @@ struct BoxScoreView: View {
             Button("已核对，恢复继续") { _ = store.reopenGame(confirmedLegacySituation: true) }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("第 \(store.game.inning) 局\(store.game.isTop ? "上" : "下")，\(store.game.outs) 出局，打者 \(store.currentBatter.compactName)，垒上 \(store.game.baseRunners.count) 人。旧版本未保存完整的结束阶段，请核对后恢复；需要调整时使用现场局面修正。")
+            Text("第 \(store.game.inning) 局\(store.game.isTop ? String(localized: "上") : String(localized: "下"))，\(store.game.outs) 出局，打者 \(store.currentBatter.compactName)，垒上 \(store.game.baseRunners.count) 人。旧版本未保存完整的结束阶段，请核对后恢复；需要调整时使用现场局面修正。")
         }
         .sheet(isPresented: $showPostgameUpload) { PostgameUploadPrompt() }
         .sheet(isPresented: $showEndReasonSheet, onDismiss: {
@@ -155,13 +155,13 @@ struct BoxScoreView: View {
     private var battingTable: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach([store.game.awayTeam, store.game.homeTeam]) { team in
-                SectionHeader(title: "\(team.shortName)打击", subtitle: "本场正式数据")
+                SectionHeader(title: String(localized: "\(team.shortName)打击"), subtitle: String(localized: "本场正式数据"))
                 if store.isSlowPitch {
                     Text(store.game.lineupSummary(for: team.id)).font(.caption).foregroundStyle(BMTheme.secondaryText)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     VStack(spacing: 0) {
-                        tableHeader(["球员", "PA", "AB", "R", "H", "TB", "RBI", "BB", "SO", "AVG"])
+                        tableHeader([String(localized: "球员"), "PA", "AB", "R", "H", "TB", "RBI", "BB", "SO", "AVG"])
                         ForEach(battingPlayers(for: team)) { player in
                             let line = store.battingLine(for: player)
                             tableRow([
@@ -181,14 +181,14 @@ struct BoxScoreView: View {
     private var pitchingTable: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach([store.game.awayTeam, store.game.homeTeam]) { team in
-                SectionHeader(title: "\(team.shortName)投手", subtitle: "本场数据 · ERA 按 7 局计算")
+                SectionHeader(title: String(localized: "\(team.shortName)投手"), subtitle: String(localized: "本场数据 · ERA 按 7 局计算"))
                 if store.game.pitchingOutsReviewRequired == true {
                     Text("旧比赛历史不完整，投手局数保留原始值，需核对实际出局记录。")
                         .font(.footnote).foregroundStyle(BMTheme.orange)
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     VStack(spacing: 0) {
-                        tableHeader(["投手", "IP", "BF", "H", "R", "ER", "BB", "SO", "P-S", "ERA"])
+                        tableHeader([String(localized: "投手"), "IP", "BF", "H", "R", "ER", "BB", "SO", "P-S", "ERA"])
                         ForEach(pitchersToDisplay(for: team)) { player in
                             let line = store.pitchingLine(for: player)
                             tableRow([
@@ -209,10 +209,10 @@ struct BoxScoreView: View {
         let fielding = store.game.reportFielding
         return VStack(alignment: .leading, spacing: 10) {
             ForEach([store.game.awayTeam, store.game.homeTeam]) { team in
-                SectionHeader(title: "\(team.shortName)守备", subtitle: "刺杀、助杀、失误、双杀 · CCS 捕手阻杀 · PB 捕逸")
+                SectionHeader(title: String(localized: "\(team.shortName)守备"), subtitle: String(localized: "刺杀、助杀、失误、双杀 · CCS 捕手阻杀 · PB 捕逸"))
                 ScrollView(.horizontal, showsIndicators: false) {
                     VStack(spacing: 0) {
-                        tableHeader(["球员", "守位", "PO", "A", "E", "DP", "CCS", "PB"])
+                        tableHeader([String(localized: "球员"), String(localized: "守位"), "PO", "A", "E", "DP", "CCS", "PB"])
                         ForEach(fieldingPlayers(for: team, lines: fielding)) { player in
                             let line = fielding[player.id, default: FieldingLine()]
                             tableRow([
@@ -231,8 +231,9 @@ struct BoxScoreView: View {
 
     private var playLog: some View {
         VStack(alignment: .leading, spacing: 10) {
+            let narration = DisplayPlayText(store.game)
             let appearances = store.plateAppearanceRecords()
-            SectionHeader(title: "中文比赛记录", subtitle: "按打席 · \(appearances.count) 条")
+            SectionHeader(title: String(localized: "中文比赛记录"), subtitle: String(localized: "按打席 · \(appearances.count) 条"))
 
             if !store.pendingReviewEvents.isEmpty && store.canEditCurrentMatch {
                 BMCard {
@@ -246,7 +247,7 @@ struct BoxScoreView: View {
                                     .environmentObject(store)
                             } label: {
                                 HStack {
-                                    Text(event.title)
+                                    Text(narration.text(event))
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(BMTheme.navy)
                                         .lineLimit(2)
@@ -274,17 +275,17 @@ struct BoxScoreView: View {
             } else {
                 ForEach(appearances.reversed()) { appearance in
                     HStack(alignment: .top, spacing: 12) {
-                        Text(appearance.inningLabel.replacingOccurrences(of: "第", with: "").replacingOccurrences(of: "局", with: ""))
+                        Text(AppLanguage.isJapanese ? appearance.displayInning : appearance.inningLabel.replacingOccurrences(of: "第", with: "").replacingOccurrences(of: "局", with: ""))
                             .font(.system(size: 12, weight: .black))
                             .foregroundStyle(appearance.needsReview ? BMTheme.orange : BMTheme.green)
                             .frame(width: 36, height: 30)
                             .background(appearance.needsReview ? BMTheme.orangeSoft : BMTheme.greenSoft)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(appearance.sequenceLabel) · #\(appearance.batter.numberText) \(appearance.batter.name)")
+                            Text("\(appearance.displaySequence) · #\(appearance.batter.numberText) \(appearance.batter.name)")
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(BMTheme.navy)
-                            Text(appearance.events.map(\.title).joined(separator: "；"))
+                            Text(appearance.events.map(narration.text).joined(separator: AppLanguage.isJapanese ? "／" : "；"))
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(BMTheme.navy)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -297,12 +298,12 @@ struct BoxScoreView: View {
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundStyle(BMTheme.secondaryText)
                             }
-                            ReportExportButton(title: "导出本打席 · 详细版", identifier: "export-appearance-\(appearance.accessibilityKey)", previewTitle: "打席速报") {
+                            ReportExportButton(title: String(localized: "导出本打席 · 详细版"), identifier: "export-appearance-\(appearance.accessibilityKey)", previewTitle: String(localized: "打席速报")) {
                                 try playByPlayReport.write(appearanceID: appearance.id)
                             }
                             .font(.subheadline)
                             .padding(.vertical, 6)
-                            ReportExportButton(title: "导出本打席 · 文字简版", identifier: "export-appearance-text-\(appearance.accessibilityKey)", previewTitle: "单打席文字简版") {
+                            ReportExportButton(title: String(localized: "导出本打席 · 文字简版"), identifier: "export-appearance-text-\(appearance.accessibilityKey)", previewTitle: String(localized: "单打席文字简版")) {
                                 try playByPlayReport.write(appearanceID: appearance.id, style: .textOnly)
                             }
                             .font(.subheadline)
@@ -320,12 +321,12 @@ struct BoxScoreView: View {
 
             let gameEvents = store.nonPlateAppearanceGameEvents()
             if !gameEvents.isEmpty {
-                SectionHeader(title: "比赛进程", subtitle: "计时、换人、TB 与修正")
+                SectionHeader(title: String(localized: "比赛进程"), subtitle: String(localized: "计时、换人、TB 与修正"))
                 ForEach(gameEvents.reversed()) { event in
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "text.bubble.fill")
                             .foregroundStyle(event.needsReview ? BMTheme.orange : BMTheme.secondaryText)
-                        Text(event.title)
+                        Text(narration.text(event))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(BMTheme.navy)
                         Spacer()
@@ -365,7 +366,7 @@ struct BoxScoreView: View {
 
     private var exportActions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "导出与分享", subtitle: "使用 iOS 系统分享，可发送到微信等已安装 App")
+            SectionHeader(title: String(localized: "导出与分享"), subtitle: String(localized: "使用 iOS 系统分享，可发送到微信等已安装 App"))
             BMCard {
                 VStack(spacing: 10) {
                     Button {
@@ -376,17 +377,17 @@ struct BoxScoreView: View {
                     .buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
                     .accessibilityIdentifier("share-complete-game-record")
 
-                    ReportExportButton(title: "预览与分享 Box Score", identifier: "share-box-score", previewTitle: "比赛战报") {
+                    ReportExportButton(title: String(localized: "预览与分享 Box Score"), identifier: "share-box-score", previewTitle: String(localized: "比赛战报")) {
                         try gameExporter.writeBoxScorePDF()
                     }
                     .buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
 
-                    ReportExportButton(title: "逐打席速报 · 详细版", identifier: "share-play-by-play", previewTitle: "逐打席速报") {
+                    ReportExportButton(title: String(localized: "逐打席速报 · 详细版"), identifier: "share-play-by-play", previewTitle: String(localized: "逐打席速报")) {
                         try playByPlayReport.write()
                     }
                     .buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
 
-                    ReportExportButton(title: "逐打席速报 · 文字简版", identifier: "share-play-by-play-text", previewTitle: "逐打席文字简版") {
+                    ReportExportButton(title: String(localized: "逐打席速报 · 文字简版"), identifier: "share-play-by-play-text", previewTitle: String(localized: "逐打席文字简版")) {
                         try playByPlayReport.write(style: .textOnly)
                     }
                     .buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
@@ -519,7 +520,7 @@ struct GameEndReasonSheet: View {
                                 Image(systemName: reason == .suspended ? "pause.circle.fill" : "checkmark.seal.fill")
                                     .foregroundStyle(reason == .suspended ? BMTheme.orange : BMTheme.green)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(reason.rawValue)
+                                    Text(AppLanguage.label(reason.rawValue))
                                         .font(.system(size: 16, weight: .bold))
                                     Text(reason == .suspended ? "保存当前局面，比赛仍保留在正在进行中" : "冻结计时并保存为已结束比赛")
                                         .font(.system(size: 11))
@@ -542,7 +543,7 @@ struct GameEndReasonSheet: View {
                 .padding(18)
             }
             .bmScreenBackground()
-            .confirmationDialog(selectedReason == .suspended ? "确认中断比赛？" : "确认结束比赛？", isPresented: $showConfirmation, titleVisibility: .visible) {
+            .confirmationDialog(selectedReason == .suspended ? String(localized: "确认中断比赛？") : String(localized: "确认结束比赛？"), isPresented: $showConfirmation, titleVisibility: .visible) {
                 Button("确认保存") {
                     if let selectedReason { store.finishGame(reason: selectedReason) }
                     if store.storageErrorMessage == nil { dismiss() }
@@ -627,7 +628,7 @@ struct GameDateEditor: View {
                         .environment(\.timeZone, game.playedTimeZone)
                         .accessibilityIdentifier("completed-game-date")
                     Text("原时间：\(game.dateText)")
-                    Text("比赛时区：\(game.playedTimeZone.localizedName(for: .standard, locale: Locale(identifier: "zh_CN")) ?? game.playedTimeZone.identifier)")
+                    Text("比赛时区：\(game.playedTimeZone.localizedName(for: .standard, locale: AppLanguage.locale) ?? game.playedTimeZone.identifier)")
                         .font(.footnote)
                 }
                 Section {
@@ -678,26 +679,27 @@ struct GameExportService {
     var timeZone: TimeZone = .current
 
     func completeRecordText() -> String {
+        let narration = DisplayPlayText(game)
         var lines: [String] = []
-        lines.append("BaseballMaster 完整比赛记录")
-        if let playedAt { lines.append("比赛时间：\(ReportPDFCanvas.dateText(playedAt, includesTime: true, timeZone: timeZone))") }
-        if game.statisticsIncomplete == true { lines.append("过程或责任待确认 · 统计可能不完整") }
-        if let count = game.correctionRevisions?.count, count > 0 { lines.append("历史更正：\(count) 次，当前数据为已保存修订") }
+        lines.append(String(localized: "BaseballMaster 完整比赛记录"))
+        if let playedAt { lines.append(String(localized: "比赛时间：\(ReportPDFCanvas.dateText(playedAt, includesTime: true, timeZone: timeZone))")) }
+        if game.statisticsIncomplete == true { lines.append(String(localized: "过程或责任待确认 · 统计可能不完整")) }
+        if let count = game.correctionRevisions?.count, count > 0 { lines.append(String(localized: "历史更正：\(count) 次，当前数据为已保存修订")) }
         lines.append("\(game.awayTeam.name) vs \(game.homeTeam.name)")
-        lines.append("比分：\(game.awayTeam.shortName) \(game.awayScore) - \(game.homeScore) \(game.homeTeam.shortName)")
-        lines.append("状态：\(game.isFinal ? (game.endReason?.rawValue ?? "比赛结束") : "记录中")")
+        lines.append(String(localized: "比分：\(game.awayTeam.shortName) \(game.awayScore) - \(game.homeScore) \(game.homeTeam.shortName)"))
+        lines.append(String(localized: "状态：\(game.isFinal ? (game.endReason?.rawValue ?? String(localized: "比赛结束")) : String(localized: "记录中"))"))
         if let rules {
-            var ruleParts = rules.isSlowPitch ? [rules.summary] : ["规定 \(rules.scheduledInnings) 局", "\(rules.fieldersCount) 人守备"]
-            if let minutes = rules.timeLimitMinutes { ruleParts.append("限时 \(minutes) 分钟") }
-            if let pitches = rules.pitchLimit { ruleParts.append("单投手 \(pitches) 球") }
-            if let innings = rules.pitcherInningsLimit { ruleParts.append("单投手 \(innings) 局") }
+            var ruleParts = rules.isSlowPitch ? [rules.displaySummary] : [String(localized: "规定 \(rules.scheduledInnings) 局"), String(localized: "\(rules.fieldersCount) 人守备")]
+            if let minutes = rules.timeLimitMinutes { ruleParts.append(String(localized: "限时 \(minutes) 分钟")) }
+            if let pitches = rules.pitchLimit { ruleParts.append(String(localized: "单投手 \(pitches) 球")) }
+            if let innings = rules.pitcherInningsLimit { ruleParts.append(String(localized: "单投手 \(innings) 局")) }
             if rules.designatedHitterEnabled {
-                ruleParts.append(rules.twoWayPlayerEnabled ? "大谷条款" : "指定打击 DH")
+                ruleParts.append(rules.twoWayPlayerEnabled ? String(localized: "大谷条款") : String(localized: "指定打击 DH"))
             }
-            lines.append("规则：" + ruleParts.joined(separator: "，"))
+            lines.append(String(localized: "规则：") + ruleParts.joined(separator: "，"))
         }
         lines.append("")
-        lines.append("【逐局比分】")
+        lines.append(String(localized: "【逐局比分】"))
         lines.append(lineScoreHeader())
         lines.append(lineScoreRow(team: game.awayTeam, innings: game.awayRunsByInning, hits: game.awayHits, errors: game.awayErrors))
         lines.append(lineScoreRow(team: game.homeTeam, innings: game.homeRunsByInning, hits: game.homeHits, errors: game.homeErrors))
@@ -705,54 +707,55 @@ struct GameExportService {
         for team in [game.awayTeam, game.homeTeam] {
             lines.append("")
             if rules?.isSlowPitch == true {
-                lines.append("【\(team.shortName)完整打序与守备】")
+                lines.append(String(localized: "【\(team.shortName)完整打序与守备】"))
                 lines.append(game.lineupSummary(for: team.id))
             }
-            lines.append("【\(team.shortName)打击】")
-            lines.append("球员\tPA\tAB\tR\tH\t2B\t3B\tHR\tTB\tRBI\tBB\tSO\tAVG")
+            lines.append(String(localized: "【\(team.shortName)打击】"))
+            lines.append(String(localized: "球员\tPA\tAB\tR\tH\t2B\t3B\tHR\tTB\tRBI\tBB\tSO\tAVG"))
             for player in battingPlayers(for: team) {
                 let value = game.batting[player.id, default: BattingLine()]
                 lines.append("#\(player.numberText) \(player.name)\t\(value.plateAppearances)\t\(value.atBats)\t\(value.runs)\t\(value.hits)\t\(value.doubles)\t\(value.triples)\t\(value.homeRuns)\t\(value.totalBases)\t\(value.runsBattedIn)\t\(value.walks)\t\(value.strikeouts)\t\(statText(value.average))")
             }
 
             lines.append("")
-            lines.append("【\(team.shortName)投手】")
-            if rules?.gameMode == .coachPitch { lines.append("教练投手模式：不适用") }
-            lines.append("投手\tIP\tBF\tH\tR\tER\tBB\tSO\tP-S\tERA")
+            lines.append(String(localized: "【\(team.shortName)投手】"))
+            if rules?.gameMode == .coachPitch { lines.append(String(localized: "教练投手模式：不适用")) }
+            lines.append(String(localized: "投手\tIP\tBF\tH\tR\tER\tBB\tSO\tP-S\tERA"))
             for player in (rules?.gameMode == .coachPitch ? [] : pitchingPlayers(for: team)) {
                 let value = game.pitching[player.id, default: PitchingLine()]
                 lines.append("#\(player.numberText) \(player.name)\t\(value.inningsText)\t\(value.battersFaced)\t\(value.hits)\t\(value.runs)\t\(value.earnedRuns)\t\(value.walks)\t\(value.strikeouts)\t\(value.pitches)-\(value.strikes)\t\(String(format: "%.2f", value.era))")
             }
 
             lines.append("")
-            lines.append("【\(team.shortName)守备】")
-            lines.append("球员\t守位\tPO\tA\tE\tDP\tCCS\tPB")
+            lines.append(String(localized: "【\(team.shortName)守备】"))
+            lines.append(String(localized: "球员\t守位\tPO\tA\tE\tDP\tCCS\tPB"))
             let fielding = game.reportFielding
             for player in fieldingPlayers(for: team, lines: fielding) {
                 let value = fielding[player.id, default: FieldingLine()]
-                lines.append("#\(player.numberText) \(player.name)\t\(player.primaryPosition.shortName)\t\(value.putouts)\t\(value.assists)\t\(value.errors)\t\(value.doublePlays)\t\(value.catcherCaughtStealingText)\t\(value.passedBallsText)")
+                lines.append("#\(player.numberText) \(player.name)\t\(AppLanguage.label(player.primaryPosition.shortName))\t\(value.putouts)\t\(value.assists)\t\(value.errors)\t\(value.doublePlays)\t\(value.catcherCaughtStealingText)\t\(value.passedBallsText)")
             }
         }
 
         lines.append("")
-        lines.append("【按打席中文比赛记录】")
+        lines.append(String(localized: "【按打席中文比赛记录】"))
         if plateAppearances.isEmpty {
-            lines.append("暂无打席记录")
+            lines.append(String(localized: "暂无打席记录"))
         } else {
             for appearance in plateAppearances {
-                let marker = appearance.needsReview ? "【待确认】" : appearance.isComplete ? "" : "【进行中】"
-                lines.append("\(appearance.chineseRecord)\(marker)")
+                let marker = appearance.needsReview ? String(localized: "【待确认】") : appearance.isComplete ? "" : String(localized: "【进行中】")
+                let record = AppLanguage.isJapanese ? "\(appearance.displayInning)・\(appearance.displaySequence)　#\(appearance.batter.numberText) \(appearance.batter.name)：\(appearance.events.map(narration.text).joined(separator: "／"))" : appearance.chineseRecord
+                lines.append("\(record)\(marker)")
             }
         }
 
         lines.append("")
-        lines.append("【比赛进程】")
+        lines.append(String(localized: "【比赛进程】"))
         for event in gameEvents where !event.isPregameLineupAdjustment {
-            lines.append("第\(event.inning)局\(event.isTop ? "上" : "下")：\(event.title)\(event.needsReview ? "【待确认】" : "")")
+            lines.append(String(localized: "第\(event.inning)局\(event.isTop ? String(localized: "上") : String(localized: "下"))：\(narration.text(event))\(event.needsReview ? String(localized: "【待确认】") : "")"))
         }
 
         lines.append("")
-        lines.append("【结构化事件附录】")
+        lines.append(String(localized: "【结构化事件附录】"))
         let events = (game.scoringEvents ?? []).filter { !$0.isPregameLineupAdjustment }
         for (index, event) in events.enumerated() {
             let notation = event.notation.map { " [\($0)]" } ?? ""
@@ -760,13 +763,13 @@ struct GameExportService {
             let movements = event.runnerMovements.isEmpty
                 ? ""
                 : " · " + event.runnerMovements.map { "\($0.origin)→\($0.destination)" }.joined(separator: "，")
-            lines.append("\(index + 1). \(event.category.title)\(notation)\(ballStatus)：\(event.title)\(movements)")
+            lines.append("\(index + 1). \(AppLanguage.label(event.category.title))\(notation)\(ballStatus)：\(narration.text(event))\(movements)")
         }
         return lines.joined(separator: "\n") + "\n"
     }
 
     func writeCompleteRecord() throws -> URL {
-        let url = try exportURL(suffix: "完整比赛记录", extension: "txt")
+        let url = try exportURL(suffix: String(localized: "完整比赛记录"), extension: "txt")
         guard let data = completeRecordText().data(using: .utf8) else {
             throw CocoaError(.fileWriteInapplicableStringEncoding)
         }
@@ -785,7 +788,7 @@ struct GameExportService {
     }
 
     private func lineScoreHeader() -> String {
-        (["球队"] + Array(1...game.homeRunsByInning.count).map(String.init) + ["R", "H", "E"]).joined(separator: "\t")
+        ([String(localized: "球队")] + Array(1...game.homeRunsByInning.count).map(String.init) + ["R", "H", "E"]).joined(separator: "\t")
     }
 
     private func lineScoreRow(team: Team, innings: [Int], hits: Int, errors: Int) -> String {
@@ -948,7 +951,7 @@ struct PlayerDetailView: View {
                     SharedStatisticsSyncNotice(coordinator: store.sharedMatches, teamID: statisticsTeamID)
                 }
                 Picker("球员统计分类", selection: $category) {
-                    ForEach(StatisticsCategory.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(StatisticsCategory.allCases) { Text(AppLanguage.label($0.rawValue)).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("player-statistics-category")
@@ -963,7 +966,7 @@ struct PlayerDetailView: View {
 
                     BMCard {
                         VStack(alignment: .leading, spacing: 15) {
-                            SectionHeader(title: "筛选范围统计", subtitle: "\(selectedGames.count) 场")
+                            SectionHeader(title: String(localized: "筛选范围统计"), subtitle: String(localized: "\(selectedGames.count) 场"))
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 16) {
                                 detailStat("PA", selectedLine.plateAppearances)
                                 detailStat("AB", selectedLine.atBats)
@@ -976,7 +979,7 @@ struct PlayerDetailView: View {
                                 detailStat("BB", selectedLine.walks)
                                 detailStat("SO", selectedLine.strikeouts)
                                 detailStat("SB", selectedLine.stolenBases)
-                                detailStat("打击总垒数 TB", selectedLine.totalBases)
+                                detailStat(String(localized: "打击总垒数 TB"), selectedLine.totalBases)
                             }
                         }
                     }
@@ -984,10 +987,10 @@ struct PlayerDetailView: View {
                     playerContactChart(games: selectedGames)
 
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionHeader(title: "表现总结", subtitle: selectedSeasonName)
-                        performanceSummary(title: "近 3 场", records: Array(selectedGames.prefix(3)))
-                        performanceSummary(title: "近 10 场", records: Array(selectedGames.prefix(10)))
-                        performanceSummary(title: inheritedGameIDs == nil && selectedGames.count == seasonGames.count ? "本年度" : "当前筛选", records: selectedGames)
+                        SectionHeader(title: String(localized: "表现总结"), subtitle: selectedSeasonName)
+                        performanceSummary(title: String(localized: "近 3 场"), records: Array(selectedGames.prefix(3)))
+                        performanceSummary(title: String(localized: "近 10 场"), records: Array(selectedGames.prefix(10)))
+                        performanceSummary(title: inheritedGameIDs == nil && selectedGames.count == seasonGames.count ? String(localized: "本年度") : String(localized: "当前筛选"), records: selectedGames)
                     }
 
                 } else if modeFilter == .coachPitch && category == .pitching {
@@ -1000,7 +1003,7 @@ struct PlayerDetailView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionHeader(title: "比赛明细", subtitle: "按时间倒序")
+                    SectionHeader(title: String(localized: "比赛明细"), subtitle: String(localized: "按时间倒序"))
                     if seasonGames.isEmpty {
                         BMCard {
                             Text("这个年度还没有比赛数据")
@@ -1024,7 +1027,7 @@ struct PlayerDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ReportExportButton(title: "导出 PDF", identifier: "export-player-pdf", previewTitle: "球员个人报告") {
+                ReportExportButton(title: String(localized: "导出 PDF"), identifier: "export-player-pdf", previewTitle: String(localized: "球员个人报告")) {
                     try PlayerStatisticsPDFReport(store: store, player: player, seasonID: selectedSeasonID,
                                                   teamID: statisticsTeamID, gameIDs: selectedGameIDs, scopeGameIDs: Set(seasonGames.map(\.id))).write()
                 }
@@ -1051,7 +1054,7 @@ struct PlayerDetailView: View {
             teamID: statisticsTeamID, gameIDs: Set(selectedGames.map(\.id)))
         return BMCard {
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "击球落点", subtitle: "当前筛选 · \(selectedGames.count) 场")
+                SectionHeader(title: String(localized: "击球落点"), subtitle: String(localized: "当前筛选 · \(selectedGames.count) 场"))
                 BattedBallField(marks: performance.contacts, onMark: { selectedContact = $0 })
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("player-contact-field")
@@ -1075,7 +1078,7 @@ struct PlayerDetailView: View {
                 } else {
                     DisclosureGroup("逐球查看（含重叠位置）") {
                         ForEach(performance.contacts) { contact in
-                            Button(contact.detail) { selectedContact = contact }
+                            Button(AppLanguage.label(contact.detail)) { selectedContact = contact }
                                 .font(.caption).padding(.vertical, 6)
                                 .accessibilityIdentifier("player-contact-row-" + contact.id)
                         }
@@ -1145,12 +1148,12 @@ struct PlayerDetailView: View {
         switch category {
         case .batting: return "\(record.batting.hits)-\(record.batting.atBats)"
         case .pitching:
-            if stored?.rules.gameMode == .coachPitch { return "投手数据不适用" }
-            guard let line = stored?.recordedPitching(for: player.id) else { return "无投手记录" }
-            return "\(line.inningsText) 局 · \(line.strikeouts) 三振"
+            if stored?.rules.gameMode == .coachPitch { return String(localized: "投手数据不适用") }
+            guard let line = stored?.recordedPitching(for: player.id) else { return String(localized: "无投手记录") }
+            return String(localized: "\(line.inningsText) 局 · \(line.strikeouts) 三振")
         case .fielding:
-            guard let line = stored?.recordedFielding(for: player.id) else { return "无守备记录" }
-            return "\(line.putouts) 刺杀 · \(line.assists) 助杀 · \(line.errors) 失误"
+            guard let line = stored?.recordedFielding(for: player.id) else { return String(localized: "无守备记录") }
+            return String(localized: "\(line.putouts) 刺杀 · \(line.assists) 助杀 · \(line.errors) 失误")
         }
     }
 
@@ -1211,7 +1214,7 @@ struct GameFilterSheet: View {
             StatisticsGameChoice(id: game.id, opponent: game.opponent.name,
                 date: game.effectivePlayedAt,
                 result: "\(game.ourScore):\(game.opponentScore) · \(game.rules.gameMode.title)",
-                value: game.ourScore == game.opponentScore ? "平" : (game.ourScore > game.opponentScore ? "胜" : "负"),
+                value: game.ourScore == game.opponentScore ? String(localized: "平") : (game.ourScore > game.opponentScore ? String(localized: "胜") : String(localized: "负")),
                 timeZone: game.playedTimeZone)
         }
         self.onApply = onApply
@@ -1275,7 +1278,7 @@ struct GameFilterSheet: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("stats-select-game-\(game.id)")
-                            .accessibilityValue(selection.contains(game.id) ? "已选择" : "未选择")
+                            .accessibilityValue(selection.contains(game.id) ? String(localized: "已选择") : String(localized: "未选择"))
                         }
                     }
                 }
@@ -1302,7 +1305,7 @@ struct GameFilterSheet: View {
 private func gameDateText(_ date: Date, timeZone: TimeZone = .current) -> String {
     Date.VerbatimFormatStyle(
         format: "\(month: .defaultDigits)月\(day: .defaultDigits)日",
-        locale: Locale(identifier: "zh_CN"),
+        locale: AppLanguage.locale,
         timeZone: timeZone,
         calendar: Calendar(identifier: .gregorian)
     ).format(date)

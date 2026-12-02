@@ -17,7 +17,7 @@ enum TeamServiceError: LocalizedError {
     var isRetryable: Bool { if case .response(let status, _) = self { return status >= 500 || status == 429 }; return true }
     var endsAccess: Bool { if case .response(let status, _) = self { return status == 401 || status == 403 || status == 404 }; return false }
     var errorDescription: String? {
-        switch self { case .message(let text), .response(_, let text): return text }
+        switch self { case .message(let text), .response(_, let text): return AppLanguage.label(text) }
     }
 }
 
@@ -43,7 +43,7 @@ struct TeamDeviceKeychain: TeamCredentialStorage {
             return value
         }
         guard status == errSecItemNotFound else {
-            throw TeamServiceError.message("无法读取设备授权，请解锁设备后重试。")
+            throw TeamServiceError.message(String(localized: "无法读取设备授权，请解锁设备后重试。"))
         }
         let value = try seed ?? Self.randomSecret()
         var create = query
@@ -118,7 +118,7 @@ struct TeamDeviceKeychain: TeamCredentialStorage {
     static func randomSecret() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-            throw TeamServiceError.message("暂时无法建立设备授权，请重试。")
+            throw TeamServiceError.message(String(localized: "暂时无法建立设备授权，请重试。"))
         }
         return Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
@@ -131,9 +131,9 @@ enum SharedTeamRole: String, Codable, CaseIterable {
     var canEditPlayers: Bool { self == .admin || self == .scorer }
     var explanation: String {
         switch self {
-        case .admin: return "管理球队和成员，查看全队资料。"
-        case .scorer: return "新增、修改球员，查看全队资料，记录负责的比赛；不管理成员。"
-        case .member: return "查看队内资料和比赛记录。"
+        case .admin: return String(localized: "管理球队和成员，查看全队资料。")
+        case .scorer: return String(localized: "新增、修改球员，查看全队资料，记录负责的比赛；不管理成员。")
+        case .member: return String(localized: "查看队内资料和比赛记录。")
         }
     }
 }
@@ -200,7 +200,7 @@ extension TeamServiceClient: TeamRosterService {
             struct Capabilities: Decodable { let capabilities: [String] }
             let available: Capabilities = try await request("GET", path: "capabilities", body: Optional<String>.none)
             guard available.capabilities.contains("bulkRosterImport") else {
-                throw TeamServiceError.response(426, "当前球队服务尚未支持整批名单导入。输入已保留，请等待服务更新后重试。")
+                throw TeamServiceError.response(426, String(localized: "当前球队服务尚未支持整批名单导入。输入已保留，请等待服务更新后重试。"))
             }
         }
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(change)) as! [String: Any]
@@ -252,7 +252,7 @@ actor TeamServiceClient: TeamDirectoryService {
         allowed = allowed || (baseURL.scheme == "http" && ["127.0.0.1", "localhost", "::1"].contains(baseURL.host ?? ""))
         #endif
         guard allowed, baseURL.user == nil, baseURL.password == nil, baseURL.query == nil, baseURL.fragment == nil else {
-            throw TeamServiceError.message("球队服务地址无效。")
+            throw TeamServiceError.message(String(localized: "球队服务地址无效。"))
         }
         self.baseURL = baseURL; self.vault = vault
         let configuration = URLSessionConfiguration.ephemeral
@@ -288,7 +288,7 @@ actor TeamServiceClient: TeamDirectoryService {
                 let _: Prepared = try await request("POST", path: "devices/credential-prepare", body: Prepare(operationID: pending.id, newToken: pending.token))
                 result = try await request("POST", path: "devices/credential-commit", body: Commit(rotationID: pending.id), credential: pending.token)
             }
-            guard result.rotated else { throw TeamServiceError.message("设备授权更新尚未确认。") }
+            guard result.rotated else { throw TeamServiceError.message(String(localized: "设备授权更新尚未确认。")) }
             try keychain.finishRotation(pending); return true
         } catch TeamServiceError.response(let status, _) where status == 409 || status == 426 {
             return false // Service recovery review or an older compatible server can defer maintenance.
@@ -301,7 +301,7 @@ actor TeamServiceClient: TeamDirectoryService {
         try await request("GET", path: "teams", body: Optional<String>.none)
     }
     func reconnectWithNewCredential() async throws {
-        guard let keychain = vault as? TeamDeviceKeychain else { throw TeamServiceError.message("此设备暂不支持重新接入。") }
+        guard let keychain = vault as? TeamDeviceKeychain else { throw TeamServiceError.message(String(localized: "此设备暂不支持重新接入。")) }
         try keychain.replaceLostCredential()
         _ = try await enroll(deviceName: "iPhone")
     }
@@ -390,28 +390,28 @@ actor TeamServiceClient: TeamDirectoryService {
         }
         let (data, response): (Data, URLResponse)
         do { (data, response) = try await session.data(for: request) }
-        catch { throw TeamServiceError.message("暂时连不上球队服务，请检查网络后重试。") }
+        catch { throw TeamServiceError.message(String(localized: "暂时连不上球队服务，请检查网络后重试。")) }
         guard let response = response as? HTTPURLResponse, (200...299).contains(response.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode
             let code = (try? JSONDecoder().decode(TeamServiceProblem.self, from: data))?.error.code
             if path == "game-analysis" || path.hasPrefix("game-analysis/") {
                 let message: String
                 switch (status, code) {
-                case (_, "analysis_expired"): message = "这份分析已过期，请重新生成。"
-                case (_, "analysis_conflict"): message = "比赛范围已改变，请重新生成。"
-                case (_, "analysis_limit"): message = "今日比赛分析次数已用完。"
-                case (429, _): message = "比赛分析请求较多，请稍后重试。"
-                case (400, _), (413, _): message = "当前比赛资料超过处理范围或无法读取，请缩小筛选范围后重试。"
-                case (_, "not_found"), (_, "forbidden"): message = "当前设备无权查看这场比赛，或比赛已移除。"
-                case (_, "game_not_final"): message = "这场比赛尚未结束。"
-                case (404, _), (_, "analysis_unavailable"): message = "比赛分析服务暂未开放。"
-                default: message = "暂时无法生成比赛分析，请稍后重试。"
+                case (_, "analysis_expired"): message = String(localized: "这份分析已过期，请重新生成。")
+                case (_, "analysis_conflict"): message = String(localized: "比赛范围已改变，请重新生成。")
+                case (_, "analysis_limit"): message = String(localized: "今日比赛分析次数已用完。")
+                case (429, _): message = String(localized: "比赛分析请求较多，请稍后重试。")
+                case (400, _), (413, _): message = String(localized: "当前比赛资料超过处理范围或无法读取，请缩小筛选范围后重试。")
+                case (_, "not_found"), (_, "forbidden"): message = String(localized: "当前设备无权查看这场比赛，或比赛已移除。")
+                case (_, "game_not_final"): message = String(localized: "这场比赛尚未结束。")
+                case (404, _), (_, "analysis_unavailable"): message = String(localized: "比赛分析服务暂未开放。")
+                default: message = String(localized: "暂时无法生成比赛分析，请稍后重试。")
                 }
                 throw TeamServiceError.response(status ?? 503, message)
             }
             if path.contains("/schedules/") && path.contains("/scoring"),
                let detail = try? JSONDecoder().decode(TeamServiceProblem.self, from: data).error {
-                throw TeamServiceError.response(status ?? 503, detail.message ?? "请刷新本场岗位后重试。")
+                throw TeamServiceError.response(status ?? 503, detail.message ?? String(localized: "请刷新本场岗位后重试。"))
             }
             if path.contains("/schedules/") {
                 if code == "schedule_time" { throw TeamServiceError.response(400, "请重新选择未来的开赛时间。") }
@@ -424,8 +424,8 @@ actor TeamServiceClient: TeamDirectoryService {
                 if code == "team_capacity" { message = "球队比赛档案或存储空间已达上限。本机记录已保留，请导出并联系支持。" }
                 else if code == "confirmation_required" { message = "请核对完整球队名称与确认内容，原资料未修改。" }
                 else { message = (path.contains("/games") || path.contains("/history-imports")) ? "比赛资料未通过校验或超过单场大小限制。本机记录已保留，请核对后重试。" : "请核对球队名称、成员称呼和名单；最多支持 200 名球员。" }
-            case 401: message = "设备授权已失效，请联系球队管理员重新授权。"
-            case 403: message = "当前角色不能执行此操作。"
+            case 401: message = String(localized: "设备授权已失效，请联系球队管理员重新授权。")
+            case 403: message = String(localized: "当前角色不能执行此操作。")
             case 404: message = path.hasPrefix("recovery/") ? "恢复资料无效或已更换，请核对保存的恢复卡。" : "球队暂不可用，或当前设备无权访问。"
             case 409:
                 if code == "admin_limit" { message = "每支球队最多三名管理员。请先调整现有管理员的角色，再设置新的管理员。" }
@@ -441,20 +441,20 @@ actor TeamServiceClient: TeamDirectoryService {
                 else if code == "last_admin_device" { message = "这是最后一台有效管理设备，请先配对新设备或指定其他管理员。" }
                 else if code == "last_admin" { message = "请先指定另一名管理员，再退出或调整自己的角色。" }
                 else if code == "already_joined" { message = "这台设备已加入该球队，请返回球队列表刷新。" }
-                else { message = "资料已有变化，请刷新核对后重试。" }
+                else { message = String(localized: "资料已有变化，请刷新核对后重试。") }
             case 410:
                 if code == "cursor_expired" { message = "同步记录已整理，正在重新核对完整球队资料。" }
                 else if code == "restore_expired" { message = "已超过 30 天恢复期限，原本机资料仍保留。" }
                 else if code == "operation_expired" { message = "这次旧操作已归档，请刷新核对结果，不会自动重新执行。" }
                 else { message = path.contains("pairings") ? "配对已失效或成员资料已变化，请在新设备重新申请。" : "邀请已失效，请联系邀请人重新发送。" }
-            case 426: message = "请更新 App 后重试。"
-            case 429: message = "操作过于频繁，请稍后重试。"
-            default: message = "球队服务暂时不可用，请稍后重试。"
+            case 426: message = String(localized: "请更新 App 后重试。")
+            case 429: message = String(localized: "操作过于频繁，请稍后重试。")
+            default: message = String(localized: "球队服务暂时不可用，请稍后重试。")
             }
             throw TeamServiceError.response(status ?? 503, message)
         }
         do { return try JSONDecoder().decode(Response.self, from: data) }
-        catch { throw TeamServiceError.message("球队资料暂时无法读取，请更新 App 或稍后重试。") }
+        catch { throw TeamServiceError.message(String(localized: "球队资料暂时无法读取，请更新 App 或稍后重试。")) }
     }
 }
 

@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>直播叠加</title>
+  <title data-live-title="直播叠加">直播叠加</title>
   <link rel="stylesheet" href="overlay.css">
-  <script defer src="overlay.js"></script>
+  <script defer src="/livestreaming/novideo/live-language.js"></script><script defer src="overlay.js"></script>
 </head>
 <body>
-  <section class="source score" id="score" aria-label="比分与投手" hidden>
+  <section class="source score" id="score" aria-label="比分与投手" data-live-aria-label hidden>
     <div class="teams">
       <div><span class="truncate" id="away-name"></span><strong id="away-runs"></strong></div>
       <div><span class="truncate" id="home-name"></span><strong id="home-runs"></strong></div>
@@ -18,7 +18,7 @@
         <strong id="inning"></strong><span class="secondary" id="outs"></span>
       </div>
       <div class="situation-row" id="count-row">
-        <div class="bases" id="bases" role="img" aria-label="垒上无人">
+        <div class="bases" id="bases" role="img" aria-label="垒上无人" data-live-aria-label>
           <i data-base="1"></i><i data-base="2"></i><i data-base="3"></i>
         </div>
         <span id="count"></span>
@@ -35,7 +35,7 @@
       </div>
     </div>
   </section>
-  <section class="source batter" id="batter" aria-label="当前打者" hidden>
+  <section class="source batter" id="batter" aria-label="当前打者" data-live-aria-label hidden>
     <div class="batter-identity">
       <div class="identity secondary">
         <span class="truncate" id="batting-team"></span><span id="batter-order"></span>
@@ -49,7 +49,7 @@
       <div class="truncate secondary" id="appearances"></div>
     </div>
   </section>
-  <section class="lineups" id="lineup" aria-label="阵容" hidden></section>
+  <section class="lineups" id="lineup" aria-label="阵容" data-live-aria-label hidden></section>
   <template id="lineup-template">
     <article class="source lineup">
       <header class="lineup-header">

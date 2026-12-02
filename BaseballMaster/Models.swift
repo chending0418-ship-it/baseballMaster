@@ -334,8 +334,8 @@ struct GameRules: Equatable, Codable {
             guard fieldersCount == 10 else { return "成人慢垒须安排 10 人守备。" }
             guard twoStrikeFoulPolicy != nil else { return "开赛前请选择两好后的界外规则。" }
         }
-        if isTimeGame, (timeLimitMinutes ?? 0) <= 0 { return "时间赛开赛前须填写有效比赛时长。" }
-        if let inningsLimit, inningsLimit < 1 { return "局数上限须至少为 1 局。" }
+        if isTimeGame, (timeLimitMinutes ?? 0) <= 0 { return String(localized: "时间赛开赛前须填写有效比赛时长。") }
+        if let inningsLimit, inningsLimit < 1 { return String(localized: "局数上限须至少为 1 局。") }
         return nil
     }
     var lockedForGame: GameRules {
@@ -408,6 +408,9 @@ struct StoredGame: Identifiable, Equatable, Codable {
     var playedAt: Date? = nil
     var playedTimeZoneID: String? = nil
     var dateRevisions: [GameDateRevision]? = nil
+    /// Broadcast language is a match property. A missing value preserves the original Chinese wire format.
+    var recordingLanguage: String?
+    static var currentRecordingLanguage: String? { Bundle.main.preferredLocalizations.first?.hasPrefix("ja") == true ? "ja" : nil }
     let seasonID: String
     let ourTeamID: UUID?
     let opponentTeamID: UUID?
@@ -475,6 +478,7 @@ struct StoredGame: Identifiable, Equatable, Codable {
         self.status = status
         self.state = state
         self.openingPitchRecorded = false
+        self.recordingLanguage = Self.currentRecordingLanguage
     }
 
     var ourScore: Int { isHome ? state.homeScore : state.awayScore }
@@ -489,7 +493,7 @@ struct StoredGame: Identifiable, Equatable, Codable {
     var dateText: String {
         Date.VerbatimFormatStyle(
             format: "\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
-            locale: Locale(identifier: "zh_CN"),
+            locale: AppLanguage.locale,
             timeZone: playedTimeZone,
             calendar: Calendar(identifier: .gregorian)
         ).format(displayDate)
@@ -1648,18 +1652,18 @@ struct LiveLineupDraft {
               Set(battingOrderIDs).count == battingOrderIDs.count,
               Set(battingOrderIDs).isSubset(of: rosterIDs),
               fieldingIDs.count == originalDefense.count, Set(fieldingIDs).count == fieldingIDs.count,
-              Set(fieldingIDs).isSubset(of: rosterIDs) else { return "阵容人数或球员身份不一致，请重新选择。" }
+              Set(fieldingIDs).isSubset(of: rosterIDs) else { return String(localized: "阵容人数或球员身份不一致，请重新选择。") }
         let fielders = fieldingIDs.compactMap(player)
         let allowedPositions = source.rulesSnapshot?.positions ?? FieldPosition.allCases.filter { $0 != .free }
-        guard Set(fielders.map(\.primaryPosition)).isSubset(of: Set(allowedPositions)) else { return "本场模式不支持所选守位。" }
+        guard Set(fielders.map(\.primaryPosition)).isSubset(of: Set(allowedPositions)) else { return String(localized: "本场模式不支持所选守位。") }
         guard Set(fielders.map(\.primaryPosition)).count == fielders.count else { return "同一个守位不能同时安排两名球员。" }
         guard let pitcherID, fielders.first(where: { $0.primaryPosition == .pitcher })?.id == pitcherID else {
-            return "请在守位菜单中确认本场投手；已记录的投手统计不会自动转移。"
+            return String(localized: "请在守位菜单中确认本场投手；已记录的投手统计不会自动转移。")
         }
         guard fielders.count < 2 || fielders.contains(where: { $0.primaryPosition == .catcher }) else { return "场上阵容需要一名捕手。" }
         if let dh = designatedHitterID {
             guard battingOrderIDs.contains(dh), !fieldingIDs.contains(dh) || (allowsTwoWayPlayer && dh == pitcherID) else {
-                return "DH 与守备身份不一致，请保留原规则下的阵容关系。"
+                return String(localized: "DH 与守备身份不一致，请保留原规则下的阵容关系。")
             }
         }
         guard let batterAnchorID, battingOrderIDs.contains(batterAnchorID) else { return "请保留当前或下一位打者的身份。" }
