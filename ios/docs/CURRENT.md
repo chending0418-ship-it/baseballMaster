@@ -4,7 +4,7 @@
 
 | 项目 | 当前依据 |
 | --- | --- |
-| 单场赛后 AI 分析 | [3.1.5 维护计划](<plans/3.1.5 发布功能计划.md#postgame-analysis>)已加入比分转折、关键攻守与双方打席对照。iOS 首次生成后按场次保存在本机，之后直接打开原报告。待合入、服务部署及 App 分发。 |
+| 单场赛后 AI 分析 | [3.1.5 维护计划](<plans/3.1.5 发布功能计划.md#postgame-analysis>)已加入比分转折、关键攻守与双方打席对照。iOS 首次生成后按场次保存在本机，之后直接打开原报告。[草稿 PR #79](https://github.com/chending0418-ship-it/baseballMaster/pull/79) 待评审，服务部署及 App 分发待安排。 |
 | 3.1.4 功能计划 | [3.1.4 发布功能计划](<plans/3.1.4 发布功能计划.md>) 已实现指派、双人记录、赛中补员及中途交接，见[开发 PR #76](https://github.com/chending0418-ship-it/baseballMaster/pull/76)。守备传球布局已按评审图调整。[双机试测指南](releases/3.1.4/双机试测指南.md)。iPhone／iPad 双模拟器代跑得分联调通过；线上双人实录已启用并通过 iPhone／iPad 双模拟器公网验证。3.1.4（1）已上传 TestFlight，13:41 收到 Apple 回执。[测试重点](releases/3.1.4/TestFlight-测试重点.txt)。Android 联调及测试组安装另行跟踪。 |
 | 当前发布 | **用户于 2026-11-05 确认：iOS 3.1.2 已通过审核并上架**。2026-11-23 查看 App Store Connect 时已显示 iOS 3.1.3 可分发。未核对该正式版的上架时间和二进制 Build |
 | 源码配置 | 本开发分支配置为 3.1.4（Build 1）；3.1.3 Build 6 的上传回执另见下方。3.1.5 另见 [草稿 PR #57](https://github.com/chending0418-ship-it/baseballMaster/pull/57) |
