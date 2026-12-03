@@ -4682,6 +4682,35 @@ extension GameStoreTests {
         }
     }
 
+    func testV315FailedPregameSaveKeepsPublishedScheduleAndCanRetry() throws {
+        let store = GameStore(persistenceURL: nil)
+        let team = try XCTUnwrap(store.currentTeam)
+        let opponent = try XCTUnwrap(store.opponentTeams.first)
+        let id = store.scheduleGame(ourTeam: team, opponent: opponent, isHome: false, scheduledAt: Date())
+        var original = try XCTUnwrap(store.games.first { $0.id == id })
+        original.schedulePublication = LocalSchedulePublication(teamID: UUID(), revision: 1)
+        try store.saveScheduleFields(original)
+        func reversedLineup(_ team: Team) -> [LineupAssignment] {
+            team.players.prefix(9).reversed().enumerated().map { index, player in
+                LineupAssignment(playerID: player.id, battingOrder: index + 1, position: FieldPosition.allCases[index])
+            }
+        }
+        let away = reversedLineup(team), home = reversedLineup(opponent)
+        CoreDataRosterStore.writeFault = { throw CocoaError(.fileWriteOutOfSpace) }
+        defer { CoreDataRosterStore.writeFault = nil }
+        XCTAssertFalse(store.saveScheduledLineups(id: id, rules: original.rules, awayLineup: away, homeLineup: home))
+        XCTAssertNotNil(store.actionErrorMessage)
+        XCTAssertEqual(store.games.first { $0.id == id }, original)
+        CoreDataRosterStore.writeFault = nil
+        XCTAssertTrue(store.saveScheduledLineups(id: id, rules: original.rules, awayLineup: away, homeLineup: home))
+        let saved = try XCTUnwrap(store.persistenceStore.loadSnapshot()?.games.first { $0.id == id })
+        XCTAssertEqual(saved.status, .scheduled)
+        XCTAssertEqual(saved.schedulePublication, original.schedulePublication)
+        XCTAssertEqual(saved.lineup, away)
+        XCTAssertEqual(saved.secondaryLineup, home)
+        XCTAssertNil(store.activeGameID)
+    }
+
     func testV23BothScheduledLineupsSaveRestoreEditAndStartWithoutDefaultReset() throws {
         for isHome in [false, true] {
             let store = GameStore(persistenceURL: nil)
@@ -9574,6 +9603,7 @@ extension GameStoreTests {
     }
 }
 
+#if DEBUG
 extension GameStoreTests {
     func testV315VoiceProKeepsUnknownLandingAndSavesOneUndoablePlay() throws {
         let store = freshStore()
@@ -9701,6 +9731,8 @@ private final class VoiceContractURLProtocol: URLProtocol {
         }
     }
 }
+
+#endif
 
 extension GameStoreTests {
     func testV313RecordingMethodPersistsWithoutChangingTheActivePlateAppearance() throws {

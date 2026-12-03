@@ -1,11 +1,12 @@
 # 棒球比赛记录大师 3.1.5 送审材料
 
-适用候选构建 3.1.5（Build 1），Bundle ID 为 `com.jasonchen.baseballmaster`。App Store Connect 尚未填写或上传。
+2026-12-02 暂缓发布，恢复日期待定。12 月 3 日已将球队赛程的阵容入口修复补入更新说明。Bundle ID 为 `com.jasonchen.baseballmaster`。已上传的 Build 1、2 留作历史试测，新提交使用整合后的归档与构建号。
 
+- 本版使用现有商店语言。日语商店文案和截图随独立日语候选另行安排。
 - 「此版本的新增内容」取 [简体中文更新说明](whats-new-zh-Hans.txt)。
-- 「App 审核信息 → 备注」取 [中文审核备注](review-notes-zh-Hans.txt) 或 [英文审核备注](review-notes-en.txt)。提交前由管理员在总 Admin 手动生成未兑换、有效期覆盖审核的审核码，替换私有审核备注中的占位符。重审时另发一个未兑换的码。测试码只放私有审核信息。
-- 「隐私政策」取记录大师专用链接。中英文分别为 [中文版](https://baseballmaster.cc/scorekeeper/privacy.html) 和 [英文版](https://baseballmaster.cc/scorekeeper/privacy-en.html)。先完成 [语音隐私核对](PRIVACY-REVIEW.md)，再送审。
-- 「截屏」从交付包的对应设备目录上传。总览只供评审。
+- 「App 审核信息 → 备注」取 [中文审核备注](review-notes-zh-Hans.txt) 或 [英文审核备注](review-notes-en.txt)。
+- 12 月 2 日已更新并从公网核对单场报告的保存与队内访问说明。恢复送审后仍需核对 App Store Connect 隐私问卷。[中文隐私政策](https://baseballmaster.cc/scorekeeper/privacy.html#game-analysis) · [英文隐私政策](https://baseballmaster.cc/scorekeeper/privacy-en.html#game-analysis)
+- 「截屏」使用与新候选可见界面一致的素材。以下为 11 月候选包制作的原始清单。
 
 | 目录 | 分辨率 | 图片数 |
 | --- | --- | ---: |
@@ -20,6 +21,6 @@
 
 ## 提交前
 
-1. 更新公开隐私政策并核对 Connect 隐私问卷。App 在每次录音前显示数据用途和接收方，由用户明确同意。
-2. 用模拟器配合实际 OBS 检查转播，部署固定源修复。审核期间共享球队和语音服务均需可用。
-3. 用最终候选构建复跑三端模拟器回归，正式归档后核对版本、Build、签名与最终界面。上传前填好未兑换的审核码并复核联系资料。
+1. 核对最终归档的版本、Build、签名和界面；按版本计划完成回归并核对截图。
+2. 按既定批次上线球队服务的单场报告接口，使用已授权的两个球队成员核对同一份报告；测试通过后再分发客户端。
+3. 归档、上传、审核和上架分别记录实际回执。

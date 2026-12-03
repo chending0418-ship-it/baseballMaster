@@ -286,9 +286,6 @@ struct AppSettingsView: View {
                     }
                 }
 
-                SectionHeader(title: "语音记分")
-                VoiceScoringSettings()
-
                 SectionHeader(title: "辅助提示")
                 BMCard {
                     VStack(spacing: 0) {
