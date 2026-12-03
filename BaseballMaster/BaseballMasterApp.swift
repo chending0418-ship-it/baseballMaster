@@ -187,13 +187,13 @@ struct LaunchRouterView: View {
                 NavigationStack {
                     PracticeScorekeepingView()
                 }
-            } else if arguments.contains("--pdf-preview") {
+            } else if arguments.contains("--pdf-preview") || arguments.contains("--pdf-search-preview") {
                 NavigationStack {
-                    BundledRulePDFView()
-                }
-            } else if arguments.contains("--pdf-search-preview") {
-                NavigationStack {
-                    BundledRulePDFView(initialQuery: "不合法投球")
+                    if let url = ChineseRulebook.url {
+                        BundledRulePDFView(url: url, initialQuery: arguments.contains("--pdf-search-preview") ? "不合法投球" : "")
+                    } else {
+                        BaseballRulesView()
+                    }
                 }
             } else if arguments.contains("--v30-date-preview") {
                 BoxScorePreviewFixtureView(completedBackfill: true)

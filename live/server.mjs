@@ -10,6 +10,7 @@ export const HOUR = 3_600_000;
 const CODE = /^[A-F0-9]{24}$/;
 const assets = new Map([
   ['', ['index.html', 'text/html; charset=utf-8']],
+  ['live-language.js', ['live-language.js', 'text/javascript; charset=utf-8']],
   ['app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['app-icon.png', ['app-icon.png', 'image/png']],
   ['style.css', ['style.css', 'text/css; charset=utf-8']],
@@ -22,9 +23,10 @@ const escapeHTML = value => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
 function viewerHTML(snapshot) {
   const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'public', 'index.html'), 'utf8');
   if (!snapshot) return html;
-  const title = escapeHTML(`${snapshot.away.name} vs ${snapshot.home.name}｜文字直播`);
-  const description = escapeHTML(`使用 BaseballMaster 观看 ${snapshot.away.name} vs ${snapshot.home.name} 的比赛文字直播。`);
-  return html.replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
+  const ja = snapshot.language === 'ja';
+  const title = escapeHTML(`${snapshot.away.name} vs ${snapshot.home.name}｜${ja ? '一球速報' : '文字直播'}`);
+  const description = escapeHTML(ja ? `${snapshot.away.name} 対 ${snapshot.home.name} の一球速報。` : `使用 BaseballMaster 观看 ${snapshot.away.name} vs ${snapshot.home.name} 的比赛文字直播。`);
+  return html.replace('<html lang="zh-CN">', ja ? '<html lang="ja">' : '<html lang="zh-CN">').replace(/<title(?: [^>]*)?>[^<]*<\/title>/, () => `<title>${title}</title>`)
     .replace(/(<meta (?:name="description"|property="og:description") content=")[^"]*(">)/g, (_, start, end) => `${start}${description}${end}`)
     .replace(/(<meta property="og:title" content=")[^"]*(">)/, (_, start, end) => `${start}${title}${end}`);
 }
@@ -40,7 +42,8 @@ const bases = list => Array.isArray(list) && list.length <= 3 && new Set(list).s
 const situation = s => keys(s, ['balls', 'strikes', 'outs', 'bases', 'halfEnded']) && int(s.balls, 0, 20) && int(s.strikes, 0, 3) && int(s.outs, 0, 3) && bases(s.bases) && typeof s.halfEnded === 'boolean';
 // Strict, versioned public projection: never accept an entire local game/roster as a snapshot.
 export function validateSnapshot(s) {
-  reject(keys(s, ['schema', 'gameID', 'revision', 'mode', 'isFinal', 'endedAt', 'inning', 'isTop', 'balls', 'strikes', 'outs', 'home', 'away', 'batter', 'batterOrder', 'pitcher', 'pitchCount', 'appearancePitchCount', 'pitchLimit', 'bases', 'currentAppearanceID', 'notice', 'entries', 'hasStarted', 'rules', 'clock', 'batterStats', 'nextBatters']));
+  reject(optional(s?.language, v => v === 'ja' || v === 'zh-Hans'));
+  reject(keys(s, ['language', 'schema', 'gameID', 'revision', 'mode', 'isFinal', 'endedAt', 'inning', 'isTop', 'balls', 'strikes', 'outs', 'home', 'away', 'batter', 'batterOrder', 'pitcher', 'pitchCount', 'appearancePitchCount', 'pitchLimit', 'bases', 'currentAppearanceID', 'notice', 'entries', 'hasStarted', 'rules', 'clock', 'batterStats', 'nextBatters']));
   reject(s.schema === 1 && str(s.gameID, 50) && int(s.revision) && ['standard', 'coachPitch', 'slowPitch'].includes(s.mode));
   reject(typeof s.isFinal === 'boolean' && typeof s.isTop === 'boolean' && int(s.inning, 1, 999));
   reject(int(s.balls, 0, 20) && int(s.strikes, 0, 3) && int(s.outs, 0, 3));
@@ -236,7 +239,9 @@ export function createLiveServer({ dbPath = ':memory:', now = Date.now, trustPro
           // Re-read and authenticate inside this synchronous compare-and-write section.
           sweep(); row = get.get(code); authenticate(req, row);
           const s = validateSnapshot(raw); const payload = JSON.stringify(s);
-          if (s.gameID !== JSON.parse(row.payload).gameID) throw new HTTPError(409, '比赛身份不符');
+          const previous = JSON.parse(row.payload);
+          if (s.gameID !== previous.gameID) throw new HTTPError(409, '比赛身份不符');
+          if (previous.language === 'ja' && s.language !== 'ja') throw new HTTPError(426, '请更新 App 后继续这场日语比赛的记分。');
           if (s.revision < row.revision || (s.revision === row.revision && hash(payload) !== row.payload_hash)) throw new HTTPError(409, '修订版本冲突');
           const expiry = deadline(s, row);
           if (expiry <= now()) { db.prepare('DELETE FROM live WHERE code=?').run(code); throw new HTTPError(410, '直播已过期'); }

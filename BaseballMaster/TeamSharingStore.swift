@@ -149,7 +149,7 @@ final class TeamSharingStore: ObservableObject {
     }
     var teams: [SharedTeamSummary] { state.teams }
     var canMutate: Bool { loaded && !isBusy && state.pending == nil && !state.requiresRecoveryReview }
-    var pendingTitle: String? { state.pending?.command.title }
+    var pendingTitle: String? { state.pending.map { AppLanguage.label($0.command.title) } }
     var preservedBulkRosterDrafts: [SharedRosterChange] {
         var saved = state
         if let legacy = saved.rosterDraft, legacy.kind == "players" { saved.preserveBulkRosterDraft(legacy) }
@@ -194,7 +194,7 @@ final class TeamSharingStore: ObservableObject {
             }
             state = saved; loaded = true; onChange?()
         }
-        catch { throw TeamServiceError.message("本机共享记录暂时无法读取，请解锁设备后重试。原资料已保留。") }
+        catch { throw TeamServiceError.message(String(localized: "本机共享记录暂时无法读取，请解锁设备后重试。原资料已保留。")) }
     }
     private func refreshList() async throws {
         let remote = try await service.teams()
@@ -202,7 +202,7 @@ final class TeamSharingStore: ObservableObject {
         if let previous = next.recoveryEpoch, previous != remote.recoveryEpoch {
             next.teams = []; next.lastInvitation = nil; next.fixedInvitations = nil; next.requiresRecoveryReview = true
             try persist(next)
-            throw TeamServiceError.message("球队服务已恢复资料，需要管理员核对后再继续共享。待处理记录已保留。")
+            throw TeamServiceError.message(String(localized: "球队服务已恢复资料，需要管理员核对后再继续共享。待处理记录已保留。"))
         }
         for team in remote.teams {
             if let old = next.teamAccessEpochs?[team.id.uuidString], old != (team.accessEpoch ?? 1) {
@@ -237,7 +237,7 @@ final class TeamSharingStore: ObservableObject {
         isBusy = true; errorMessage = nil; defer { isBusy = false }
         do {
             try loadIfNeeded()
-            guard !state.requiresRecoveryReview else { throw TeamServiceError.message("请联系管理员核对恢复后的球队资料。") }
+            guard !state.requiresRecoveryReview else { throw TeamServiceError.message(String(localized: "请联系管理员核对恢复后的球队资料。")) }
             _ = try await service.enroll(deviceName: "iPhone")
             try await refreshList()
             for team in state.teams where !(state.profiles ?? []).contains(where: { $0.id == team.id && $0.revision == team.revision }) {
@@ -345,7 +345,7 @@ final class TeamSharingStore: ObservableObject {
                 }
                 if let localID { next.bindings.append(SharedTeamBinding(localTeamID: localID, cloudTeamID: result.teamID)) }
             case let .roster(change):
-                guard let api = service as? TeamRosterService else { throw TeamServiceError.message("名单服务暂不可用。") }
+                guard let api = service as? TeamRosterService else { throw TeamServiceError.message(String(localized: "名单服务暂不可用。")) }
                 let detail = try await api.updateRoster(change, operationID: pending.id)
                 next = state
                 if !(next.profiles ?? []).contains(where: { $0.id == detail.team.id && $0.revision > detail.team.revision }) {
@@ -357,7 +357,7 @@ final class TeamSharingStore: ObservableObject {
                     }
                 } else { next.rosterDraft = nil }
             case let .security(command):
-                guard let api = service as? TeamSecurityService else { throw TeamServiceError.message("设备服务暂不可用。") }
+                guard let api = service as? TeamSecurityService else { throw TeamServiceError.message(String(localized: "设备服务暂不可用。")) }
                 var fields = command.fields; fields["operationID"] = .uuid(pending.id)
                 let result = try await api.securityRequest(path: command.path, method: command.method, body: .object(fields))
                 next = try next.applying(command, result: result)
@@ -367,7 +367,7 @@ final class TeamSharingStore: ObservableObject {
                 let result = try await service.invite(teamID: teamID, role: role, token: token, operationID: pending.id)
                 next.lastInvitation = SavedTeamInvitation(teamID: teamID, invitation: result, token: token)
             case let .fixedInvite(teamID, rotate):
-                guard let api = service as? TeamSecurityService else { throw TeamServiceError.message("邀请服务暂不可用。") }
+                guard let api = service as? TeamSecurityService else { throw TeamServiceError.message(String(localized: "邀请服务暂不可用。")) }
                 let json = try await api.securityRequest(path: "teams/\(teamID.uuidString.lowercased())/team-invitation", method: "POST",
                     body: .object(["operationID": .uuid(pending.id), "rotate": .bool(rotate)]))
                 let saved = try JSONDecoder().decode(SavedTeamInvitation.self, from: JSONEncoder().encode(json))

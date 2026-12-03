@@ -102,16 +102,32 @@ struct SectionHeader: View {
     var subtitle: String? = nil
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(BMTheme.navy)
-            Spacer()
-            if let subtitle {
-                Text(subtitle)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(BMTheme.secondaryText)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                heading.fixedSize()
+                Spacer(minLength: 0)
+                detail.fixedSize()
             }
+            VStack(alignment: .leading, spacing: 4) {
+                heading
+                detail
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var heading: some View {
+        Text(title)
+            .font(.system(size: 20, weight: .bold))
+            .foregroundStyle(BMTheme.navy)
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let subtitle {
+            Text(subtitle)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(BMTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

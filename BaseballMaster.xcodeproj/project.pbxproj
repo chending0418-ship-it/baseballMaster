@@ -19,6 +19,8 @@
 		A10000000000000000000B15 /* ScheduleScoringViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000B15 /* ScheduleScoringViews.swift */; };
 		A10000000000000000000A01 /* GameAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000A01 /* GameAnalysis.swift */; };
 		A10000000000000000000001 /* BaseballMasterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* BaseballMasterApp.swift */; };
+		A10000000000000000000F03 /* AppLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000F03 /* AppLanguage.swift */; };
+		A10000000000000000000F04 /* JapanesePlayByPlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000F04 /* JapanesePlayByPlay.swift */; };
 		A10000000000000000000002 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* DesignSystem.swift */; };
 		A10000000000000000000003 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* Models.swift */; };
 		A10000000000000000000004 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* GameStore.swift */; };
@@ -31,7 +33,9 @@
 		A10000000000000000000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000011 /* Assets.xcassets */; };
 		A10000000000000000000012 /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000012 /* PersistenceController.swift */; };
 		A10000000000000000000013 /* ProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* ProfileViews.swift */; };
-		A10000000000000000000014 /* BaseballRules2022.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014 /* BaseballRules2022.pdf */; };
+		A10000000000000000000F01 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000F01 /* Localizable.xcstrings */; };
+		A10000000000000000000F02 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000F02 /* InfoPlist.xcstrings */; };
+		A10000000000000000000014 /* BaseballRules2022.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F31500000000000000D0C001 /* BaseballRules2022.pdf */; };
 		A20000000000000000000001 /* GameStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* GameStoreTests.swift */; };
 		A30000000000000000000001 /* BaseballMasterUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000001 /* BaseballMasterUITests.swift */; };
 		A10000000000000000000015 /* Statistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015 /* Statistics.swift */; };
@@ -91,6 +95,8 @@
 		F10000000000000000000B15 /* ScheduleScoringViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleScoringViews.swift; sourceTree = "<group>"; };
 		F10000000000000000000A01 /* GameAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameAnalysis.swift; sourceTree = "<group>"; };
 		F10000000000000000000001 /* BaseballMasterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseballMasterApp.swift; sourceTree = "<group>"; };
+		F10000000000000000000F03 /* AppLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLanguage.swift; sourceTree = "<group>"; };
+		F10000000000000000000F04 /* JapanesePlayByPlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapanesePlayByPlay.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		F10000000000000000000003 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		F10000000000000000000004 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
@@ -103,7 +109,9 @@
 		F10000000000000000000011 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F10000000000000000000012 /* PersistenceController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceController.swift; sourceTree = "<group>"; };
 		F10000000000000000000013 /* ProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViews.swift; sourceTree = "<group>"; };
-		F10000000000000000000014 /* BaseballRules2022.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = Resources/BaseballRules2022.pdf; sourceTree = "<group>"; };
+		F10000000000000000000F01 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		F10000000000000000000F02 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		F10000000000000000000014 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; name = "zh-Hans"; path = "Resources/zh-Hans.lproj/BaseballRules2022.pdf"; sourceTree = "<group>"; };
 		F20000000000000000000001 /* GameStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStoreTests.swift; sourceTree = "<group>"; };
 		F30000000000000000000001 /* BaseballMasterUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseballMasterUITests.swift; sourceTree = "<group>"; };
 		F90000000000000000000001 /* BaseballMaster.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BaseballMaster.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -184,6 +192,8 @@
 				F10000000000000000000B15 /* ScheduleScoringViews.swift */,
 				F10000000000000000000A01 /* GameAnalysis.swift */,
 				F10000000000000000000001 /* BaseballMasterApp.swift */,
+				F10000000000000000000F03 /* AppLanguage.swift */,
+				F10000000000000000000F04 /* JapanesePlayByPlay.swift */,
 				F10000000000000000000002 /* DesignSystem.swift */,
 				F10000000000000000000003 /* Models.swift */,
 				F10000000000000000000019 /* ReportPDFPreview.swift */,
@@ -212,7 +222,9 @@
 				F10000000000000000000029 /* HistoryCorrection.swift */,
 				F10000000000000000000026 /* LiveBroadcast.swift */,
 				F10000000000000000000013 /* ProfileViews.swift */,
-				F10000000000000000000014 /* BaseballRules2022.pdf */,
+				F10000000000000000000F01 /* Localizable.xcstrings */,
+				F10000000000000000000F02 /* InfoPlist.xcstrings */,
+				F31500000000000000D0C001 /* BaseballRules2022.pdf */,
 				F10000000000000000000005 /* Components.swift */,
 				F10000000000000000000006 /* MainViews.swift */,
 				F10000000000000000000007 /* SetupAndRosterViews.swift */,
@@ -339,6 +351,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				ja,
 				Base,
 				"zh-Hans",
 			);
@@ -361,6 +374,8 @@
 			files = (
 				A10000000000000000000042 /* LaunchScreen.storyboard in Resources */,
 				A10000000000000000000011 /* Assets.xcassets in Resources */,
+				A10000000000000000000F01 /* Localizable.xcstrings in Resources */,
+				A10000000000000000000F02 /* InfoPlist.xcstrings in Resources */,
 				A10000000000000000000014 /* BaseballRules2022.pdf in Resources */,
 				A10000000000000000000024 /* PrivacyInfo.xcprivacy in Resources */,
 			);
@@ -395,6 +410,8 @@
 				A10000000000000000000B15 /* ScheduleScoringViews.swift in Sources */,
 				A10000000000000000000A01 /* GameAnalysis.swift in Sources */,
 				A10000000000000000000001 /* BaseballMasterApp.swift in Sources */,
+				A10000000000000000000F03 /* AppLanguage.swift in Sources */,
+				A10000000000000000000F04 /* JapanesePlayByPlay.swift in Sources */,
 				A10000000000000000000002 /* DesignSystem.swift in Sources */,
 				A10000000000000000000003 /* Models.swift in Sources */,
 				A10000000000000000000019 /* ReportPDFPreview.swift in Sources */,
@@ -466,6 +483,17 @@
 			targetProxy = D30000000000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		F31500000000000000D0C001 /* BaseballRules2022.pdf */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F10000000000000000000014 /* zh-Hans */,
+			);
+			name = BaseballRules2022.pdf;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		C00000000000000000000002 /* Debug */ = {
@@ -541,6 +569,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				EXCLUDED_SOURCE_FILE_NAMES = "VoiceScoring.swift VoiceScoringViews.swift";
 				DEVELOPMENT_TEAM = JUTVG7XR9H;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = BaseballMaster/AppInfo.plist;

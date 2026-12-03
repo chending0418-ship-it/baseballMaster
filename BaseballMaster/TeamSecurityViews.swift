@@ -5,19 +5,19 @@ struct TeamAuditEvent: Decodable, Identifiable {
     let id: Int; let action: String; let objectID: String; let occurredAt: Double
     let nickname: String; let deviceName: String
     static func title(_ action: String) -> String {
-        ["playersImported": "批量新增球员", "teamCreated": "创建球队", "teamProfileUpdated": "修改球队资料", "playerUpdated": "修改球员资料", "playerArchived": "停用球员",
-         "invitationCreated": "邀请成员", "invitationRedeemed": "加入球队", "invitationRevoked": "撤销邀请",
-         "memberLeft": "退出球队", "memberRemoved": "移除成员", "memberRoleChanged": "调整成员角色",
-         "devicePairingApproved": "确认设备配对", "devicePaired": "完成设备配对", "devicePairingCancelled": "取消设备配对", "teamDeviceRemoved": "移除设备",
-         "recoveryCodeInvalidated": "停用旧恢复卡", "recoveryCodeRotated": "更换恢复卡", "managementRecovered": "恢复球队管理权",
-         "gameCreated": "共享比赛", "gameUpdated": "更新球队比赛", "gameDeleted": "删除比赛", "gameRestored": "恢复比赛",
-         "historyImported": "导入历史比赛", "playerLinksUpdated": "修改球员对应", "handoffProposed": "发起记分交接", "handoffAccepted": "接手记分",
-         "handoffCancelled": "取消记分交接", "handoffForced": "管理员接管记分", "accessChanged": "调整历史观看方式",
-         "handoff:propose": "发起记分交接", "handoff:accept": "接手记分", "handoff:cancel": "取消记分交接", "handoff:force": "管理员接管记分",
-         "historicalAccessChanged": "调整历史观看方式", "writerAuthorizationRevoked": "停用原设备记分权", "handoffTargetRemoved": "撤销接手设备",
-         "viewerAuthorizationChanged": "调整指定观看者", "viewerInvited": "邀请观看者", "liveOpened": "开启实时直播", "liveClosed": "关闭实时直播",
-         "draftSubmitted": "提交未同步记录", "draftResolved": "保存记录核对说明", "draftSupplemented": "完成补录核对", "draftDiscarded": "核对后保留球队记录",
-         "teamDissolved": "解散球队", "teamRestored": "恢复球队档案", "gameClosedByDissolution": "随球队解散关闭比赛", "gameRestoredWithTeam": "随球队恢复比赛", "deviceCredentialRotated": "更新设备授权", "archiveExported": "导出球队档案", "archiveRestored": "恢复球队档案"][action] ?? "球队操作记录"
+        ["playersImported": String(localized: "批量新增球员"), "teamCreated": String(localized: "创建球队"), "teamProfileUpdated": String(localized: "修改球队资料"), "playerUpdated": String(localized: "修改球员资料"), "playerArchived": String(localized: "停用球员"),
+         "invitationCreated": String(localized: "邀请成员"), "invitationRedeemed": String(localized: "加入球队"), "invitationRevoked": String(localized: "撤销邀请"),
+         "memberLeft": String(localized: "退出球队"), "memberRemoved": String(localized: "移除成员"), "memberRoleChanged": String(localized: "调整成员角色"),
+         "devicePairingApproved": String(localized: "确认设备配对"), "devicePaired": String(localized: "完成设备配对"), "devicePairingCancelled": String(localized: "取消设备配对"), "teamDeviceRemoved": String(localized: "移除设备"),
+         "recoveryCodeInvalidated": String(localized: "停用旧恢复卡"), "recoveryCodeRotated": String(localized: "更换恢复卡"), "managementRecovered": String(localized: "恢复球队管理权"),
+         "gameCreated": String(localized: "共享比赛"), "gameUpdated": String(localized: "更新球队比赛"), "gameDeleted": String(localized: "删除比赛"), "gameRestored": String(localized: "恢复比赛"),
+         "historyImported": String(localized: "导入历史比赛"), "playerLinksUpdated": String(localized: "修改球员对应"), "handoffProposed": String(localized: "发起记分交接"), "handoffAccepted": String(localized: "接手记分"),
+         "handoffCancelled": String(localized: "取消记分交接"), "handoffForced": String(localized: "管理员接管记分"), "accessChanged": String(localized: "调整历史观看方式"),
+         "handoff:propose": String(localized: "发起记分交接"), "handoff:accept": String(localized: "接手记分"), "handoff:cancel": String(localized: "取消记分交接"), "handoff:force": String(localized: "管理员接管记分"),
+         "historicalAccessChanged": String(localized: "调整历史观看方式"), "writerAuthorizationRevoked": String(localized: "停用原设备记分权"), "handoffTargetRemoved": String(localized: "撤销接手设备"),
+         "viewerAuthorizationChanged": String(localized: "调整指定观看者"), "viewerInvited": String(localized: "邀请观看者"), "liveOpened": String(localized: "开启实时直播"), "liveClosed": String(localized: "关闭实时直播"),
+         "draftSubmitted": String(localized: "提交未同步记录"), "draftResolved": String(localized: "保存记录核对说明"), "draftSupplemented": String(localized: "完成补录核对"), "draftDiscarded": String(localized: "核对后保留球队记录"),
+         "teamDissolved": String(localized: "解散球队"), "teamRestored": String(localized: "恢复球队档案"), "gameClosedByDissolution": String(localized: "随球队解散关闭比赛"), "gameRestoredWithTeam": String(localized: "随球队恢复比赛"), "deviceCredentialRotated": String(localized: "更新设备授权"), "archiveExported": String(localized: "导出球队档案"), "archiveRestored": String(localized: "恢复球队档案")][action] ?? String(localized: "球队操作记录")
     }
 }
 struct TeamAuditPage: Decodable { let events: [TeamAuditEvent]; let before: Int; let hasMore: Bool; let actions: [String] }
@@ -37,14 +37,14 @@ struct DissolvedTeamsView: View {
             ForEach(teams) { team in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(team.name).font(.headline)
-                    Text("恢复期限：" + Date(timeIntervalSince1970: team.expiresAt / 1000).formatted()).font(.caption)
+                    Text(String(localized: "恢复期限：") + Date(timeIntervalSince1970: team.expiresAt / 1000).formatted()).font(.caption)
                     Button("恢复球队档案") { selected = team }.disabled(!directory.canMutate)
                         .accessibilityIdentifier("restore-dissolved-team")
                 }
             }
         }.navigationTitle("已解散的球队").navigationBarTitleDisplayMode(.inline)
         .task { await load() }.toolbar { Button("刷新") { Task { await load() } }.disabled(directory.isBusy) }
-        .alert("恢复球队档案？", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { team in
+        .alert(String(localized: "恢复球队档案？"), isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { team in
             Button("确认恢复") { Task {
                 let command = TeamSecurityCommand(path: "teams/\(team.id.uuidString.lowercased())/restore", method: "POST", fields: ["confirm": .bool(true), "name": .string(team.name)], kind: "team-restore", teamID: team.id)
                 if await directory.submit(.security(command)) { await store.sharedMatches.synchronize(); await load() }
@@ -76,7 +76,7 @@ struct DissolveTeamView: View {
                 Section("解散「\(team.name)」") {
                     Text("这是对全队生效的操作。所有成员立即停止访问、记分和分享；你的原本机资料保留。请先导出需要留存的球队档案。")
                     Text("30 天内可使用解散前管理员的原设备恢复档案，成员与观看权限需要重新授权。超过期限将清除档案，备份随后按保留期限到期。")
-                    TextField("输入完整球队名称", text: $name).accessibilityIdentifier("dissolve-team-name")
+                    TextField(String(localized: "输入完整球队名称"), text: $name).accessibilityIdentifier("dissolve-team-name")
                     Button("解散球队", role: .destructive) { confirm = true }
                         .disabled(!directory.canMutate || name != team.name).accessibilityIdentifier("confirm-team-dissolution")
                 }
@@ -109,13 +109,13 @@ struct TeamAuditView: View {
                 Picker("时间范围", selection: $days) { Text("最近 7 天").tag(7); Text("最近 30 天").tag(30); Text("全部记录").tag(0) }
                 Picker("操作类型", selection: $action) {
                     Text("全部操作").tag("")
-                    ForEach(actions, id: \.self) { Text(TeamAuditEvent.title($0)).tag($0) }
+                    ForEach(actions, id: \.self) { Text(AppLanguage.label(TeamAuditEvent.title($0))).tag($0) }
                 }
             }.disabled(loading)
             if let error { Text(error).foregroundStyle(BMTheme.orange) }
             ForEach(events) { event in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(TeamAuditEvent.title(event.action)).font(.headline)
+                    Text(AppLanguage.label(TeamAuditEvent.title(event.action))).font(.headline)
                     Text(event.nickname + " · " + event.deviceName)
                     Text(Date(timeIntervalSince1970: event.occurredAt / 1000).formatted()).font(.caption).foregroundStyle(BMTheme.secondaryText)
                     Text("记录编号 \(event.id)").font(.caption)
@@ -157,7 +157,7 @@ struct TeamSecurityStatusView: View {
 }
 struct NewDevicePairingView: View {
     @ObservedObject var directory: TeamSharingStore
-    @State private var deviceLabel = "我的新 iPhone"
+    @State private var deviceLabel = String(localized: "我的新 iPhone")
     private var pairing: DevicePairing? { directory.state.pairing?.request }
     var body: some View {
         Form {
@@ -183,7 +183,7 @@ struct NewDevicePairingView: View {
                             .disabled(!directory.canMutate).accessibilityIdentifier("accept-device-pairing")
                     }
                     if saved.request.status == "accepted" {
-                        Text("配对完成，已关联\(saved.request.teamName ?? "球队")。原设备继续有效，可在设备列表移除。")
+                        Text("配对完成，已关联\(saved.request.teamName ?? String(localized: "球队"))。原设备继续有效，可在设备列表移除。")
                             .accessibilityIdentifier("pairing-completed")
                     } else if !saved.request.isPending {
                         Text("配对已结束或失效，请生成新请求。")
@@ -195,7 +195,7 @@ struct NewDevicePairingView: View {
             }
             if pairing?.isPending != true {
                 Section {
-                    TextField("新设备名称", text: $deviceLabel).accessibilityIdentifier("pairing-device-label")
+                    TextField(String(localized: "新设备名称"), text: $deviceLabel).accessibilityIdentifier("pairing-device-label")
                     Button("生成新设备配对请求") { Task { await directory.createPairing(label: deviceLabel) } }
                         .disabled(!directory.canMutate || deviceLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("create-device-pairing")
                 }
@@ -290,7 +290,7 @@ struct TeamDevicesView: View {
             }
             if let pair = directory.state.outgoingPairing, pair.teamID == teamID, pair.isPending {
                 Section("待新设备确认") {
-                    Text(pair.targetLabel ?? "新设备")
+                    Text(pair.targetLabel ?? String(localized: "新设备"))
                     Text(pair.phrase)
                     Button("撤销待确认配对", role: .destructive) { Task { _ = await directory.cancelPairing(pair.id, teamID: teamID) } }.disabled(!directory.canMutate)
                 }
@@ -298,8 +298,8 @@ struct TeamDevicesView: View {
             Section("已授权设备") {
                 ForEach(devices) { device in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(device.label + (device.isCurrent == 1 ? " · 本机" : "")).font(.headline)
-                        Text("\(device.nickname) · \(device.role.title)").foregroundStyle(BMTheme.secondaryText)
+                        Text(device.label + (device.isCurrent == 1 ? String(localized: " · 本机") : "")).font(.headline)
+                        Text("\(device.nickname) · \(AppLanguage.label(device.role.title))").foregroundStyle(BMTheme.secondaryText)
                         Button("移除此设备", role: .destructive) { removing = device }
                             .disabled(!directory.canMutate).accessibilityIdentifier("remove-device-\(device.label)")
                     }
@@ -308,7 +308,7 @@ struct TeamDevicesView: View {
         }.navigationTitle("球队设备").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("刷新") { Task { await reload() } }.disabled(directory.isBusy) }
         .task { await reload() }
-        .alert("移除这台设备？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { device in
+        .alert(String(localized: "移除这台设备？"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { device in
             Button("确认移除", role: .destructive) {
                 Task {
                     if await directory.removeDevice(device, teamID: teamID) {
@@ -350,7 +350,7 @@ struct TeamRecoveryCardView: View {
                         if showCode {
                             Text(card.code).font(.system(.caption, design: .monospaced)).textSelection(.enabled).privacySensitive()
                                 .accessibilityIdentifier("recovery-card-code")
-                            ShareLink("保存／分享恢复卡", item: card.text).accessibilityIdentifier("share-recovery-card")
+                            ShareLink(String(localized: "保存／分享恢复卡"), item: card.text).accessibilityIdentifier("share-recovery-card")
                             Button("复制恢复码") { UIPasteboard.general.setItems([["public.utf8-plain-text": card.code]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)]) }
                         } else { Button("显示恢复卡") { showCode = true }.accessibilityIdentifier("show-recovery-card") }
                         Button("我已保存恢复卡") { directory.confirmCardSaved(teamID); if directory.errorMessage == nil { onFinished?() } }
@@ -403,7 +403,7 @@ struct RecoverTeamManagementView: View {
                 TeamSecurityStatusView(directory: directory)
                 SecureField("粘贴 BMREC1 开头的恢复码", text: $input).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .disabled(preview != nil).accessibilityIdentifier("management-recovery-input")
-                TextField("你的队内称呼", text: $nickname).disabled(preview != nil).accessibilityIdentifier("recovery-nickname")
+                TextField(String(localized: "你的队内称呼"), text: $nickname).disabled(preview != nil).accessibilityIdentifier("recovery-nickname")
                 if preview == nil {
                     Button("核对恢复的球队") {
                         Task { do { preview = try await directory.previewRecovery(input) } catch { directory.errorMessage = error.localizedDescription } }

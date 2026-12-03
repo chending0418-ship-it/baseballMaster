@@ -93,7 +93,7 @@ struct BackupManagementView: View {
                 Text("将恢复 \(ReportPDFCanvas.dateText(pendingBackup.createdAt, includesTime: true)) 的备份：\(snapshot.teams.count) 支本队、\(snapshot.games.count) 场比赛。当前数据库会另行保留，恢复后不能通过记分撤销返回。")
             }
         }
-        .alert("操作未完成", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert(String(localized: "操作未完成"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("知道了", role: .cancel) {}
         } message: { Text(error ?? "") }
         .alert("数据已恢复", isPresented: $restored) { Button("完成", role: .cancel) {} }
@@ -118,7 +118,7 @@ struct TeamArchiveExportView: View {
             Button(busy ? "正在导出并校验…" : "导出完整档案") { Task {
                 busy = true; error = nil; defer { busy = false }
                 do {
-                    guard let client = directory.service as? TeamServiceClient else { throw LocalDataError.invalid("请连接球队服务后导出。") }
+                    guard let client = directory.service as? TeamServiceClient else { throw LocalDataError.invalid(String(localized: "请连接球队服务后导出。")) }
                     share = ExportedReportFile(url: try await client.exportTeamArchive(teamID: teamID))
                 } catch { self.error = error.localizedDescription }
             } }.disabled(busy).accessibilityIdentifier("export-team-archive")
@@ -146,10 +146,10 @@ struct TeamArchiveLibraryView: View {
             } }
         }.navigationTitle("球队完整档案").navigationBarTitleDisplayMode(.inline).task { reload() }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .json]) { result in
-                do { let url = try result.get(); let archive = try PortableTeamArchive.validate(url); pending = url; summary = "\(archive.manifest.profile.name) · \(archive.records.filter { !$0.deleted }.count) 场有效比赛。导入后保留为本机只读档案。" }
+                do { let url = try result.get(); let archive = try PortableTeamArchive.validate(url); pending = url; summary = String(localized: "\(archive.manifest.profile.name) · \(archive.records.filter { !$0.deleted }.count) 场有效比赛。导入后保留为本机只读档案。") }
                 catch { self.error = error.localizedDescription }
             }
-            .alert("档案校验通过", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
+            .alert(String(localized: "档案校验通过"), isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
                 Button("取消", role: .cancel) { pending = nil }
                 Button("导入到本机") { do { if let pending { _ = try PortableTeamArchive.restore(pending) }; pending = nil; reload() } catch { self.error = error.localizedDescription } }
             } message: { Text(summary ?? "") }
@@ -163,7 +163,7 @@ struct TeamArchiveLibraryView: View {
 
 struct TeamArchiveReaderView: View {
     let url: URL
-    private struct Presentation: Identifiable { let id = UUID(); let store: GameStore }
+    private struct Presentation: Identifiable { let id = UUID(); let store: GameStore; let analysisKey: GameAnalysisKey }
     @State private var archive: VerifiedTeamArchive?
     @State private var presentation: Presentation?
     @State private var error: String?
@@ -175,15 +175,15 @@ struct TeamArchiveReaderView: View {
                     ShareLink("分享这份档案", item: url)
                 }
                 Section("球队名单") { ForEach(archive.manifest.profile.players) { player in
-                    Text("\(player.numberText) \(player.name)" + (player.isArchived ? " · 已停用" : ""))
+                    Text("\(player.numberText) \(player.name)" + (player.isArchived ? String(localized: " · 已停用") : ""))
                 } }
                 Section("比赛记录") { ForEach(archive.records) { record in
                     if let game = record.payload {
                         Button { do {
                             let copy = GameStore(persistenceURL: nil); try copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-                            presentation = Presentation(store: copy)
+                            presentation = Presentation(store: copy, analysisKey: .shared(team: archive.manifest.profile.id, game: record.id))
                         } catch { self.error = error.localizedDescription } } label: {
-                            VStack(alignment: .leading) { Text("\(game.state.awayTeam.name) vs \(game.state.homeTeam.name)"); Text(record.deleted ? "导出时已在回收站" : game.effectivePlayedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption) }
+                            VStack(alignment: .leading) { Text("\(game.state.awayTeam.name) vs \(game.state.homeTeam.name)"); Text(record.deleted ? String(localized: "导出时已在回收站") : game.effectivePlayedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption) }
                         }
                     } else { Text("已清除的比赛 · 仅保留删除标记").foregroundStyle(BMTheme.secondaryText) }
                 } }
@@ -191,6 +191,6 @@ struct TeamArchiveReaderView: View {
             if let error { Text(error).foregroundStyle(BMTheme.orange) }
         }.navigationTitle("本机球队档案").navigationBarTitleDisplayMode(.inline)
             .task { do { archive = try PortableTeamArchive.validate(url) } catch { self.error = error.localizedDescription } }
-            .sheet(item: $presentation) { item in NavigationStack { BoxScoreView().environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
+            .sheet(item: $presentation) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
     }
 }

@@ -26,10 +26,10 @@ struct LocalBackup: Codable {
 
     func snapshot() throws -> RosterSnapshot {
         guard format == "BaseballMaster Backup", (1...7).contains(version) else {
-            throw LocalDataError.invalid("备份格式或版本不受支持，请使用兼容的 App 版本。")
+            throw LocalDataError.invalid(String(localized: "备份格式或版本不受支持，请使用兼容的 App 版本。"))
         }
         guard checksum == Self.digest(payload) else {
-            throw LocalDataError.invalid("备份校验失败，文件可能已损坏。原有数据未修改。")
+            throw LocalDataError.invalid(String(localized: "备份校验失败，文件可能已损坏。原有数据未修改。"))
         }
         let snapshot = try JSONDecoder().decode(RosterSnapshot.self, from: payload)
         try Self.validate(snapshot)
@@ -40,7 +40,7 @@ struct LocalBackup: Codable {
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard size <= 100_000_000 else { throw LocalDataError.invalid("备份超过 100 MB，请使用较小的备份文件。") }
+        guard size <= 100_000_000 else { throw LocalDataError.invalid(String(localized: "备份超过 100 MB，请使用较小的备份文件。")) }
         let backup = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         _ = try backup.snapshot()
         return backup
@@ -57,7 +57,7 @@ struct LocalBackup: Codable {
 
     static func validate(_ snapshot: RosterSnapshot) throws {
         func require(_ condition: Bool, _ reason: String) throws {
-            if !condition { throw LocalDataError.invalid("本地数据不完整：" + reason) }
+            if !condition { throw LocalDataError.invalid(String(localized: "本地数据不完整：") + reason) }
         }
         func unique<T: Hashable>(_ values: [T]) -> Bool { Set(values).count == values.count }
         try require(snapshot.teams.isEmpty ? snapshot.currentTeamID == nil : snapshot.teams.contains { $0.id == snapshot.currentTeamID }, "当前球队无效")
@@ -166,7 +166,7 @@ struct LocalBackup: Codable {
     private static func validateCounts<T>(_ line: T) throws {
         for child in Mirror(reflecting: line).children {
             if let value = child.value as? Int, !(0...1_000_000).contains(value) {
-                throw LocalDataError.invalid("统计值超出支持范围，原有数据未修改。")
+                throw LocalDataError.invalid(String(localized: "统计值超出支持范围，原有数据未修改。"))
             }
         }
     }
@@ -270,7 +270,7 @@ extension TeamServiceClient {
         struct Finish: Encodable { let operationID: UUID; let snapshot: String }
         struct Receipt: Decodable { let verified: Bool }
         let receipt: Receipt = try await request("POST", path: path + "/finish", body: Finish(operationID: UUID(), snapshot: manifest.snapshot))
-        guard receipt.verified else { throw LocalDataError.invalid("完整档案尚未确认，请重试。") }
+        guard receipt.verified else { throw LocalDataError.invalid(String(localized: "完整档案尚未确认，请重试。")) }
         try file.write(contentsOf: PortableTeamArchive.line("seal", hash.finalize().map { String(format: "%02x", $0) }.joined()))
         try file.synchronize(); _ = try PortableTeamArchive.validate(target); complete = true; return target
     }

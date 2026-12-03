@@ -16,11 +16,11 @@ extension CoreDataRosterStore {
         if fm.fileExists(atPath: pointer.path) {
             let relative = try JSONDecoder().decode(String.self, from: Data(contentsOf: pointer))
             guard !relative.contains(".."), !relative.hasPrefix("/") else {
-                throw LocalDataError.invalid("升级数据库路径无效，原资料已保留。")
+                throw LocalDataError.invalid(String(localized: "升级数据库路径无效，原资料已保留。"))
             }
             let active = root.appendingPathComponent(relative)
             guard fm.fileExists(atPath: active.path) else {
-                throw LocalDataError.invalid("升级数据库暂不可用，未回退覆盖原记录。")
+                throw LocalDataError.invalid(String(localized: "升级数据库暂不可用，未回退覆盖原记录。"))
             }
             return active
         }
@@ -41,7 +41,7 @@ extension CoreDataRosterStore {
         let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(ofType: NSSQLiteStoreType, at: savedSource)
         let models = [makeManagedObjectModel(), makeManagedObjectModel(version: 2), makeV1ManagedObjectModel()]
         guard let oldModel = models.first(where: { $0.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) }) else {
-            throw LocalDataError.invalid("不支持此数据库版本，已保留升级前副本。")
+            throw LocalDataError.invalid(String(localized: "不支持此数据库版本，已保留升级前副本。"))
         }
         if makeManagedObjectModel().isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) {
             // Already current: no need to migrate or rotate a successful archive.
@@ -56,7 +56,7 @@ extension CoreDataRosterStore {
         try candidate.close()
         let migratedRows = try rows(at: target, model: makeManagedObjectModel(), fieldsFrom: oldModel)
         guard originalRows.isEqual(migratedRows) else {
-            throw LocalDataError.invalid("升级前后内容不一致，原库未切换。")
+            throw LocalDataError.invalid(String(localized: "升级前后内容不一致，原库未切换。"))
         }
         // Keep a reviewable manifest without duplicating player names or statistics.
         let auditEntities = (originalRows as? [String: NSDictionary] ?? [:]).map { name, records in
@@ -70,11 +70,11 @@ extension CoreDataRosterStore {
             .write(to: archive.appendingPathComponent("migration-audit.json"), options: .atomic)
         let checked = try CoreDataRosterStore(storeURL: target, protectsUpgrade: false)
         guard let snapshot = try checked.loadSnapshot() else {
-            throw LocalDataError.invalid("升级结果为空，原库未切换。")
+            throw LocalDataError.invalid(String(localized: "升级结果为空，原库未切换。"))
         }
         try checked.replaceAll(with: snapshot)
         guard try checked.loadSnapshot() == snapshot else {
-            throw LocalDataError.invalid("升级回读校验失败，原库未切换。")
+            throw LocalDataError.invalid(String(localized: "升级回读校验失败，原库未切换。"))
         }
         try checked.close()
         try upgradeFault?(.validated)
@@ -101,7 +101,7 @@ extension CoreDataRosterStore {
             fm.fileExists(atPath: file.path, isDirectory: &isDirectory)
             if isDirectory.boolValue {
                 guard let children = fm.enumerator(at: file, includingPropertiesForKeys: [.isRegularFileKey]) else {
-                    throw LocalDataError.invalid("无法检查外部数据附件")
+                    throw LocalDataError.invalid(String(localized: "无法检查外部数据附件"))
                 }
                 for case let child as URL in children {
                     guard try child.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
@@ -140,7 +140,7 @@ extension CoreDataRosterStore {
             for object in objects {
                 var fields: [String: Any] = [:]
                 for key in entity.attributesByName.keys { fields[key] = object.value(forKey: key) ?? NSNull() }
-                guard let id = fields["id"], !(id is NSNull) else { throw LocalDataError.invalid("原记录缺少标识") }
+                guard let id = fields["id"], !(id is NSNull) else { throw LocalDataError.invalid(String(localized: "原记录缺少标识")) }
                 let key = String(describing: id)
                 guard records[key] == nil else { throw LocalDataError.invalid("原记录标识重复") }
                 records[key] = fields as NSDictionary

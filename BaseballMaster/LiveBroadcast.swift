@@ -44,6 +44,7 @@ struct LiveSnapshot: Codable, Equatable {
         var order: Int?; var situation: Situation?
     }
     var schema = 1
+    var language: String?
     var gameID: String; var revision: Int; var mode: String; var isFinal: Bool; var endedAt: Double?
     var inning: Int; var isTop: Bool; var balls: Int; var strikes: Int; var outs: Int
     var home: Side; var away: Side; var batter: Person?; var pitcher: Person?; var pitchCount: Int?
@@ -55,6 +56,10 @@ struct LiveSnapshot: Codable, Equatable {
 
     init(_ stored: StoredGame) {
         let g = stored.state
+        let ja = stored.recordingLanguage == "ja"
+        language = ja ? "ja" : nil
+        let japanese = ja ? JapanesePlayByPlay(game: g) : nil
+        func commentary(_ event: ScoringEventRecord) -> String { japanese?.text(for: event) ?? g.liveText(for: event) }
         gameID = stored.id.uuidString; revision = stored.revision ?? 0
         let coach = stored.rules.gameMode == .coachPitch
         mode = stored.rules.gameMode.rawValue; isFinal = g.isFinal
@@ -87,7 +92,7 @@ struct LiveSnapshot: Codable, Equatable {
             let lineup = ids.compactMap { id -> LineupPlayer? in
                 guard let p = team.players.first(where: { $0.id == id }) else { return nil }
                 return LineupPlayer(player: Person(p), order: order.firstIndex(of: id).map { $0 + 1 },
-                                    position: dh == id ? "DH" : fielders.contains(id) ? p.primaryPosition.fullName : "打击")
+                                    position: dh == id ? "DH" : fielders.contains(id) ? (ja ? JapanesePlayByPlay.position(p.primaryPosition) : p.primaryPosition.fullName) : (ja ? "打撃" : "打击"))
             }
             let currentHalf = (g.inning - 1) * 2 + (g.isTop ? 0 : 1)
             let visibleInnings = stored.rules.isTimeGame ? Array(innings.prefix(g.scoreInningCount)) : innings
@@ -132,7 +137,8 @@ struct LiveSnapshot: Codable, Equatable {
                 && $0.batterIDs.last?.uuidString == currentBatterID && currentBatterID != nil
         }?.id.uuidString
         notice = g.isFinal ? (g.endReason?.rawValue ?? "比赛结束") : (g.pendingDecision?.title ?? "")
-        if g.statisticsIncomplete == true { notice += (notice.isEmpty ? "" : " · ") + "过程或责任待确认，统计可能不完整" }
+        if let japanese { notice = japanese.notice }
+        if g.statisticsIncomplete == true { notice += (notice.isEmpty ? "" : " · ") + (ja ? "確認中のプレーがあるため、成績は暫定です" : "过程或责任待确认，统计可能不完整") }
         let players = g.homeTeam.players + g.awayTeam.players
         let appearances = g.plateAppearances ?? []
         // A third-out action records the play before its separate HALF-END event.
@@ -159,7 +165,7 @@ struct LiveSnapshot: Codable, Equatable {
         var sequence: [(position: Double, entry: Entry)] = []
         func person(_ id: UUID?) -> Person? { id.flatMap { id in players.first { $0.id == id }.map(Person.init) } }
         func detail(_ e: ScoringEventRecord) -> Detail {
-            Detail(id: e.id.uuidString, text: String((g.liveText(for: e) + (e.reviewedAt != nil ? "（已复核修订）" : "")).prefix(1000)),
+            Detail(id: e.id.uuidString, text: String((commentary(e) + (e.reviewedAt != nil ? (ja ? "（訂正済み）" : "（已复核修订）") : "")).prefix(1000)),
                    situation: eventSituation(e))
         }
         for (offset, appearance) in appearances.enumerated() {
@@ -169,8 +175,9 @@ struct LiveSnapshot: Codable, Equatable {
             let last = owned.last
             let state = owned.contains(where: \.needsReview) ? "review" : appearance.interrupted ? "interrupted" : appearance.completed ? "completed" : "current"
             let summary: String
-            if appearance.interrupted { summary = "\(p?.name ?? "打者")：打席未完成，因换边或终场中断" }
-            else { summary = last.map { g.liveText(for: $0) } ?? "\(p?.name ?? "打者")准备打击" }
+            if appearance.interrupted && ja { summary = "\(p?.name ?? "打者")：攻守交代または試合終了により打席は未完了" }
+            else if appearance.interrupted { summary = "\(p?.name ?? "打者")：打席未完成，因换边或终场中断" }
+            else { summary = last.map(commentary) ?? (ja ? "\(p?.name ?? "打者")が打席へ" : "\(p?.name ?? "打者")准备打击") }
             let historicalOrder = last?.beforeSituation.flatMap { situation -> Int? in
                 let ids = appearance.isTop ? situation.awayBattingOrderIDs : situation.homeBattingOrderIDs
                 return appearance.batterIDs.last.flatMap { ids?.firstIndex(of: $0).map { $0 + 1 } }
@@ -183,7 +190,7 @@ struct LiveSnapshot: Codable, Equatable {
             let situation = isCurrent ? Situation(g.situationSnapshot, inning: appearance.inning, isTop: appearance.isTop)
                 : (closure ?? last).flatMap(eventSituation)
             let entry = Entry(id: appearance.id.uuidString, appearanceID: appearance.id.uuidString, inning: appearance.inning, isTop: appearance.isTop,
-                              kind: "appearance", label: String((last?.notation ?? (appearance.completed ? "打席结束" : "打席")).prefix(100)),
+                              kind: "appearance", label: String((last?.notation.map { ja ? JapanesePlayByPlay.notation($0) : $0 } ?? (appearance.completed ? (ja ? "打席終了" : "打席结束") : "打席")).prefix(100)),
                               summary: String(summary.prefix(1000)), player: p, status: state, details: owned.map(detail),
                               order: isCurrent ? battingSlot : historicalOrder,
                               situation: situation)
@@ -193,8 +200,8 @@ struct LiveSnapshot: Codable, Equatable {
         let known = Set(appearances.map(\.id))
         for (index, event) in events.enumerated() where event.plateAppearanceID.map({ !known.contains($0) }) ?? true {
             sequence.append((Double(index), Entry(id: event.id.uuidString, appearanceID: event.plateAppearanceID?.uuidString,
-                inning: event.inning, isTop: event.isTop, kind: "event", label: event.category.title,
-                summary: String(g.liveText(for: event).prefix(1000)), player: person(event.primaryPlayerID),
+                inning: event.inning, isTop: event.isTop, kind: "event", label: ja ? JapanesePlayByPlay.category(for: event) : event.category.title,
+                summary: String(commentary(event).prefix(1000)), player: person(event.primaryPlayerID),
                 status: event.needsReview ? "review" : "completed", details: [detail(event)], order: nil,
                 situation: eventSituation(event))))
         }
@@ -202,7 +209,7 @@ struct LiveSnapshot: Codable, Equatable {
         if events.isEmpty && !g.playLog.isEmpty {
             for (index, log) in g.playLog.enumerated() {
                 sequence.append((Double(index), Entry(id: log.id.uuidString, appearanceID: nil, inning: log.inning, isTop: log.isTop,
-                    kind: "event", label: "比赛记录", summary: String(log.text.prefix(1000)), player: nil, status: "completed", details: [], order: nil, situation: nil)))
+                    kind: "event", label: ja ? "試合記録" : "比赛记录", summary: String((japanese?.log(log) ?? log.text).prefix(1000)), player: nil, status: "completed", details: [], order: nil, situation: nil)))
             }
         }
         entries = sequence.sorted { $0.position < $1.position }.map(\.entry)
@@ -224,7 +231,7 @@ struct LiveSnapshot: Codable, Equatable {
     /// Reproduce the released 2.1 projection to distinguish an additive upgrade from local history conflicts.
     func legacyData() throws -> Data {
         var object = try JSONSerialization.jsonObject(with: data()) as! [String: Any]
-        for key in ["hasStarted", "rules", "clock", "batterStats", "nextBatters"] { object.removeValue(forKey: key) }
+        for key in ["language", "hasStarted", "rules", "clock", "batterStats", "nextBatters"] { object.removeValue(forKey: key) }
         for key in ["home", "away"] {
             var side = object[key] as! [String: Any]
             for field in ["shortName", "playedInnings", "lineup", "pitcherID"] { side.removeValue(forKey: field) }

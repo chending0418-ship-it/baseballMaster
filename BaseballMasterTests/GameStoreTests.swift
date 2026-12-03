@@ -1539,6 +1539,7 @@ final class GameStoreTests: XCTestCase {
 
         let event = try XCTUnwrap(store.game.scoringEvents?.last(where: { $0.category == .violation }))
         XCTAssertEqual(event.ballStatus, .dead)
+        XCTAssertEqual(JapanesePlayByPlay(game: store.game).text(for: event), "打者による守備妨害で打者アウト")
     }
 
     func testCustomDefensiveRouteCreditsAssistAndPutout() throws {
@@ -2898,6 +2899,55 @@ extension GameStoreTests {
         let oldLive = LiveSnapshot(legacy).entries.map(\.summary).joined()
         XCTAssertTrue(oldLive.contains("看振")); XCTAssertTrue(oldLive.contains("挥空"))
         XCTAssertFalse(oldLive.contains("好球 -"))
+    }
+
+    func testScoringValidationUsesTheAppLanguage() throws {
+        let store = v11Store()
+        XCTAssertFalse(store.recordRunnerEvent(.stolenBase, decisions: []))
+        let message = try XCTUnwrap(store.actionErrorMessage)
+        if AppLanguage.isJapanese {
+            XCTAssertEqual(message, "現在、走者の動きとして記録できる内容はありません。")
+        } else {
+            XCTAssertEqual(message, "当前没有可记录的跑者变化。")
+        }
+    }
+
+    func testJapaneseLiveLanguageSurvivesReloadWithoutChangingStoredEvents() throws {
+        let store = v11Store()
+        let batter = store.game.currentBatter.name
+        store.recordPitch(.calledStrike)
+        store.recordPitch(.swingingStrike)
+        store.recordPitch(.calledStrike)
+        XCTAssertTrue(store.applyPlay(.single, observation: .init(type: .line, precision: .region, region: .left)))
+        store.recordSubstitution("交代メモ：一垒手はそのまま")
+        var saved = try XCTUnwrap(store.activeStoredGame)
+        let recordingInJapanese = Bundle.main.preferredLocalizations.first?.hasPrefix("ja") == true
+        XCTAssertEqual(saved.recordingLanguage, recordingInJapanese ? "ja" : nil)
+        if recordingInJapanese {
+            XCTAssertEqual(StatisticsMetric.strikeouts.displayName, "奪三振 SO")
+            XCTAssertEqual(String(localized: "三振 SO"), "三振 SO")
+        }
+        saved.recordingLanguage = "ja"
+        let restored = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(GameAnalysisSource(single: restored).snapshot.input.reportLanguage, "ja")
+        let japanese = LiveSnapshot(restored)
+        XCTAssertEqual(japanese.language, "ja")
+        let snapshotEvidence = XCTAttachment(data: try japanese.data(), uniformTypeIdentifier: "public.json")
+        snapshotEvidence.name = "JapaneseLiveSnapshot.json"
+        snapshotEvidence.lifetime = .keepAlways
+        add(snapshotEvidence)
+        let output = japanese.entries.flatMap { [$0.summary] + $0.details.map(\.text) }.joined(separator: "\n")
+        for term in [batter, "見逃しストライク", "空振り", "見逃し三振", "シングルヒット", "レフト方向へのライナー", "交代メモ：一垒手はそのまま"] {
+            XCTAssertTrue(output.contains(term), term)
+        }
+        saved.recordingLanguage = nil
+        let chinese = LiveSnapshot(saved)
+        XCTAssertEqual(chinese.away.hits, japanese.away.hits)
+        XCTAssertEqual(chinese.revision, japanese.revision)
+        XCTAssertEqual(chinese.entries.map(\.id), japanese.entries.map(\.id))
+        let legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: chinese.data()) as? [String:Any])
+        XCTAssertNil(legacy["language"])
+        XCTAssertTrue(chinese.entries.flatMap(\.details).contains { $0.text.contains("好球 - 看") })
     }
 
     func testLiveProjectionUsesStableAppearanceIDsAndUndoRemovesEvents() throws {
@@ -6444,6 +6494,14 @@ extension GameStoreTests {
         let secret = try TeamDeviceKeychain.randomSecret(), team = UUID()
         let card = SavedRecoveryCard(teamID: team, teamName: "隐私测试", token: secret, version: 2)
         XCTAssertEqual(SavedRecoveryCard.parse(card.text)?.teamID, team)
+        XCTAssertEqual(SavedRecoveryCard.parse(card.text)?.token, secret)
+        if AppLanguage.isJapanese {
+            XCTAssertTrue(card.text.contains("チーム管理用復旧カード"))
+            XCTAssertTrue(card.text.contains("チーム：" + card.teamName))
+            XCTAssertTrue(card.text.contains("観戦許可は失効します"))
+        } else {
+            XCTAssertTrue(card.text.contains("球队管理恢复卡"))
+        }
         XCTAssertEqual(SavedRecoveryCard.parse(card.code)?.token, secret)
         XCTAssertNil(SavedRecoveryCard.parse(card.code + "\n" + card.code))
         XCTAssertNil(DevicePairingLink.token(from: "https://baseballmaster.cc.evil/pair#" + secret))
@@ -8476,6 +8534,13 @@ extension GameStoreTests {
         XCTAssertEqual(parsed.rows.map(\.numberText), ["00", "", "0"])
     }
 
+    func testJapaneseRosterHeaderIsAcceptedAndPlayerNamesStayVerbatim() {
+        let roster = BulkRosterParser.parse("氏名,英字名,背番号\n山田太郎,Taro Yamada,12\n鈴木一郎,,00")
+        XCTAssertTrue(roster.canImport)
+        XCTAssertEqual(roster.rows.map(\.chineseName), ["山田太郎", "鈴木一郎"])
+        XCTAssertEqual(roster.rows.map(\.numberText), ["12", "00"])
+    }
+
     func testV312BulkRosterParserRejectsMalformedRowsWithPhysicalLineNumbers() {
         let parsed = BulkRosterParser.parse("\n张三,,9\n少一列,4\n,,7\n多一列,Name,7,extra\n零开头,,07\n越界,,100\n负数,,-1")
         XCTAssertFalse(parsed.canImport)
@@ -9574,6 +9639,7 @@ extension GameStoreTests {
     }
 }
 
+#if DEBUG
 extension GameStoreTests {
     func testV315VoiceProKeepsUnknownLandingAndSavesOneUndoablePlay() throws {
         let store = freshStore()
@@ -9701,6 +9767,8 @@ private final class VoiceContractURLProtocol: URLProtocol {
         }
     }
 }
+
+#endif
 
 extension GameStoreTests {
     func testV313RecordingMethodPersistsWithoutChangingTheActivePlateAppearance() throws {
@@ -9971,6 +10039,10 @@ extension GameStoreTests {
         XCTAssertTrue(store.game.unearnedRunnerIDs?.contains(runner.id) == true)
         let last = try XCTUnwrap(store.game.scoringEvents?.last)
         XCTAssertTrue(last.title.contains("接球失误"))
+        let text = JapanesePlayByPlay(game: store.game).text(for: last)
+        XCTAssertEqual(JapanesePlayByPlay.category(for: last), "走塁")
+        XCTAssertTrue(text.contains("\(runner.name)：捕球の失策で二塁へ"), text)
+        XCTAssertFalse(text.contains("アウト"), text)
     }
 
     func testBuild3PassedBallCorrectionAndCatcherReportsAcrossScopes() throws {
@@ -10094,6 +10166,96 @@ extension GameStoreTests {
         XCTAssertFalse(wire.contains(first.id.uuidString))
         XCTAssertFalse(wire.contains(saved.state.awayTeam.name))
         XCTAssertFalse(wire.contains(saved.state.homeTeam.name))
+    }
+
+    func testGameAnalysisHighlightsAConfirmedScorelessOutWithARunnerOnSecond() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.double))
+        for _ in 0..<3 { store.recordPitch(.calledStrike) }
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let onlyHighlight = GameAnalysisInput.Game(game, people: [:], eventLimit: 1).events.first
+        XCTAssertEqual(onlyHighlight?.kind, "K")
+        XCTAssertEqual(onlyHighlight?.before?[3], 2)
+        XCTAssertEqual(onlyHighlight?.beforeScore, onlyHighlight?.afterScore)
+    }
+
+    func testJapaneseSavedAnalysisPreservesReportLanguageInPDF() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        var game = try XCTUnwrap(store.activeStoredGame)
+        game.recordingLanguage = "ja"
+        let source = GameAnalysisSource(single: game)
+        let snapshot = try JSONDecoder().decode(PostgameSnapshot.self, from: JSONEncoder().encode(source.snapshot))
+        let saved = GameAnalysisSource(snapshot: snapshot, key: .personal(game.id))
+        let report = GameAnalysisReport(overview: "初回の本塁打で先制。", reviewFocus: "先制した打席を振り返る。",
+                                        situations: [], players: [], mvp: nil)
+        let result = GameAnalysisPDFReport(source: saved, report: report).document()
+        XCTAssertEqual(saved.input.reportLanguage, "ja")
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(data: result.pdf)?.string).contains("初回の本塁打で先制。"))
+        XCTAssertFalse(result.plainText.contains("中国語原文"))
+        game.recordingLanguage = nil
+        let legacy = GameAnalysisSource(single: game)
+        XCTAssertNil(legacy.snapshot.input.reportLanguage)
+        if AppLanguage.isJapanese {
+            XCTAssertTrue(GameAnalysisPDFReport(source: legacy, report: report).document().plainText.contains("中国語原文"))
+        }
+    }
+
+    func testFinishedAnalysisUsesServerSnapshotForThePDFAndText() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let source = GameAnalysisSource(single: game)
+        let saved = try JSONDecoder().decode(PostgameSnapshot.self, from: JSONEncoder().encode(source.snapshot))
+        let key = GameAnalysisKey.shared(team: UUID(), game: UUID())
+        let restored = GameAnalysisSource(snapshot: saved, key: key)
+        let report = GameAnalysisReport(overview: "客队在一局上取得领先。", reviewFocus: "回看首局打席。",
+                                        situations: [], players: [], mvp: nil)
+        let original = GameAnalysisPDFReport(source: restored, report: report, generatedAt: Date(timeIntervalSince1970: 0)).document()
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(data: original.pdf)?.string).contains("复盘重点"))
+        XCTAssertTrue(original.plainText.contains("1970-01-01"))
+        XCTAssertEqual(restored.battingComparison.first, [game.state.awayTeam.shortName, "1 / 1", "4", "0", "0"])
+        XCTAssertEqual(source.reportKey, .personal(game.id))
+        XCTAssertEqual(restored.reportKey, key)
+    }
+
+    // Run against the loopback game-analysis fixture before Android's shared-report reader test.
+    func testIOSPublishesOneOfficialAnalysisForCrossPlatformReading() async throws {
+        let url = URL(string: "http://127.0.0.1:18843/api/v3")!
+        guard (try? await URLSession.shared.data(from: url.appendingPathComponent("capabilities"))) != nil else {
+            throw XCTSkip("Start collaboration/test/game-analysis-ui-fixture.mjs for the cross-platform check.")
+        }
+        let admin = try TeamServiceClient(baseURL: url, vault: V30MemoryTeamCredential(value: TeamDeviceKeychain.randomSecret()))
+        let memberToken = Data(repeating: 63, count: 32).base64EncodedString().replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "=", with: "")
+        let reader = try TeamServiceClient(baseURL: url, vault: V30MemoryTeamCredential(value: memberToken))
+        _ = try await admin.enroll(deviceName: "iOS fixture")
+        _ = try await reader.enroll(deviceName: "Android fixture")
+        let team = try await admin.createTeam(name: "双端复盘联调", nickname: "记录员", operationID: UUID()).teamID
+        let invite = try TeamDeviceKeychain.randomSecret()
+        _ = try await admin.invite(teamID: team, role: .member, token: invite, operationID: UUID())
+        _ = try await reader.join(token: invite, nickname: "队员", operationID: UUID())
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let fields = try store.sharedMatches.documentFields(game)
+        let response = try await admin.matchCommand(path: "teams/\(team.uuidString.lowercased())/games", method: "POST",
+            body: .object(fields.merging(["operationID": .uuid(UUID())]) { _, new in new }))
+        let match = try JSONDecoder().decode(SharedMatch.self, from: JSONEncoder().encode(response))
+        let key = GameAnalysisKey.shared(team: team, game: match.id)
+        let source = GameAnalysisSource(single: game, reportKey: key)
+        let generated = try await admin.postgameReport(source, key: key, create: true)
+        let fetched = try await reader.postgameReport(source, key: key, create: false)
+        let report = try XCTUnwrap(generated)
+        XCTAssertEqual(report.plainText, fetched?.plainText)
+        XCTAssertEqual(report.generatedAt, fetched?.generatedAt)
+        XCTAssertEqual(report.source.names, source.names)
+        XCTAssertEqual(report.source.metrics.first?.1, "1 / 0")
+        XCTAssertNotNil(report.report.mvp)
     }
 
     func testGameAnalysisYearAndFilterUseExactlyTheSelectedCompletedMatches() throws {

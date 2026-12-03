@@ -240,3 +240,26 @@ test('2.3 slow pitch rule choices and actual counts survive the public projectio
     const invalid=structuredClone(state); change(invalid.rules); assert.equal((await a.create(invalid)).status, 400);
   }
 });
+
+test('the recording language survives the public API and selects Japanese share metadata', async t => {
+  const service = await setup(t);
+  const game = uiSnapshot();
+  game.language = 'ja';
+  game.away.name = '<観戦>一垒手';
+  game.entries[0].summary = '見逃し三振';
+  const created = await service.create(game);
+  assert.equal(created.status, 201);
+  const { code } = created.data;
+  const response = await service.request('GET', '/api/sessions/' + code);
+  assert.equal(response.data.snapshot.entries[0].summary, '見逃し三振');
+  assert.equal(response.data.snapshot.language, 'ja');
+  const page = await service.request('GET', '/' + code);
+  assert.match(page.data, /<html lang="ja">/);
+  assert.match(page.data, /<title>&lt;観戦&gt;一垒手.*一球速報<\/title>/);
+  const legacy = { ...game, revision: game.revision + 1 };
+  delete legacy.language;
+  assert.equal((await service.request('PUT', '/api/sessions/' + code, legacy)).status, 426);
+  const invalid = { ...game, language: 'unknown', revision: game.revision + 1 };
+  assert.equal((await service.request('PUT', '/api/sessions/' + code, invalid)).status, 400);
+  assert.equal((await service.request('GET', '/live-language.js')).status, 200);
+});

@@ -593,8 +593,10 @@ final class BaseballMasterUITests: XCTestCase {
 
     func testRulesCategoriesAndBundledPDFCanBeOpened() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["--rules-preview"]
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
+        app.buttons.matching(NSPredicate(format: "label == %@", "我的")).firstMatch.tap()
+        app.buttons["open-baseball-rules"].tap()
 
         XCTAssertTrue(app.navigationBars["棒球规则查询"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["rule-category-基础"].exists)
@@ -4136,6 +4138,23 @@ extension BaseballMasterUITests {
 }
 
 extension BaseballMasterUITests {
+    func testV315SettingsAndScorekeepingUseManualEntry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--profile-preview"]
+        app.launch()
+        let settings = app.buttons["open-app-settings"]
+        revealStatisticsControl(settings, in: app)
+        settings.tap()
+        XCTAssertTrue(app.buttons["default-recording-method"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["语音记分"].exists)
+
+        app.terminate()
+        app.launchArguments = ["--v111-bases-preview"]
+        app.launch()
+        XCTAssertTrue(app.buttons["ball-in-play"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["open-voice-scoring"].exists)
+    }
+
     func testV313NewGameUsesDefaultAndSupportsPerGameOverride() {
         let app = XCUIApplication()
         app.launchArguments = ["--profile-preview"]
@@ -4300,6 +4319,38 @@ extension BaseballMasterUITests {
         captureHistory(app, name: "3.1.3-球队总垒数")
     }
 
+    func testPostgameAnalysisReopensAfterAppRelaunch() {
+        let app = XCUIApplication()
+        let runID = UUID().uuidString
+        let persistentStore = ["--live-production-persistent-test", "--live-integration-store=" + runID,
+                               "--v30-sharing-preview", "-demoIntroductionSeen", "YES"]
+        app.launchEnvironment["BM_GAME_ANALYSIS_LOCAL_TEST"] = runID
+        app.launchArguments = persistentStore + ["--v30-match-fixture", "--v30-match-final"]
+        app.launch()
+
+        func openFinishedReport() {
+            let games = app.tabBars.buttons["比赛"]
+            XCTAssertTrue(games.waitForExistence(timeout: 10))
+            games.tap()
+            let finished = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "completed-game-")).firstMatch
+            revealStatisticsControl(finished, in: app)
+            finished.tap()
+            let report = app.buttons["open-game-analysis"]
+            revealStatisticsControl(report, in: app)
+            report.tap()
+        }
+
+        openFinishedReport()
+        app.buttons["generate-game-analysis"].tap()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 20))
+        app.terminate()
+        app.launchArguments = persistentStore
+        app.launch()
+        openFinishedReport()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["generate-game-analysis"].exists)
+    }
+
     func testGameAnalysisGeneratesFromSingleYearAndFilteredResults() throws {
         let app = XCUIApplication()
         app.launchEnvironment["BM_GAME_ANALYSIS_LOCAL_TEST"] = UUID().uuidString
@@ -4329,6 +4380,10 @@ extension BaseballMasterUITests {
         app.launchArguments = ["--v30-date-preview"]
         app.launch()
         generate(from: "open-game-analysis", title: "比赛分析")
+        app.buttons["open-game-analysis"].tap()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["generate-game-analysis"].exists)
+        app.buttons["close-report-pdf"].tap()
         app.terminate()
 
         app.launchArguments = ["--v22-statistics-preview"]
@@ -4549,5 +4604,83 @@ extension BaseballMasterUITests {
             pitch.tap()
             undo.tap()
         }
+    }
+}
+
+extension BaseballMasterUITests {
+    @MainActor
+    func testJapaneseSetupSettingsDataAndHelp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launch()
+        app.buttons["start-new-game"].tap()
+        XCTAssertTrue(app.navigationBars["新しい試合"].waitForExistence(timeout: 5))
+        let setup = XCTAttachment(screenshot: app.screenshot())
+        setup.name = "Japanese setup"
+        setup.lifetime = .keepAlways
+        add(setup)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label == %@", "マイページ")).firstMatch.tap()
+        for (link, title) in [("open-app-settings", "アプリ設定"), ("open-local-data", "端末内のデータ"), ("open-app-about", "このアプリについて")] {
+            app.buttons[link].tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), app.debugDescription)
+            if link == "open-app-about" {
+                app.swipeUp()
+                XCTAssertFalse(app.staticTexts["about-chinese-rulebook"].exists)
+                XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "2022")).firstMatch.exists)
+            }
+            let capture = XCTAttachment(screenshot: app.screenshot())
+            capture.name = title
+            capture.lifetime = .keepAlways
+            add(capture)
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
+    func testJapaneseNavigationAndPitchControls() throws {
+        let app = XCUIApplication()
+        let language = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launchArguments = language
+        app.launch()
+        for tab in ["試合", "チーム", "成績", "マイページ"] {
+            let button = app.buttons.matching(NSPredicate(format: "label == %@", tab)).firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 6), app.debugDescription)
+            button.tap()
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = "Japanese " + tab
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        XCTAssertTrue(app.navigationBars["マイページ"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "チーム")).firstMatch.exists)
+        let rules = app.buttons["open-baseball-rules"]
+        XCTAssertTrue(rules.label.contains("よく使うルールと用語"), rules.label)
+        XCTAssertFalse(rules.label.contains("PDF"))
+        rules.tap()
+        XCTAssertTrue(app.navigationBars["野球規則を調べる"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["open-rule-pdf"].exists)
+        XCTAssertFalse(app.textFields["rule-pdf-search-field"].exists)
+        XCTAssertTrue(app.staticTexts["フェア"].exists, app.debugDescription)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "フェア地域")).firstMatch.exists)
+        let rulePage = XCTAttachment(screenshot: app.screenshot())
+        rulePage.name = "Japanese rules"; rulePage.lifetime = .keepAlways; add(rulePage)
+        app.buttons["rule-category-守备"].tap()
+        let infieldFly = app.staticTexts["インフィールドフライ"]
+        if !infieldFly.exists { app.swipeUp() }
+        XCTAssertTrue(infieldFly.exists, app.debugDescription)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["open-practice-inning"].tap()
+        app.buttons["start-practice-inning"].tap()
+        let ball = app.buttons["pitch-坏球"]
+        XCTAssertTrue(ball.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertEqual(ball.label, "ボール")
+        XCTAssertEqual(app.buttons["pitch-看振"].label, "見逃し")
+        XCTAssertEqual(app.buttons["pitch-挥空"].label, "空振り")
+        XCTAssertEqual(app.buttons["pitch-界外"].label, "ファウル")
+        XCTAssertTrue(ball.isHittable)
+        let scoring = XCTAttachment(screenshot: app.screenshot())
+        scoring.name = "Japanese scoring"; scoring.lifetime = .keepAlways; add(scoring)
+        ball.tap()
+        XCTAssertTrue(ball.exists)
     }
 }

@@ -222,7 +222,7 @@ extension GameStore {
               !teamSharing.state.requiresRecoveryReview,
               let member = teamSharing.teams.first(where: { $0.id == key.team })?.memberID else {
             schedulePermissions.removeValue(forKey: key)
-            throw TeamServiceError.message("请先刷新球队身份。")
+            throw TeamServiceError.message(String(localized: "请先刷新球队身份。"))
         }
         let recovery = teamSharing.state.recoveryEpoch
         do {
@@ -243,7 +243,7 @@ extension GameStore {
             }
             guard teamSharing.teams.contains(where: { $0.id == key.team && $0.memberID == member }),
                   !teamSharing.state.requiresRecoveryReview, recovery == teamSharing.state.recoveryEpoch else {
-                throw TeamServiceError.message("球队权限已变化，请重新进入。")
+                throw TeamServiceError.message(String(localized: "球队权限已变化，请重新进入。"))
             }
             if schedulePermissions[key]?.role != status.access || schedulePermissions[key]?.member != member ||
                 schedulePermissions[key]?.recovery != recovery {
@@ -282,15 +282,15 @@ extension GameStore {
     func scoringWrite(_ key: ScheduleMatchKey, _ action: String, _ body: ScheduleWrite) async throws {
         struct Ack: Decodable { let ok: Bool }
         guard !teamSharing.state.requiresRecoveryReview, let client = teamSharing.service as? TeamServiceClient else {
-            throw TeamServiceError.message("请先核对球队服务。")
+            throw TeamServiceError.message(String(localized: "请先核对球队服务。"))
         }
         let ack: Ack = try await client.request("POST",path:key.path + "/" + action,body:body)
-        guard ack.ok else { throw TeamServiceError.message("操作尚待确认。") }
+        guard ack.ok else { throw TeamServiceError.message(String(localized: "操作尚待确认。")) }
     }
 
     func prepareScoring(_ key: ScheduleMatchKey, status: ScheduleScoringStatus) async throws {
         guard let local = games.first(where: { $0.id == key.game && $0.schedulePublication?.teamID == key.team && $0.status == .scheduled }) else {
-            throw TeamServiceError.message("请比赛发布人在原设备上提供赛前名单。")
+            throw TeamServiceError.message(String(localized: "请比赛发布人在原设备上提供赛前名单。"))
         }
         let prepared = try preparedScheduleField(local)
         try await scoringWrite(key,"prepare",ScheduleWrite(epoch:status.access.epoch,version:status.version,frame:prepared))
@@ -308,30 +308,30 @@ extension GameStore {
             status = try await scoringStatus(key)
         }
         guard status.access.role == "scorer", let initial = status.frame else {
-            throw TeamServiceError.message("只有本场局面记录员可以开赛。")
+            throw TeamServiceError.message(String(localized: "只有本场局面记录员可以开赛。"))
         }
         let local = games.first { $0.id == key.game }
         if let local, local.schedulePublication?.teamID != key.team {
-            throw TeamServiceError.message("本机有另一场相同编号的比赛，请核对。")
+            throw TeamServiceError.message(String(localized: "本机有另一场相同编号的比赛，请核对。"))
         }
         if status.access.active && status.access.hasCheckpoint != true && local?.status != .ongoing && !initial.pregame {
-            throw TeamServiceError.message("本机缺少完整逐球历史，请回原记录设备继续。")
+            throw TeamServiceError.message(String(localized: "本机缺少完整逐球历史，请回原记录设备继续。"))
         }
         try await scoringWrite(key,"start",ScheduleWrite(epoch:status.access.epoch))
         status = try await scoringStatus(key)
         guard status.access.holdsDevice, !status.access.closed, let field = status.frame else {
-            throw TeamServiceError.message("本场岗位已变化。")
+            throw TeamServiceError.message(String(localized: "本场岗位已变化。"))
         }
         if status.access.hasCheckpoint == true {
             struct Checkpoint: Decodable { let game: StoredGame }
-            guard let client = teamSharing.service as? TeamServiceClient else { throw TeamServiceError.message("请核对球队服务。") }
+            guard let client = teamSharing.service as? TeamServiceClient else { throw TeamServiceError.message(String(localized: "请核对球队服务。")) }
             let download: Checkpoint = try await client.request("GET",path:key.path + "/checkpoint",body:Optional<String>.none)
             var saved = download.game
             guard saved.id == key.game, saved.status == .ongoing, saved.state.homeTeam.id == field.state.homeTeam.id,
                   saved.state.awayTeam.id == field.state.awayTeam.id else { throw TeamServiceError.message("交接档案与本场不符。") }
             if let local, local.status == .ongoing, local.scheduleReceivedEpoch != status.access.epoch {
                 let old = local.state.playLog.map(\.id), incoming = saved.state.playLog.map(\.id)
-                guard incoming.starts(with:old) else { throw TeamServiceError.message("本机另有未核对的逐球记录，已保留。请先备份并核对后再接收。") }
+                guard incoming.starts(with:old) else { throw TeamServiceError.message(String(localized: "本机另有未核对的逐球记录，已保留。请先备份并核对后再接收。")) }
             }
             saved.schedulePublication = local?.schedulePublication ?? LocalSchedulePublication(teamID:key.team)
             saved.postgameUploadTeamID = key.team
@@ -355,10 +355,10 @@ extension GameStore {
             openGame(id:key.game)
             return
         }
-        guard field.pregame else { throw TeamServiceError.message("需要先恢复本场完整记录。") }
+        guard field.pregame else { throw TeamServiceError.message(String(localized: "需要先恢复本场完整记录。")) }
         let g = field.state
         guard !g.homeBattingOrderIDs.isEmpty, !g.awayBattingOrderIDs.isEmpty,
-              !g.homeTeam.players.isEmpty, !g.awayTeam.players.isEmpty else { throw TeamServiceError.message("请先完成双方先发。") }
+              !g.homeTeam.players.isEmpty, !g.awayTeam.players.isEmpty else { throw TeamServiceError.message(String(localized: "请先完成双方先发。")) }
         let own = field.isHome ? g.homeTeam : g.awayTeam, other = field.isHome ? g.awayTeam : g.homeTeam
         let notice = teamSchedules.first { $0.teamID == key.team && $0.id == key.game }
         var stored = local ?? StoredGame(id:key.game,scheduledAt:notice?.date,startedAt:nil,
@@ -398,7 +398,7 @@ extension GameStore {
         guard let draft = teamSharing.state.scheduleDrafts?.first(where: { $0.game == key.game && $0.team == key.team }),
               draft.epoch == status.access.epoch, draft.recovery == teamSharing.state.recoveryEpoch,
               teamSharing.teams.contains(where: { $0.id == key.team && $0.memberID == draft.member }) else {
-            throw TeamServiceError.message("岗位或恢复代次已变化，原草稿需重新核对。")
+            throw TeamServiceError.message(String(localized: "岗位或恢复代次已变化，原草稿需重新核对。"))
         }
         try await scoringWrite(key,"propose",ScheduleWrite(operationID:draft.proposal.id,epoch:draft.epoch,proposal:draft.proposal))
         var next = teamSharing.state
@@ -447,7 +447,7 @@ extension GameStore {
         let s = try await scoringStatus(key)
         guard !Task.isCancelled, let stored = activeStoredGame, stored.id == key.game else { return result }
         if let transfer = s.access.transfer {
-            result.message = "等待交接给" + transfer.targetName + "。请进入本场记录岗位交接。"; return result
+            result.message = String(localized: "等待交接给") + transfer.targetName + String(localized: "。请进入本场记录岗位交接。"); return result
         }
         guard !s.access.closed else {
             if let pending = stored.schedulePublication?.pendingFrame, pending.id == s.lastFrameID {
@@ -459,7 +459,7 @@ extension GameStore {
             return result
         }
         guard s.access.role == "scorer", s.access.holdsDevice else {
-            result.message = "本设备只读，请从本场记录岗位核对指派。"; return result
+            result.message = String(localized: "本设备只读，请从本场记录岗位核对指派。"); return result
         }
         let waitingForOpening = s.access.lineup != nil && s.access.openingConfirmed != true
         result.opening = waitingForOpening ? s : nil
@@ -478,7 +478,7 @@ extension GameStore {
             try saveScheduleFields(confirmed)
         }
         guard local.scoringVersion == s.version else {
-            throw TeamServiceError.message("本机比赛与已确认的记录位置不同。原记录已保留，请核对备份与交接。")
+            throw TeamServiceError.message(String(localized: "本机比赛与已确认的记录位置不同。原记录已保留，请核对备份与交接。"))
         }
         let field = ScheduleField(stored,pregame:isPregame)
         var handled: UUID?

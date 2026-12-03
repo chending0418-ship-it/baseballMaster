@@ -50,7 +50,7 @@ struct ScoreboardCard: View {
         HStack(spacing: 6) {
             Image(systemName: game.isTop ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
                 .font(.system(size: 9))
-            Text("\(game.inning)局 \(game.halfLabel)")
+            Text(AppLanguage.isJapanese ? "\(game.inning)回\(game.isTop ? "表" : "裏")" : "\(game.inning)局 \(game.halfLabel)")
                 .font(.system(size: 13, weight: .bold))
         }
         .foregroundStyle(BMTheme.navy)
@@ -79,9 +79,9 @@ struct CountStrip: View {
 
     var body: some View {
         HStack(spacing: 20) {
-            countGroup(label: "坏球 B", count: balls, maximum: 3, color: BMTheme.green)
-            countGroup(label: "好球 S", count: strikes, maximum: 2, color: BMTheme.orange)
-            countGroup(label: "出局 O", count: outs, maximum: 2, color: BMTheme.red)
+            countGroup(label: String(localized: "坏球 B"), count: balls, maximum: 3, color: BMTheme.green)
+            countGroup(label: String(localized: "好球 S"), count: strikes, maximum: 2, color: BMTheme.orange)
+            countGroup(label: String(localized: "出局 O"), count: outs, maximum: 2, color: BMTheme.red)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
@@ -405,7 +405,7 @@ struct BaseballDiamondView: View {
             }
         }
         .accessibilityIdentifier("base-\(base.rawValue)-\(runner == nil ? "empty" : "occupied")")
-        .accessibilityLabel(runner.map { "\(base.title)有\($0.name)" } ?? "\(base.title)无人")
+        .accessibilityLabel(runner.map { "\(AppLanguage.label(base.title))有\($0.name)" } ?? "\(AppLanguage.label(base.title))无人")
     }
 
     private func fielderMarker(player: Player, position: FieldPosition) -> some View {

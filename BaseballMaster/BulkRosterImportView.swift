@@ -24,7 +24,7 @@ struct BulkRosterImportSheet: View {
     @State private var importedCount: Int?
     @FocusState private var inputFocused: Bool
 
-    private let example = "姓名,英文名,背号\n陈昊,Hao Chen,12\n周子墨,,00"
+    private let example = String(localized: "姓名,英文名,背号\n陈昊,Hao Chen,12\n周子墨,,00")
     private var overlaps: Int {
         (preview?.rows ?? []).filter { row in
             existingPlayers.contains { player in
@@ -87,7 +87,7 @@ struct BulkRosterImportSheet: View {
                         if !preview.issues.isEmpty {
                             Section("请先修改，再预览") {
                                 ForEach(preview.issues) { issue in
-                                    Text(issue.lineNumber > 0 ? "第 \(issue.lineNumber) 行：\(issue.message)" : issue.message)
+                                    Text(issue.lineNumber > 0 ? String(localized: "第 \(issue.lineNumber) 行：\(issue.message)") : issue.message)
                                         .foregroundStyle(BMTheme.red)
                                         .accessibilityIdentifier("bulk-roster-error")
                                 }
@@ -111,7 +111,7 @@ struct BulkRosterImportSheet: View {
                                         }
                                     }
                                     Spacer()
-                                    Text(row.numberText.isEmpty ? "无背号" : "#" + row.numberText)
+                                    Text(row.numberText.isEmpty ? String(localized: "无背号") : "#" + row.numberText)
                                         .monospacedDigit().foregroundStyle(BMTheme.green)
                                 }
                             }
@@ -205,11 +205,11 @@ struct LocalBulkRosterImportSheet: View {
     private var team: Team? { isOpponent ? store.opponentTeam(withID: teamID) : store.team(withID: teamID) }
 
     var body: some View {
-        BulkRosterImportSheet(teamName: team?.name ?? "球队", existingPlayers: team?.players ?? []) { input in
+        BulkRosterImportSheet(teamName: team?.name ?? String(localized: "球队"), existingPlayers: team?.players ?? []) { input in
             if let ids = store.bulkAddPlayers(to: teamID, input: input, isOpponent: isOpponent) {
                 return .success(ids.count)
             }
-            return .failure(store.actionErrorMessage ?? store.storageErrorMessage ?? "名单未保存，输入已保留，请重试。")
+            return .failure(store.actionErrorMessage ?? store.storageErrorMessage ?? String(localized: "名单未保存，输入已保留，请重试。"))
         }
     }
 }

@@ -40,11 +40,14 @@ test('stable team sources start empty, follow one match, switch explicitly and s
 
   const a = uiSnapshot(), b = uiSnapshot();
   a.gameID = randomUUID(); b.gameID = randomUUID();
+  a.language = 'ja';
   const upload = (snapshot, extra = {}) => request('PUT', route, { snapshot, ...extra }, admin);
   assert.equal((await upload({ ...a, hasStarted: false })).status, 409);
   assert.equal((await upload(a, { pitching: { strikes: 17, strikeouts: 2 } })).data.selected, true);
   const first = (await read()).data;
   assert.equal(first.snapshot.gameID, a.gameID);
+  assert.equal(first.snapshot.language, 'ja');
+  assert.equal((await upload({ ...a, language: undefined, revision: 2 })).status, 426);
   assert.equal(first.box.pitching[0].values.strikes, 17);
   assert.equal((await request('GET', '/live/' + code)).status, 404);
   assert.equal((await read('?since=' + encodeURIComponent(first.revision))).data.snapshot, undefined);

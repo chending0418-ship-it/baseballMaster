@@ -50,3 +50,9 @@ App 先完成 Core Data 保存，才触发发布。Keychain 保存开播身份�
 ## 2.3 慢垒可选字段
 
 仍为 schema 1，新增 mode `slowPitch`；标准及教练旧快照继续接受。rules 可包含 competitionFormat（timed／innings）、inningsLimit、initialBalls（0–3）、initialStrikes（0–2）、twoStrikeFoulPolicy（outImmediately／oneExtraFoul）、fieldersCount、rulesVersion、extraFoulUsed。不提供字段时保持未知，网页不补造规则。当前 B/S、真实投球数、双方完整打序与自由人均来自同一保存修订。时间赛按实际局次显示，计时显示剩余时间。先部署兼容服务端与网页，再发布 2.3 App；当前改动尚未生产部署。
+
+## 3.1.5 单场文字直播语言
+
+`language` 为 schema 1 的可选字段。日语 App 创建或开始记分的比赛将 `ja` 存在比赛档案的 `recordingLanguage` 中，并将同一语言写入直播快照。既有比赛沿用中文，快照可以省略 `language`。文字直播、固定转播源和球队历史观看根据快照选择语言。网页在取得有权访问的快照之前按浏览器语言显示连接或申请提示。比赛中的人名、队名、记录员自填的备注和复核内容按原文展示。
+
+上线时应先安排支持该字段的直播和球队服务，以及同批日语观看资源。球队观看页与临时直播页共用同源的 `/livestreaming/novideo/live-language.js`。旧版记分端可继续读取日语比赛，球队服务会拒绝丢失该场日语标记的写入。日语候选独立排期，版本和日期待定。

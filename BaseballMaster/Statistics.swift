@@ -26,6 +26,9 @@ enum StatisticsMetric: String, Identifiable {
     case catcherCaughtStealing = "捕手阻杀 CCS", passedBalls = "捕逸 PB"
 
     var id: String { rawValue }
+    var displayName: String {
+        self == .strikeouts ? String(localized: "投手三振 SO", defaultValue: "三振 SO") : AppLanguage.label(rawValue)
+    }
     var ascendingByDefault: Bool { self == .era || self == .whip || self == .errors || self == .passedBalls }
 
     func value(for row: PlayerSeasonStatistics) -> Double? {

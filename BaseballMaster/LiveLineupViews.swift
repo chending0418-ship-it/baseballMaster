@@ -182,9 +182,9 @@ struct LiveLineupEditor: View {
         if draft.fieldingIDs.contains(player.id) { roles.append(player.primaryPosition.fullName) }
         if draft.designatedHitterID == player.id { roles.append("DH") }
         if draft.batterAnchorID == player.id {
-            roles.append(draft.source.isTop != draft.isHomeTeam ? "当前打者" : "下一位打者")
+            roles.append(draft.source.isTop != draft.isHomeTeam ? String(localized: "当前打者") : String(localized: "下一位打者"))
         }
-        if let base = Base.allCases.first(where: { draft.runners[$0]?.id == player.id }) { roles.append(base.title + "跑者") }
+        if let base = Base.allCases.first(where: { draft.runners[$0]?.id == player.id }) { roles.append(base.title + String(localized: "跑者")) }
         return roles.joined(separator: " · ")
     }
 
@@ -211,7 +211,7 @@ struct LiveLineupEditor: View {
             if draft.fieldingIDs.contains(player.id) {
                 Menu("调整守位") {
                     ForEach(draft.source.rulesSnapshot?.positions ?? store.availableFieldPositions) { position in
-                        Button(position.fullName) { draft.changePosition(playerID: player.id, to: position) }
+                        Button(AppLanguage.label(position.fullName)) { draft.changePosition(playerID: player.id, to: position) }
                     }
                 }
             }
@@ -262,8 +262,8 @@ private struct MatchBenchAddition: View {
                     }
                 }
                 Section("登记本场临时队员") {
-                    TextField("姓名（选填）", text: $name).accessibilityIdentifier("bench-player-name")
-                    TextField("背号（0、00 或 1–99）", text: $number).keyboardType(.numberPad).accessibilityIdentifier("bench-player-number")
+                    TextField(String(localized: "姓名（选填）"), text: $name).accessibilityIdentifier("bench-player-name")
+                    TextField(String(localized: "背号（0、00 或 1–99）"), text: $number).keyboardType(.numberPad).accessibilityIdentifier("bench-player-number")
                     Button("加入替补") {
                         var player = Player(chineseName: name.trimmingCharacters(in: .whitespacesAndNewlines),
                                             englishName: "", numbers: [Int(number) ?? 0])
@@ -274,7 +274,7 @@ private struct MatchBenchAddition: View {
             }
             .navigationTitle("添加本场队员")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
-            .alert("本场已有同名或同背号队员", isPresented: Binding(get: { duplicate != nil }, set: { if !$0 { duplicate = nil } }), presenting: duplicate) { player in
+            .alert(String(localized: "本场已有同名或同背号队员"), isPresented: Binding(get: { duplicate != nil }, set: { if !$0 { duplicate = nil } }), presenting: duplicate) { player in
                 Button("确认是另一名队员") { add(player) }
                 Button("返回核对", role: .cancel) {}
             }
@@ -313,9 +313,9 @@ private struct MatchPlayerProfileEditor: View {
         NavigationStack {
             Form {
                 Section(matchOnly ? "本场球员资料" : "球员资料 · 同步球队名单") {
-                    TextField("中文名", text: $chineseName).accessibilityIdentifier("lineup-chinese-name")
-                    TextField("英文名", text: $englishName).accessibilityIdentifier("lineup-english-name")
-                    TextField("背号", text: $numbers).accessibilityIdentifier("lineup-numbers")
+                    TextField(String(localized: "中文名"), text: $chineseName).accessibilityIdentifier("lineup-chinese-name")
+                    TextField(String(localized: "英文名"), text: $englishName).accessibilityIdentifier("lineup-english-name")
+                    TextField(String(localized: "背号"), text: $numbers).accessibilityIdentifier("lineup-numbers")
                     Text("支持 0、00、1–99；多个背号用逗号分隔。姓名可留空，沿用号码显示。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -357,7 +357,7 @@ struct HalfEndingOutsSheet: View {
                         if !selected.insert(runner.player.id).inserted { selected.remove(runner.player.id) }
                     } label: {
                         HStack {
-                            Text("\(runner.origin.title) · \(runner.player.compactName)")
+                            Text("\(AppLanguage.label(runner.origin.title)) · \(runner.player.compactName)")
                             Spacer()
                             Image(systemName: selected.contains(runner.player.id) ? "checkmark.circle.fill" : "circle")
                         }.frame(minHeight: 44)
@@ -402,7 +402,7 @@ struct HalfEndingRunnerSheet: View {
                             scorerIDs.remove(runner.player.id)
                         } label: {
                             HStack {
-                                Text("\(runner.origin.title) · \(runner.player.compactName)")
+                                Text("\(AppLanguage.label(runner.origin.title)) · \(runner.player.compactName)")
                                 Spacer()
                                 Image(systemName: outID == runner.player.id ? "checkmark.circle.fill" : "circle")
                             }.frame(minHeight: 44)

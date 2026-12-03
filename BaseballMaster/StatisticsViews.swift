@@ -72,7 +72,7 @@ struct StatsOverviewView: View {
                             .accessibilityIdentifier("stats-pending-notice")
                     }
                     Picker("统计分类", selection: $category) {
-                        ForEach(StatisticsCategory.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(StatisticsCategory.allCases) { Text(AppLanguage.label($0.rawValue)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("stats-category")
@@ -91,7 +91,7 @@ struct StatsOverviewView: View {
                         }
                     }
                     if summary.games.isEmpty {
-                        emptyState(selectedGameIDs == nil ? "这个年度还没有已结束的比赛" : "当前筛选范围没有比赛", detail: "可重新选择比赛；完成并保存比赛后会自动加入可选范围。", id: "stats-no-games")
+                        emptyState(selectedGameIDs == nil ? String(localized: "这个年度还没有已结束的比赛") : String(localized: "当前筛选范围没有比赛"), detail: String(localized: "可重新选择比赛；完成并保存比赛后会自动加入可选范围。"), id: "stats-no-games")
                     }
                     playerControls
                     let rows = summary.filteredPlayers(
@@ -103,8 +103,8 @@ struct StatsOverviewView: View {
                         .foregroundStyle(BMTheme.secondaryText)
                     if rows.isEmpty {
                         emptyState(
-                            team.players.isEmpty && summary.players.isEmpty ? "球队还没有球员" : "没有符合条件的球员",
-                            detail: "可清空搜索或关闭“仅显示有记录球员”；也可前往球队页面添加球员。",
+                            team.players.isEmpty && summary.players.isEmpty ? String(localized: "球队还没有球员") : String(localized: "没有符合条件的球员"),
+                            detail: String(localized: "可清空搜索或关闭“仅显示有记录球员”；也可前往球队页面添加球员。"),
                             id: "stats-no-players"
                         )
                     } else {
@@ -129,7 +129,7 @@ struct StatsOverviewView: View {
                             .foregroundStyle(BMTheme.secondaryText)
                     }
                 } else {
-                    emptyState("还没有球队", detail: "先在球队页面创建球队并添加球员。", id: "stats-no-teams")
+                    emptyState(String(localized: "还没有球队"), detail: String(localized: "先在球队页面创建球队并添加球员。"), id: "stats-no-teams")
                 }
             }
             .padding(BMTheme.horizontalPadding)
@@ -156,7 +156,7 @@ struct StatsOverviewView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if let team {
-                    ReportExportButton(title: "导出 PDF", identifier: "export-team-season-pdf", previewTitle: "球队年度报告") {
+                    ReportExportButton(title: String(localized: "导出 PDF"), identifier: "export-team-season-pdf", previewTitle: String(localized: "球队年度报告")) {
                         try TeamSeasonPDFReport(store: store, team: team, seasonID: seasonID, mode: modeFilter, gameIDs: effectiveGameIDs).write()
                     }
                 }
@@ -202,7 +202,7 @@ struct StatsOverviewView: View {
         BMCard {
             VStack(alignment: .leading, spacing: 12) {
                 Picker("球队", selection: Binding(get: { team.id }, set: { selectedTeamID = $0 })) {
-                    ForEach(teams) { team in Text(team.name + (store.teamSharing.teams.contains { $0.id == team.id } ? " · 共享" : " · 本机")).tag(team.id) }
+                    ForEach(teams) { team in Text(team.name + (store.teamSharing.teams.contains { $0.id == team.id } ? String(localized: " · 共享") : String(localized: " · 本机"))).tag(team.id) }
                 }
                 .accessibilityIdentifier("stats-team-picker")
                 Divider()
@@ -241,9 +241,9 @@ struct StatsOverviewView: View {
                     .foregroundStyle(BMTheme.navy)
                     .accessibilityIdentifier("stats-team-record")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: metricWidth), alignment: .leading)], spacing: 14) {
-                    StatisticsValue(label: "累计得分", value: "\(summary.runs)")
-                    StatisticsValue(label: "累计失分", value: "\(summary.runsAllowed)")
-                    StatisticsValue(label: "净胜分", value: "\(summary.runs - summary.runsAllowed)")
+                    StatisticsValue(label: String(localized: "累计得分"), value: "\(summary.runs)")
+                    StatisticsValue(label: String(localized: "累计失分"), value: "\(summary.runsAllowed)")
+                    StatisticsValue(label: String(localized: "净胜分"), value: "\(summary.runs - summary.runsAllowed)")
                 }
             }
         }
@@ -295,15 +295,15 @@ struct StatsOverviewView: View {
     private var sortPicker: some View {
         Menu {
             Picker("排序指标", selection: $metric) {
-                ForEach(category.metrics) { Text($0.rawValue).tag($0) }
+                ForEach(category.metrics) { Text($0.displayName).tag($0) }
             }
         } label: {
-            Label(metric.rawValue, systemImage: "arrow.up.arrow.down")
+            Label(metric.displayName, systemImage: "arrow.up.arrow.down")
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: 44, alignment: .leading)
         }
-        .accessibilityLabel("排序指标，\(metric.rawValue)")
+        .accessibilityLabel("排序指标，\(metric.displayName)")
         .accessibilityIdentifier("stats-sort-picker")
     }
 
@@ -321,14 +321,14 @@ struct StatsOverviewView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(row.player.name).font(.headline)
-                Text("\(row.player.numbersText) · \(row.gamesPlayed) 场\(row.isUnlinked ? " · 未关联球员" : row.isCurrentRoster ? "" : " · 历史球员")")
+                Text("\(row.player.numbersText) · \(row.gamesPlayed) 场\(row.isUnlinked ? String(localized: " · 未关联球员") : row.isCurrentRoster ? "" : String(localized: " · 历史球员"))")
                     .font(.caption).foregroundStyle(BMTheme.secondaryText)
-                Text(category == .pitching && modeFilter == .coachPitch ? "投手数据不适用" : rowDescription(row)).font(.caption).foregroundStyle(BMTheme.secondaryText)
+                Text(category == .pitching && modeFilter == .coachPitch ? String(localized: "投手数据不适用") : rowDescription(row)).font(.caption).foregroundStyle(BMTheme.secondaryText)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 5) {
-                Text(category == .pitching && modeFilter == .coachPitch ? "不适用" : metric.formattedValue(for: row)).font(.title3.bold().monospacedDigit())
-                Text(metric.rawValue).font(.caption2)
+                Text(category == .pitching && modeFilter == .coachPitch ? String(localized: "不适用") : metric.formattedValue(for: row)).font(.title3.bold().monospacedDigit())
+                Text(metric.displayName).font(.caption2)
             }
             .foregroundStyle(BMTheme.green)
             Image(systemName: "chevron.right").font(.caption).padding(.top, 5)
@@ -342,9 +342,9 @@ struct StatsOverviewView: View {
 
     private func rowDescription(_ row: PlayerSeasonStatistics) -> String {
         switch category {
-        case .batting: "\(row.batting.hits) 安打 · \(row.batting.atBats) 打数 · \(row.batting.runsBattedIn) 打点"
-        case .pitching: "\(row.pitching.inningsText) 局 · \(row.pitching.strikeouts) 三振 · \(row.pitching.earnedRuns) 自责分"
-        case .fielding: "\(row.fielding.putouts) 刺杀 · \(row.fielding.assists) 助杀 · \(row.fielding.errors) 失误"
+        case .batting: String(localized: "\(row.batting.hits) 安打 · \(row.batting.atBats) 打数 · \(row.batting.runsBattedIn) 打点")
+        case .pitching: String(localized: "\(row.pitching.inningsText) 局 · \(row.pitching.strikeouts) 三振 · \(row.pitching.earnedRuns) 自责分")
+        case .fielding: String(localized: "\(row.fielding.putouts) 刺杀 · \(row.fielding.assists) 助杀 · \(row.fielding.errors) 失误")
         }
     }
 
@@ -399,25 +399,25 @@ struct StatisticsMetricsGrid: View {
         let f = fielding
         switch category {
         case .batting:
-            return [("打率 AVG", b.atBats > 0 ? statText(b.average) : "—"),
-                    ("上垒率 OBP", b.atBats + b.walks + b.hitByPitch + b.sacrifices > 0 ? statText(b.onBasePercentage) : "—"),
-                    ("长打率 SLG", b.atBats > 0 ? statText(b.slugging) : "—"),
-                    ("攻击指数 OPS", b.atBats > 0 ? statText(b.ops) : "—"),
-                    ("打席 PA", "\(b.plateAppearances)"), ("打数 AB", "\(b.atBats)"),
-                    ("安打 H", "\(b.hits)"), ("打击总垒数 TB", "\(b.totalBases)"), ("本垒打 HR", "\(b.homeRuns)"),
-                    ("打点 RBI", "\(b.runsBattedIn)"), ("保送 BB", "\(b.walks)"),
-                    ("三振 SO", "\(b.strikeouts)"), ("盗垒 SB", "\(b.stolenBases)")]
+            return [(String(localized: "打率 AVG"), b.atBats > 0 ? statText(b.average) : "—"),
+                    (String(localized: "上垒率 OBP"), b.atBats + b.walks + b.hitByPitch + b.sacrifices > 0 ? statText(b.onBasePercentage) : "—"),
+                    (String(localized: "长打率 SLG"), b.atBats > 0 ? statText(b.slugging) : "—"),
+                    (String(localized: "攻击指数 OPS"), b.atBats > 0 ? statText(b.ops) : "—"),
+                    (String(localized: "打席 PA"), "\(b.plateAppearances)"), (String(localized: "打数 AB"), "\(b.atBats)"),
+                    (String(localized: "安打 H"), "\(b.hits)"), (String(localized: "打击总垒数 TB"), "\(b.totalBases)"), (String(localized: "本垒打 HR"), "\(b.homeRuns)"),
+                    (String(localized: "打点 RBI"), "\(b.runsBattedIn)"), (String(localized: "保送 BB"), "\(b.walks)"),
+                    (String(localized: "三振 SO"), "\(b.strikeouts)"), (String(localized: "盗垒 SB"), "\(b.stolenBases)")]
         case .pitching:
-            return [("投球局数 IP", p.inningsText), ("防御率 ERA", p.outsRecorded > 0 ? String(format: "%.2f", p.era) : "—"),
-                    ("每局被上垒率 WHIP", p.outsRecorded > 0 ? String(format: "%.2f", p.whip) : "—"), ("用球数 P", "\(p.pitches)"),
-                    ("好球 S", "\(p.strikes)"), ("面对打者 BF", "\(p.battersFaced)"),
-                    ("被安打 H", "\(p.hits)"), ("失分 R", "\(p.runs)"), ("自责分 ER", "\(p.earnedRuns)"),
-                    ("保送 BB", "\(p.walks)"), ("三振 SO", "\(p.strikeouts)"), ("暴投 WP", "\(p.wildPitches)")]
+            return [(String(localized: "投球局数 IP"), p.inningsText), (String(localized: "防御率 ERA"), p.outsRecorded > 0 ? String(format: "%.2f", p.era) : "—"),
+                    (String(localized: "每局被上垒率 WHIP"), p.outsRecorded > 0 ? String(format: "%.2f", p.whip) : "—"), (String(localized: "用球数 P"), "\(p.pitches)"),
+                    (String(localized: "好球 S"), "\(p.strikes)"), (String(localized: "面对打者 BF"), "\(p.battersFaced)"),
+                    (String(localized: "被安打 H"), "\(p.hits)"), (String(localized: "失分 R"), "\(p.runs)"), (String(localized: "自责分 ER"), "\(p.earnedRuns)"),
+                    (String(localized: "投手保送 BB", defaultValue: "保送 BB"), "\(p.walks)"), (StatisticsMetric.strikeouts.displayName, "\(p.strikeouts)"), (String(localized: "暴投 WP"), "\(p.wildPitches)")]
         case .fielding:
-            return [("守备率 FPCT", f.percentage.map(statText) ?? "—"),
-                    ("守备机会 TC", "\(f.chances)"), ("刺杀 PO", "\(f.putouts)"),
-                    ("助杀 A", "\(f.assists)"), ("失误 E", "\(f.errors)"), ("参与双杀 DP", "\(f.doublePlays)"),
-                    ("捕手阻杀 CCS", f.catcherCaughtStealingText), ("捕逸 PB", f.passedBallsText)]
+            return [(String(localized: "守备率 FPCT"), f.percentage.map(statText) ?? "—"),
+                    (String(localized: "守备机会 TC"), "\(f.chances)"), (String(localized: "刺杀 PO"), "\(f.putouts)"),
+                    (String(localized: "助杀 A"), "\(f.assists)"), (String(localized: "失误 E"), "\(f.errors)"), (String(localized: "参与双杀 DP"), "\(f.doublePlays)"),
+                    (String(localized: "捕手阻杀 CCS"), f.catcherCaughtStealingText), (String(localized: "捕逸 PB"), f.passedBallsText)]
         }
     }
 
@@ -447,9 +447,24 @@ struct StatisticsMetricsGrid: View {
 struct GameModeFilter: View {
     @Binding var selection: GameMode?
     var body: some View {
+        if AppLanguage.isJapanese {
+            Picker("比赛模式筛选", selection: $selection) {
+                Text(verbatim: "全形式").tag(Optional<GameMode>.none)
+                Text(verbatim: "野球").tag(Optional(GameMode.standard))
+                Text(verbatim: "コーチピッチ").tag(Optional(GameMode.coachPitch))
+                Text(verbatim: "スロー").tag(Optional(GameMode.slowPitch))
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("statistics-mode-filter")
+        } else {
+            chinesePicker
+        }
+    }
+
+    private var chinesePicker: some View {
         Picker("比赛模式筛选", selection: $selection) {
             Text("全部模式").tag(Optional<GameMode>.none)
-            ForEach(GameMode.allCases) { Text($0.title).tag(Optional($0)) }
+            ForEach(GameMode.allCases) { Text(AppLanguage.label($0.title)).tag(Optional($0)) }
         }.pickerStyle(.segmented).accessibilityIdentifier("statistics-mode-filter")
     }
 }

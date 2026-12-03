@@ -46,7 +46,7 @@ struct SharedMatchesListView: View {
             if store.teamSharing.teams.first(where: { $0.id == teamID })?.role == .admin {
                 Section("已删除比赛 · 30 天内可恢复") {
                     ForEach(coordinator.state.matches.filter { $0.teamID == teamID && $0.deleted }) { match in
-                        Button("恢复删除于 " + Date(timeIntervalSince1970: match.updatedAt / 1000).formatted(date: .abbreviated, time: .shortened)) { restoring = match }
+                        Button(String(localized: "恢复删除于 ") + Date(timeIntervalSince1970: match.updatedAt / 1000).formatted(date: .abbreviated, time: .shortened)) { restoring = match }
                     }
                 }
             }
@@ -56,7 +56,7 @@ struct SharedMatchesListView: View {
         .onChange(of: years) { if !selectedYear.isEmpty && !$0.contains(selectedYear) { selectedYear = "" } }
         .sheet(isPresented: $publish) { NavigationStack { PublishSharedMatchView(coordinator: coordinator, teamID: teamID) } }
         .sheet(isPresented: $importHistory) { NavigationStack { HistoricalImportView(coordinator: coordinator, teamID: teamID) } }
-        .alert("恢复这场比赛？", isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { match in
+        .alert(String(localized: "恢复这场比赛？"), isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { match in
             Button("恢复比赛") { Task { await coordinator.command(match, resource: "deletion", fields: ["deleted": .bool(false)]) } }
             Button("取消", role: .cancel) { }
         } message: { _ in Text("恢复后队内可查看，历史网页保持不开放，原观看授权不会恢复。") }
@@ -83,21 +83,25 @@ struct PublishSharedMatchView: View {
             }
         }.navigationTitle("共享比赛")
         .toolbar { Button("完成") { dismiss() }.disabled(coordinator.busy) }
-        .alert("是否共享本次比赛到共享队伍，让成员可以查看？", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { game in
+        .alert(String(localized: "是否共享本次比赛到共享队伍，让成员可以查看？"), isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { game in
             Button("确认共享") { Task { await coordinator.publish(game, teamID: teamID); if coordinator.publishedMatch(sourceID: game.id, teamID: teamID) != nil { dismiss() } } }
             Button("取消", role: .cancel) { }
         } message: { game in Text("\(game.state.awayTeam.name) vs \(game.state.homeTeam.name)\n\(game.dateText)\n本机比赛仍会保留，两边的修改和删除互不影响。") }
     }
 }
 
-private struct SharedResultPresentation: Identifiable { let id = UUID(); let store: GameStore }
+private struct SharedResultPresentation: Identifiable {
+    let id = UUID()
+    let store: GameStore
+    let analysisKey: GameAnalysisKey
+}
 
 struct SharedConflictDraft: Decodable, Identifiable {
     let id: UUID; let nickname: String; let deviceName: String; let reason: String
     let receivedRevision: Int; let createdAt: Double; let status: String
     let resolutionNote: String?; let resolvedRevision: Int?; let resolvedAt: Double?
     let payload: StoredGame?
-    var statusText: String { status == "pending" ? "待核对" : status == "supplemented" ? "已补录核对" : "保留球队记录" }
+    var statusText: String { status == "pending" ? String(localized: "待核对") : status == "supplemented" ? String(localized: "已补录核对") : String(localized: "保留球队记录") }
 }
 
 struct ServiceRecoveryReviewView: View {
@@ -142,12 +146,12 @@ struct PreservedMatchDraftsView: View {
                         do {
                             let copy = GameStore(persistenceURL: nil); try copy.installSharedCopy(draft.game)
                             copy.openGame(id: draft.game.id); copy.readOnlyPresentation = true
-                            presentation = SharedResultPresentation(store: copy)
+                            presentation = SharedResultPresentation(store: copy, analysisKey: .draft(draft.id))
                         } catch { self.error = error.localizedDescription }
                     }
                     Button("导出保留的记录") {
                         do {
-                            let url = try ReportExportFile.url(name: "BaseballMaster-待核对比赛", extension: "json")
+                            let url = try ReportExportFile.url(name: String(localized: "BaseballMaster-待核对比赛"), extension: "json")
                             try JSONEncoder().encode(draft.game).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                             shareFile = ExportedReportFile(url: url)
                         } catch { self.error = error.localizedDescription }
@@ -155,7 +159,7 @@ struct PreservedMatchDraftsView: View {
                 }
             }
         }.navigationTitle("保留的记分资料").navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $presentation) { item in NavigationStack { BoxScoreView().environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
+        .sheet(item: $presentation) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
         .sheet(item: $shareFile) { ActivityShareSheet(items: [$0.url]) }
     }
 }
@@ -240,7 +244,7 @@ struct SharedConflictDetailView: View {
             }
         }.navigationTitle("核对比赛记录").navigationBarTitleDisplayMode(.inline)
         .task { await load() }.toolbar { Button("刷新球队记录") { Task { await load() } }.disabled(coordinator.busy) }
-        .alert("确认处理这份待核对记录？", isPresented: Binding(get: { decision != nil }, set: { if !$0 { decision = nil } }), presenting: decision) { choice in
+        .alert(String(localized: "确认处理这份待核对记录？"), isPresented: Binding(get: { decision != nil }, set: { if !$0 { decision = nil } }), presenting: decision) { choice in
             Button("确认处理") { Task { if let reviewedMatch { await coordinator.command(reviewedMatch, resource: "drafts/" + draftID.uuidString.lowercased(), fields: ["decision": .string(choice), "note": .string(note)]); await load() } } }
             Button("取消", role: .cancel) { }
         } message: { choice in Text(choice == "supplemented" ? "保存你的补录说明。球队比赛以已同步的内容为准，提交的记录仍会保留。" : "球队比赛保持不变，并保存不补录的原因。提交的记录仍会保留。") }
@@ -278,8 +282,8 @@ struct SharedMatchDetailView: View {
         .toolbar { Button("刷新") { Task { if let match { await coordinator.refresh(match) }; await reload() } } }
         .task { if let match { await coordinator.refresh(match) }; await reload() }
         .navigationDestination(isPresented: $showScore) { ScorekeepingView().environmentObject(store) }
-        .sheet(item: $resultPresentation) { item in NavigationStack { BoxScoreView().environmentObject(item.store).toolbar { Button("完成") { resultPresentation = nil } } } }
-        .alert("确认移交记分？", isPresented: Binding(get: { proposedDevice != nil }, set: { if !$0 { proposedDevice = nil } }), presenting: proposedDevice) { device in
+        .sheet(item: $resultPresentation) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { resultPresentation = nil } } } }
+        .alert(String(localized: "确认移交记分？"), isPresented: Binding(get: { proposedDevice != nil }, set: { if !$0 { proposedDevice = nil } }), presenting: proposedDevice) { device in
             Button("同步并发起交接") { Task { if let match { await coordinator.command(match, resource: "handoff/propose", fields: ["targetDeviceID": .uuid(device.deviceID)]); await reload() } } }
             Button("取消", role: .cancel) { }
         } message: { device in Text("将暂停本机录入，等待 \(device.nickname) 在 \(device.label) 核对最新记录后确认。") }
@@ -291,11 +295,11 @@ struct SharedMatchDetailView: View {
             Button("已了解风险，接管", role: .destructive) { Task { if let match, let device = coordinator.state.deviceID { await coordinator.command(match, resource: "handoff/force", fields: ["targetDeviceID": .uuid(device), "confirmRisk": .bool(true)]); await reload() } } }
             Button("取消", role: .cancel) { }
         } message: { Text("这台设备将从球队最后保存的记录继续记分。旧设备可能还有未同步内容，联网后会保留供核对，不会覆盖你接手后的记录。") }
-        .alert("修改历史观看方式？", isPresented: Binding(get: { mode != nil }, set: { if !$0 { mode = nil } }), presenting: mode) { option in
-            Button("确认设为\(option.title)") { Task { if let match { await coordinator.command(match, resource: "access", fields: ["mode": .string(option.rawValue)]); await reload() } } }
+        .alert(String(localized: "修改历史观看方式？"), isPresented: Binding(get: { mode != nil }, set: { if !$0 { mode = nil } }), presenting: mode) { option in
+            Button("确认设为\(AppLanguage.label(option.title))") { Task { if let match { await coordinator.command(match, resource: "access", fields: ["mode": .string(option.rawValue)]); await reload() } } }
             Button("取消", role: .cancel) { }
         } message: { option in Text(option == .public ? "本场双方队名、当场球员、比分、逐球记录和统计将对持链接的人开放。可先查看比赛与统计核对。" : option == .closed ? "关闭历史网页，并撤销现有指定观看授权。比赛档案和队内查看保留。" : "只有逐人授权的成员和经你核对的观看设备可访问；普通转发链接不会授予权限。") }
-        .alert("改用球队已保存的记录？", isPresented: Binding(get: { conflict != nil }, set: { if !$0 { conflict = nil } }), presenting: conflict) { draft in
+        .alert(String(localized: "改用球队已保存的记录？"), isPresented: Binding(get: { conflict != nil }, set: { if !$0 { conflict = nil } }), presenting: conflict) { draft in
             Button("使用球队记录") { do { try coordinator.useOfficialVersion(draft) } catch { self.error = error.localizedDescription } }
             Button("取消", role: .cancel) { }
         } message: { _ in Text("确认后，这台设备会显示球队已保存的记录。尚未同步的内容会另外保留，供以后核对和补录，不会自动覆盖球队比赛。") }
@@ -341,7 +345,7 @@ struct SharedMatchDetailView: View {
                     Button("查看比赛与统计") {
                         let copy = GameStore(persistenceURL: nil)
                         try? copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-                        resultPresentation = SharedResultPresentation(store: copy)
+                        resultPresentation = SharedResultPresentation(store: copy, analysisKey: .shared(team: match.teamID, game: match.id))
                     }.accessibilityIdentifier("view-shared-match-result")
 
                 }
@@ -416,14 +420,14 @@ struct SharedMatchDetailView: View {
     @ViewBuilder private func historyContent(_ match: SharedMatch, _ game: StoredGame) -> some View {
                 if game.status == .completed {
                     Section("历史网页观看") {
-                        Text(match.accessMode.title).font(.headline).accessibilityIdentifier("historical-access-mode")
+                        Text(AppLanguage.label(match.accessMode.title)).font(.headline).accessibilityIdentifier("historical-access-mode")
                         Text("这里设置谁能通过网页回看比赛，不影响仍有效的直播链接。关闭网页回看后，球队成员仍能在 App 中查看，比赛不会删除。")
                         if match.canManageAccess {
                             ForEach(HistoricalAccessMode.allCases, id: \.rawValue) { option in
-                                Button(option.title) { mode = option }.disabled(option == match.accessMode)
+                                Button(AppLanguage.label(option.title)) { mode = option }.disabled(option == match.accessMode)
                             }
                         }
-                        if match.accessMode == .public { ShareLink("分享历史回看", item: match.viewURL) }
+                        if match.accessMode == .public { ShareLink(String(localized: "分享历史回看"), item: match.viewURL) }
                         if match.accessMode == .restricted {
                             Button("在浏览器观看此场") {
                                 Task {
@@ -460,7 +464,7 @@ struct SharedMatchDetailView: View {
                             }
                             ForEach(viewers?.viewers.filter { $0.memberID == nil && $0.status != "revoked" } ?? []) { viewer in
                                 VStack(alignment: .leading, spacing: 8) {
-                                    Text(viewer.nickname + (viewer.status == "pending" ? " · 等待核对" : " · 已授权"))
+                                    Text(viewer.nickname + (viewer.status == "pending" ? String(localized: " · 等待核对") : String(localized: " · 已授权")))
                                     if viewer.status == "pending" {
                                         Button("确认是此人，允许观看") { Task { await coordinator.command(match, resource: "viewers", fields: ["viewerID": .uuid(viewer.id), "allow": .bool(true)]); await reload() } }
                                     }
@@ -491,7 +495,7 @@ struct MatchSharingToolbar: View {
         if let match = coordinator.match(localID: localID) ?? store.teamSharing.teams.compactMap({ coordinator.publishedMatch(sourceID: localID, teamID: $0.id) }).first {
             NavigationLink { SharedMatchDetailView(coordinator: coordinator, matchID: match.id) } label: {
                 Image(systemName: match.handoff != nil ? "arrow.left.arrow.right" : "person.2")
-            }.accessibilityLabel("比赛同步与交接：" + coordinator.status(localID)).accessibilityIdentifier("match-sync-controls")
+            }.accessibilityLabel(String(localized: "比赛同步与交接：") + coordinator.status(localID)).accessibilityIdentifier("match-sync-controls")
         }
     }
 }
@@ -562,7 +566,7 @@ struct HistoricalImportView: View {
             Button("备份并开始导入") { Task { await coordinator.resumeHistoricalImport() } }
             Button("返回核对", role: .cancel) { }
         } message: { Text("会先备份本机资料，再将所选比赛导入共享球队，供成员查看。本机比赛仍会保留，两边的修改和删除互不影响。队外人员暂时不能通过历史回看网页观看。断网后可继续导入。") }
-        .sheet(item: $comparison) { item in NavigationStack { BoxScoreView().environmentObject(item.store).toolbar { Button("完成") { comparison = nil } } } }
+        .sheet(item: $comparison) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { comparison = nil } } } }
     }
     @ViewBuilder private var selectionContent: some View {
         Section {
@@ -570,7 +574,7 @@ struct HistoricalImportView: View {
             if originals.isEmpty { Text("本机还没有可导入的已结束比赛。") }
             Picker("原本机球队", selection: $sourceID) {
                 Text("请选择").tag("")
-                ForEach(sourceTeams) { team in Text(team.name + (sourceTeams.filter { $0.name == team.name }.count > 1 ? " · 编号 " + String(team.id.uuidString.prefix(4)) : "")).tag(team.id.uuidString) }
+                ForEach(sourceTeams) { team in Text(team.name + (sourceTeams.filter { $0.name == team.name }.count > 1 ? String(localized: " · 编号 ") + String(team.id.uuidString.prefix(4)) : "")).tag(team.id.uuidString) }
             }.accessibilityIdentifier("import-source-team")
         }
         Section("选择比赛 · 已选 \(selected.count) 场") {
@@ -588,9 +592,9 @@ struct HistoricalImportView: View {
                     Picker(selection: Binding(get: { target(player) }, set: { mapping[player.id] = $0 })) {
                         Text(profile?.players.contains { $0.sourceID == player.id } == true ? "沿用同一球员身份" : "保留未关联").tag("")
                         ForEach(profile?.players ?? []) { known in
-                            Text("\(known.name) · \(known.numberText)\(known.isArchived ? " · 已停用" : "")" + ((profile?.players.filter { $0.name == known.name && $0.numbers == known.numbers }.count ?? 0) > 1 ? " · 编号 " + String(known.id.uuidString.prefix(4)) : "")).tag(known.sourceID.uuidString)
+                            Text("\(known.name) · \(known.numberText)\(known.isArchived ? String(localized: " · 已停用") : "")" + ((profile?.players.filter { $0.name == known.name && $0.numbers == known.numbers }.count ?? 0) > 1 ? String(localized: " · 编号 ") + String(known.id.uuidString.prefix(4)) : "")).tag(known.sourceID.uuidString)
                         }
-                    } label: { Text(player.compactName + (sourcePlayers.filter { $0.compactName == player.compactName }.count > 1 ? " · 编号 " + String(player.id.uuidString.prefix(4)) : "")) }
+                    } label: { Text(player.compactName + (sourcePlayers.filter { $0.compactName == player.compactName }.count > 1 ? String(localized: " · 编号 ") + String(player.id.uuidString.prefix(4)) : "")) }
                     .accessibilityIdentifier("import-player-\(player.id)")
                 }
                 Text("比赛按实际日期自动归入年度，无需选择或创建赛季。观赛记录继续保留观赛身份，不计入本队年度统计。")
@@ -610,7 +614,7 @@ struct HistoricalImportView: View {
         VStack(alignment: .leading, spacing: 5) {
             Text("\(game.state.awayTeam.name) vs \(game.state.homeTeam.name)").font(.headline)
             Text("\(game.dateText) · \(game.state.awayScore) : \(game.state.homeScore)").font(.subheadline)
-            Text("\(game.yearID) 年 · \(game.rules.gameMode.title)\(game.isObservation ? " · 观赛记录，不计入本队统计" : "")").font(.caption).foregroundStyle(BMTheme.secondaryText)
+            Text("\(game.yearID) 年 · \(game.rules.gameMode.title)\(game.isObservation ? String(localized: " · 观赛记录，不计入本队统计") : "")").font(.caption).foregroundStyle(BMTheme.secondaryText)
         }
     }
     @ViewBuilder private func batchContent(_ batch: HistoricalImportBatch) -> some View {
@@ -631,7 +635,7 @@ struct HistoricalImportView: View {
             ForEach(sourcePlayers) { player in
                 let targetID = batch.links.first { $0.sourceID == player.id }?.targetID ?? player.id
                 let known = profile?.players.first { $0.sourceID == targetID }
-                Text("\(player.compactName) → " + (known.map { "\($0.name) · \($0.numberText)" } ?? "保留未关联"))
+                Text("\(player.compactName) → " + (known.map { "\($0.name) · \($0.numberText)" } ?? String(localized: "保留未关联")))
                     .font(.subheadline)
             }
         }
@@ -642,7 +646,7 @@ struct HistoricalImportView: View {
                 else if row.status == "skipped" { Text("已跳过，原记录保留") }
                 else if row.pending != nil { Text("上传结果待确认，继续时会核对，不会重复创建。") }
                 else {
-                    Text(row.preview?.explanation ?? "需要重新预览核对").foregroundStyle(row.decision == "review" ? BMTheme.orange : BMTheme.green)
+                    Text(row.preview?.explanation ?? String(localized: "需要重新预览核对")).foregroundStyle(row.decision == "review" ? BMTheme.orange : BMTheme.green)
                     ForEach(row.preview?.candidates ?? []) { existing in
                         Text("球队已有比赛：\(existing.title)\n\(existing.date) · \(existing.awayScore) : \(existing.homeScore)").font(.subheadline)
                         if !existing.deleted {
@@ -667,9 +671,9 @@ struct HistoricalImportView: View {
     private func showComparison(_ gameID: UUID) async {
         do {
             let remote = try await coordinator.service.match(teamID: teamID, gameID: gameID)
-            guard let game = remote.payload else { throw TeamServiceError.message("这场比赛已不可用，请刷新核对。") }
+            guard let game = remote.payload else { throw TeamServiceError.message(String(localized: "这场比赛已不可用，请刷新核对。")) }
             let copy = GameStore(persistenceURL: nil); try copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-            comparison = SharedResultPresentation(store: copy)
+            comparison = SharedResultPresentation(store: copy, analysisKey: .shared(team: teamID, game: remote.id))
         } catch { self.error = error.localizedDescription }
     }
 }
@@ -682,7 +686,7 @@ struct SharedStatisticsSyncNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("按已同步的球队比赛汇总，未同步修改将在同步成功后计入。")
-            if let latest { Text("最近收到的比赛更新：" + Date(timeIntervalSince1970: latest / 1000).formatted(date: .abbreviated, time: .shortened)) }
+            if let latest { Text(String(localized: "最近收到的比赛更新：") + Date(timeIntervalSince1970: latest / 1000).formatted(date: .abbreviated, time: .shortened)) }
             if let message = coordinator.message { Text(message).foregroundStyle(BMTheme.orange) }
             Button(coordinator.busy ? "正在同步" : "刷新球队统计") { Task { await store.teamSharing.connect(); await coordinator.synchronize(teamID: teamID) } }.disabled(coordinator.busy)
         }.font(.footnote).foregroundStyle(BMTheme.secondaryText)
@@ -710,9 +714,9 @@ struct SharedPlayerLinksView: View {
     private var changed: Bool { Dictionary(uniqueKeysWithValues: (reviewedMatch?.playerLinks ?? []).map { ($0.sourceID,$0.targetID) }) != choices }
     private var ambiguous: Bool { Set(players.map { choices[$0.id] ?? $0.id }).count != players.count }
     private var unavailableTarget: Bool { choices.values.contains { id in !(profile?.players.contains { $0.sourceID == id } ?? false) } }
-    private func targetName(_ id: UUID) -> String { profile?.players.first { $0.sourceID == id }.map { $0.localPlayer.compactName + ($0.isArchived ? "（已停用）" : "") } ?? "原对应球员" }
+    private func targetName(_ id: UUID) -> String { profile?.players.first { $0.sourceID == id }.map { $0.localPlayer.compactName + ($0.isArchived ? String(localized: "（已停用）") : "") } ?? String(localized: "原对应球员") }
     private func summary(_ source: UUID, _ links: [MatchPlayerLink]) -> String {
-        links.first { $0.sourceID == source }.map { targetName($0.targetID) } ?? "沿用当场身份"
+        links.first { $0.sourceID == source }.map { targetName($0.targetID) } ?? String(localized: "沿用当场身份")
     }
     var body: some View {
         List {
@@ -803,7 +807,7 @@ struct SharedPlayerLinksView: View {
             guard coordinator.message == nil, !coordinator.state.pending.contains(where: { $0.gameID == matchID }) else { return }
             guard Dictionary(uniqueKeysWithValues: (coordinator.match(id: matchID)?.playerLinks ?? []).map { ($0.sourceID,$0.targetID) })
                     == Dictionary(uniqueKeysWithValues: submitted.map { ($0.sourceID,$0.targetID) }) else {
-                error = "尚未确认保存，你的选择已保留，请稍后重试。"; return
+                error = String(localized: "尚未确认保存，你的选择已保留，请稍后重试。"); return
             }
             await load(keepChoices: false); saved = error == nil && coordinator.message == nil
         } catch { self.error = error.localizedDescription }
@@ -822,7 +826,7 @@ struct LocalMatchShareView: View {
     private var current: StoredGame { store.games.first { $0.id == game.id } ?? game }
     private var pendingUploads: [PendingMatchOperation] { store.sharedMatches.pendingPostgameUploads(sourceID: game.id) }
     private func queuedTeamName(_ id: UUID) -> String {
-        store.teamSharing.teams.first { $0.id == id }?.name ?? "原确认的共享球队（权限待核对）"
+        store.teamSharing.teams.first { $0.id == id }?.name ?? String(localized: "原确认的共享球队（权限待核对）")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -831,7 +835,7 @@ struct LocalMatchShareView: View {
                 .font(.footnote).foregroundStyle(BMTheme.secondaryText)
             if !pendingUploads.isEmpty {
                 ForEach(pendingUploads, id: \.id) { pending in
-                    Text("已确认的终场版本待上传到：" + queuedTeamName(pending.teamID))
+                    Text(String(localized: "已确认的终场版本待上传到：") + queuedTeamName(pending.teamID))
                         .font(.subheadline.bold()).accessibilityIdentifier("queued-postgame-target")
                     Text("重试只发送此前确认的完整记录。本机的新更正需在核对该次上传后，另行确认上传。")
                         .font(.footnote).foregroundStyle(BMTheme.secondaryText)
@@ -875,16 +879,16 @@ struct LocalMatchShareView: View {
             if let pending = pendingUploads.first { teamID = pending.teamID }
         }
         .onChange(of: teamID) { target in _ = store.setPostgameUploadTarget(gameID: game.id, teamID: target) }
-        .alert("是否上传这场已结束的比赛？", isPresented: Binding(get: { reviewed != nil }, set: { if !$0 { reviewed = nil } }), presenting: reviewed) { snapshot in
+        .alert(String(localized: "是否上传这场已结束的比赛？"), isPresented: Binding(get: { reviewed != nil }, set: { if !$0 { reviewed = nil } }), presenting: reviewed) { snapshot in
             Button("暂不上传，保留本机", role: .cancel) { reviewed = nil }
             Button("确认上传到球队") { Task { if let reviewedTeamID { await store.sharedMatches.publish(snapshot, teamID: reviewedTeamID, reviewedServerRevision: reviewedRemote?.serverRevision) }; reviewed = nil } }
         } message: { snapshot in
-            Text("\(snapshot.state.awayTeam.name) \(snapshot.state.awayScore) : \(snapshot.state.homeScore) \(snapshot.state.homeTeam.name)\n上传到：" + (store.teamSharing.teams.first { $0.id == reviewedTeamID }?.name ?? "") + "\n" + reviewSummary + "\n本机原件永远保留。确认后上传上述完整本机记录。")
+            Text(String(localized: "\(snapshot.state.awayTeam.name) \(snapshot.state.awayScore) : \(snapshot.state.homeScore) \(snapshot.state.homeTeam.name)\n上传到：") + (store.teamSharing.teams.first { $0.id == reviewedTeamID }?.name ?? "") + "\n" + reviewSummary + String(localized: "\n本机原件永远保留。确认后上传上述完整本机记录。"))
         }
     }
     private var reviewSummary: String {
-        guard let remote = reviewedRemote, let cloud = remote.payload else { return "球队中尚未找到关联档案，将创建一次。" }
-        return "球队现有：\(cloud.state.awayScore) : \(cloud.state.homeScore) · \(cloud.status == .scheduled ? "未开始" : cloud.status == .completed ? "已结束" : "进行中") · 版本 \(remote.serverRevision)\n将更新原场次，不另外建赛。若球队内容或权限已改变，将停止并保留本机原件。"
+        guard let remote = reviewedRemote, let cloud = remote.payload else { return String(localized: "球队中尚未找到关联档案，将创建一次。") }
+        return String(localized: "球队现有：\(cloud.state.awayScore) : \(cloud.state.homeScore) · \(cloud.status == .scheduled ? String(localized: "未开始") : cloud.status == .completed ? String(localized: "已结束") : String(localized: "进行中")) · 版本 \(remote.serverRevision)\n将更新原场次，不另外建赛。若球队内容或权限已改变，将停止并保留本机原件。")
     }
 }
 
@@ -900,7 +904,7 @@ struct ShareDestinationPicker: View {
                     Text("原目标球队 · 权限待核对").tag(Optional(teamID))
                 }
                 ForEach(store.teamSharing.teams.filter { $0.role != .member }) { team in
-                    Text(team.name + " · 共享球队").tag(Optional(team.id))
+                    Text(team.name + String(localized: " · 共享球队")).tag(Optional(team.id))
                 }
             }.accessibilityIdentifier("share-destination-picker")
             Text("这里只预设目标。所有比赛均在本机记录，结束保存后仍需确认是否上传。")

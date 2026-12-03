@@ -29,10 +29,6 @@ struct ScorekeepingView: View {
     @State private var confirmTimeEnd = false
     @State private var pendingOpeningPitch: PitchAction?
     @State private var pendingOpeningPlay = false
-    @State private var pendingOpeningVoice = false
-    @State private var voiceContext: VoiceSheetContext?
-    @ObservedObject private var voiceAccess = VoiceScoringAccess.shared
-    @Environment(\.scenePhase) private var voiceScenePhase
     @State private var showEndReasonSheet = false
     @State private var confirmEndHalf = false
     @State private var showLiveBroadcast = false
@@ -117,7 +113,7 @@ struct ScorekeepingView: View {
             .onChange(of: wide) { workbenchAvailable = $0 }
         }
         .bmScreenBackground()
-        .alert("操作未保存", isPresented: Binding(get: { store.storageErrorMessage != nil }, set: { if !$0 { store.storageErrorMessage = nil } })) {
+        .alert(String(localized: "操作未保存"), isPresented: Binding(get: { store.storageErrorMessage != nil }, set: { if !$0 { store.storageErrorMessage = nil } })) {
             Button("知道了", role: .cancel) { store.storageErrorMessage = nil }
         } message: { Text(store.storageErrorMessage ?? "") }
         .navigationTitle("现场记分")
@@ -152,15 +148,6 @@ struct ScorekeepingView: View {
         .onChange(of: confirmOpeningLineups) { if !$0 { schedulePostgameUploadIfReady() } }
         .onChange(of: store.storageErrorMessage) { if $0 == nil { schedulePostgameUploadIfReady() } }
         .onChange(of: store.actionErrorMessage) { if $0 == nil { schedulePostgameUploadIfReady() } }
-        .task { await voiceAccess.refresh() }
-        .onChange(of: voiceScenePhase) { phase in
-            if phase == .active { Task { await voiceAccess.refresh() } }
-        }
-        .sheet(item: $voiceContext, onDismiss: recordingSheetDidDismiss) { draft in
-            VoiceScoringSheet(context: draft.context, pro: draft.pro)
-                .environmentObject(store)
-                .onAppear { recordingPresentationActive = true }
-        }
         .sheet(isPresented: $showPostgameUpload) { PostgameUploadPrompt() }
         .sheet(isPresented: $showEndReasonSheet, onDismiss: recordingSheetDidDismiss) {
             GameEndReasonSheet().environmentObject(store).onAppear { recordingPresentationActive = true }
@@ -229,7 +216,7 @@ struct ScorekeepingView: View {
             } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showHistoryCorrection = true } label: { Image(systemName: "clock.arrow.circlepath") }
-                    .accessibilityLabel("纠正记录").accessibilityIdentifier("open-history-correction")
+                    .accessibilityLabel(String(localized: "纠正记录")).accessibilityIdentifier("open-history-correction")
                     .disabled(isDockedRecording)
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -335,15 +322,14 @@ struct ScorekeepingView: View {
             Button("确认结束") { store.finishGame(reason: .timeLimit) }
         } message: { Text("仅按裁判最终决定结束比赛，保留当前比分与实际记录。") }
         .alert("确认双方阵容并开赛？", isPresented: $confirmOpeningLineups) {
-            Button("继续设置阵容") { pendingOpeningPitch = nil; pendingOpeningPlay = false; pendingOpeningVoice = false; showSubstitutionSheet = true }
+            Button("继续设置阵容") { pendingOpeningPitch = nil; pendingOpeningPlay = false; showSubstitutionSheet = true }
             Button("确认开赛") {
                 store.startGameClock()
                 if let pitch = pendingOpeningPitch { store.recordPitch(pitch) }
                 if pendingOpeningPlay { openPlayFlow() }
-                if pendingOpeningVoice { openVoice() }
-                pendingOpeningPitch = nil; pendingOpeningPlay = false; pendingOpeningVoice = false
+                pendingOpeningPitch = nil; pendingOpeningPlay = false
             }
-            Button("取消", role: .cancel) { pendingOpeningPitch = nil; pendingOpeningPlay = false; pendingOpeningVoice = false }
+            Button("取消", role: .cancel) { pendingOpeningPitch = nil; pendingOpeningPlay = false }
         } message: {
             Text("\(store.game.awayTeam.shortName) 与 \(store.game.homeTeam.shortName)的先发阵容确认后开始计时。开赛后仍可按现有方式调整阵容。")
         }
@@ -355,7 +341,7 @@ struct ScorekeepingView: View {
     private var wideRecordingPanel: some View {
         BMCard {
             VStack(alignment: .leading, spacing: 12) {
-                workbenchHeading("现场记录", detail: store.game.isFinal ? "本场已结束" : "当前打席 · 第 \(store.currentBattingOrder) 棒")
+                workbenchHeading(String(localized: "现场记录"), detail: store.game.isFinal ? String(localized: "本场已结束") : String(localized: "当前打席 · 第 \(store.currentBattingOrder) 棒"))
                 if isDockedRecording {
                     SituationPlayFlowSheet(illegalPitch: illegalPlay, embedded: true, onClose: closeDockedPlayFlow)
                         .environmentObject(store)
@@ -384,7 +370,7 @@ struct ScorekeepingView: View {
     private var workbenchMatchup: some View {
         BMCard {
             VStack(alignment: .leading, spacing: 12) {
-                workbenchHeading("本场投打表现", detail: "随现场记录更新")
+                workbenchHeading(String(localized: "本场投打表现"), detail: String(localized: "随现场记录更新"))
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("当前打者").font(.caption).foregroundStyle(BMTheme.secondaryText)
@@ -433,7 +419,7 @@ struct ScorekeepingView: View {
         BMCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    workbenchHeading("场上阵容", detail: "攻守交换后自动更新")
+                    workbenchHeading(String(localized: "场上阵容"), detail: String(localized: "攻守交换后自动更新"))
                     Spacer(minLength: 0)
                     Button("调整") { showSubstitutionSheet = true }
                         .font(.caption.bold()).disabled(!store.canEditCurrentMatch || (dockedPlayFlow && showPlayFlowSheet))
@@ -470,18 +456,19 @@ struct ScorekeepingView: View {
     }
 
     private var workbenchRecentLog: some View {
-        BMCard {
+        let narration = DisplayPlayText(store.game)
+        return BMCard {
             VStack(alignment: .leading, spacing: 10) {
-                workbenchHeading("最近实况", detail: "最近 6 条 · 包含投球与场上事件")
+                workbenchHeading(String(localized: "最近实况"), detail: String(localized: "最近 6 条 · 包含投球与场上事件"))
                 if store.game.playLog.isEmpty {
                     Text("尚无现场记录，记球后显示在这里。")
                         .font(.caption).foregroundStyle(BMTheme.secondaryText).padding(.vertical, 12)
                 } else {
                     ForEach(Array(store.game.playLog.suffix(6).reversed())) { entry in
                         HStack(alignment: .top, spacing: 10) {
-                            Text(entry.inningLabel).font(.caption2.bold()).foregroundStyle(BMTheme.green)
+                            Text(AppLanguage.isJapanese ? "\(entry.inning)回\(entry.isTop ? "表" : "裏")" : entry.inningLabel).font(.caption2.bold()).foregroundStyle(BMTheme.green)
                                 .frame(width: 28, alignment: .leading)
-                            Text(entry.text).font(.caption).fixedSize(horizontal: false, vertical: true)
+                            Text(narration.text(entry)).font(.caption).fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if entry.isIncomplete { Image(systemName: "exclamationmark.circle").foregroundStyle(BMTheme.orange) }
                         }
@@ -493,10 +480,11 @@ struct ScorekeepingView: View {
     }
 
     private var workbenchRecentAppearances: some View {
-        BMCard {
+        let narration = DisplayPlayText(store.game)
+        return BMCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    workbenchHeading("最近打席", detail: "最近 3 个已完成打席")
+                    workbenchHeading(String(localized: "最近打席"), detail: String(localized: "最近 3 个已完成打席"))
                     Spacer(minLength: 0)
                     NavigationLink("全部", destination: BoxScoreView()).font(.caption.bold())
                         .disabled(isDockedRecording)
@@ -508,9 +496,9 @@ struct ScorekeepingView: View {
                 } else {
                     ForEach(appearances) { appearance in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(appearance.inningLabel) · #\(appearance.batter.numberText) \(appearance.batter.name)")
+                            Text("\(appearance.displayInning) · #\(appearance.batter.numberText) \(appearance.batter.name)")
                                 .font(.caption.bold())
-                            Text(appearance.resultText).font(.caption).foregroundStyle(BMTheme.secondaryText)
+                            Text(narration.result(appearance)).font(.caption).foregroundStyle(BMTheme.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if appearance.id != appearances.last?.id { Divider() }
@@ -565,7 +553,7 @@ struct ScorekeepingView: View {
             } else if let decision = store.game.pendingDecision {
                 BMCard {
                     VStack(spacing: 12) {
-                        Text(decision.title).font(.headline)
+                        Text(AppLanguage.label(decision.title)).font(.headline)
                         Button(decision == .runLimit ? "交换攻守" : "结束比赛") { store.resolveGameDecision(finish: true) }
                             .buttonStyle(PrimaryButtonStyle())
                         Button(decision == .runLimit ? "继续本半局（不再加分）" : "继续比赛") { store.resolveGameDecision(finish: false) }
@@ -639,7 +627,7 @@ struct ScorekeepingView: View {
                     Button {
                         showSubstitutionSheet = true
                     } label: {
-                        Label("阵容", systemImage: "person.3.fill")
+                        Label { Text(verbatim: AppLanguage.isJapanese ? "打順" : "阵容") } icon: { Image(systemName: "person.3.fill") }
                     }
                     .buttonStyle(ScoreActionButtonStyle(color: BMTheme.green, compact: true))
                     .accessibilityIdentifier("open-substitutions")
@@ -647,7 +635,7 @@ struct ScorekeepingView: View {
                 if store.currentRecordingMethod == .situation,
                    let latest = store.game.scoringEvents?.last(where: { $0.category == .battedBall }) {
                     HStack(spacing: 8) {
-                        Text(latest.title).font(.system(size: 10)).lineLimit(2).foregroundStyle(BMTheme.secondaryText)
+                        Text(DisplayPlayText(store.game).text(latest)).font(.system(size: 10)).lineLimit(2).foregroundStyle(BMTheme.secondaryText)
                         Spacer(minLength: 0)
                         Button("补充这球") { situationAmendment = BattedBallEventSelection(id: latest.id) }
                             .font(.caption.bold()).fixedSize().disabled(!store.canEditCurrentMatch)
@@ -677,7 +665,7 @@ struct ScorekeepingView: View {
     private func compactScoreHeader(height: CGFloat = 58) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(store.game.inning)局\(store.game.isTop ? "上" : "下")")
+                Text("\(store.game.inning)局\(store.game.isTop ? String(localized: "上") : String(localized: "下"))")
                     .font(.system(size: 12, weight: .black))
                     .foregroundStyle(BMTheme.green)
 
@@ -756,7 +744,7 @@ struct ScorekeepingView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("game-clock-display")
-                    .accessibilityLabel("\(store.gameClockDisplayMode.title)\(store.gameClockText(at: context.date))")
+                    .accessibilityLabel("\(AppLanguage.label(store.gameClockDisplayMode.title))\(store.gameClockText(at: context.date))")
                     .accessibilityHint(store.canShowRemainingGameTime ? "轻点切换已进行时间和剩余时间" : "本场未设置时间限制")
 
                     Button {
@@ -838,7 +826,7 @@ struct ScorekeepingView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(value)\(label == "B" ? "坏球" : label == "S" ? "好球" : "出局")")
+        .accessibilityLabel("\(value)\(label == "B" ? String(localized: "坏球") : label == "S" ? String(localized: "好球") : String(localized: "出局"))")
     }
 
     private func ruleNoticeButton(_ notices: [String], summary: String, iconOnly: Bool) -> some View {
@@ -864,13 +852,13 @@ struct ScorekeepingView: View {
 
     private var matchupBar: some View {
         HStack(spacing: 0) {
-            matchupPlayer(label: store.isCoachPitch ? "P 位守备（教练投球）" : "投手", player: store.currentPitcher, alignment: .leading,
+            matchupPlayer(label: store.isCoachPitch ? String(localized: "P 位守备（教练投球）") : String(localized: "投手"), player: store.currentPitcher, alignment: .leading,
                           pitchCount: store.isCoachPitch ? nil : store.pitchingLine(for: store.currentPitcher).pitches)
             Rectangle()
                 .fill(BMTheme.line)
                 .frame(width: 1, height: 35)
                 .padding(.horizontal, 12)
-            matchupPlayer(label: "第 \(store.currentBattingOrder) 棒", player: store.currentBatter, alignment: .trailing)
+            matchupPlayer(label: String(localized: "第 \(store.currentBattingOrder) 棒"), player: store.currentBatter, alignment: .trailing)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -926,7 +914,7 @@ struct ScorekeepingView: View {
             .foregroundStyle(BMTheme.navy)
             .lineLimit(1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label)，\(player.numberText)号，\(player.name)" + (pitchCount.map { "，本场已投 \($0) 球" } ?? ""))
+        .accessibilityLabel(String(localized: "\(label)，\(player.numberText)号，\(player.name)") + (pitchCount.map { String(localized: "，本场已投 \($0) 球") } ?? ""))
         .accessibilityIdentifier(alignment == .leading ? "current-pitcher" : "current-batter")
     }
 
@@ -938,36 +926,20 @@ struct ScorekeepingView: View {
                 pitchButton(.swingingStrike, color: BMTheme.brandOrange)
                 pitchButton(.foul, color: BMTheme.brandNavy)
             }
-            HStack(spacing: 7) {
-                Button {
-                    haptic(.medium)
-                    illegalPlay = false
-                    if store.isPregame { pendingOpeningPlay = true; confirmOpeningLineups = true }
-                    else { openPlayFlow() }
-                } label: {
-                    HStack {
-                        Image(systemName: "baseball.fill")
-                        Text("击球进入场内")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                }
-                .buttonStyle(ScoreActionButtonStyle(color: BMTheme.brandGreen, filled: true))
-                .accessibilityIdentifier("ball-in-play")
-                if voiceAccess.active, store.activeStoredGame != nil, !store.isHistoryReplay {
-                    Button {
-                        if store.isPregame { pendingOpeningVoice = true; confirmOpeningLineups = true }
-                        else { openVoice() }
-                    } label: {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: 18, weight: .semibold))
-                    }
-                    .buttonStyle(ScoreActionButtonStyle(color: BMTheme.green))
-                    .frame(width: 56)
-                    .disabled(!store.canRecordAction || store.requiresTiebreakRunnerPlacement)
-                    .accessibilityLabel("语音输入")
-                    .accessibilityIdentifier("open-voice-scoring")
+            Button {
+                haptic(.medium)
+                illegalPlay = false
+                if store.isPregame { pendingOpeningPlay = true; confirmOpeningLineups = true }
+                else { openPlayFlow() }
+            } label: {
+                HStack {
+                    Image(systemName: "baseball.fill")
+                    Text("击球进入场内")
+                        .font(.system(size: 12, weight: .semibold))
                 }
             }
+            .buttonStyle(ScoreActionButtonStyle(color: BMTheme.brandGreen, filled: true))
+            .accessibilityIdentifier("ball-in-play")
         }
     }
 
@@ -989,7 +961,7 @@ struct ScorekeepingView: View {
             store.redo()
             haptic(.light)
         } label: {
-            Label("恢复", systemImage: "arrow.uturn.forward")
+            Label(String(localized: "重做记分操作", defaultValue: "恢复"), systemImage: "arrow.uturn.forward")
         }
         .buttonStyle(ScoreActionButtonStyle(color: BMTheme.navy, compact: true))
         .disabled(!store.canRedo)
@@ -1002,7 +974,7 @@ struct ScorekeepingView: View {
             ForEach(Base.allCases, id: \.self) { base in
                 let runner = store.game.baseRunners[base]
                 VStack(spacing: 3) {
-                    Text(base.title).font(.caption2)
+                    Text(AppLanguage.label(base.title)).font(.caption2)
                     Text(runner.map { "#\($0.numberText) \($0.name)" } ?? "无人")
                         .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
                 }
@@ -1043,25 +1015,10 @@ struct ScorekeepingView: View {
             else { store.recordPitch(action) }
             haptic(.light)
         } label: {
-            Text(action.title)
+            Text(AppLanguage.label(action.title))
         }
         .buttonStyle(ScoreActionButtonStyle(color: color, filled: true))
         .accessibilityIdentifier("pitch-\(action.rawValue)")
-    }
-
-    private func openVoice() {
-        guard let context = VoicePlayContext(store) else {
-            store.actionErrorMessage = "当前局面无法使用语音，请继续手动记分。"
-            return
-        }
-        let pro = store.currentRecordingMethod == .situation
-        voiceContext = VoiceSheetContext(context: context, pro: pro)
-    }
-
-    private struct VoiceSheetContext: Identifiable {
-        let id = UUID()
-        let context: VoicePlayContext
-        let pro: Bool
     }
 
     private var recordingMethodMenu: some View {
@@ -1069,7 +1026,7 @@ struct ScorekeepingView: View {
             get: { store.currentRecordingMethod },
             set: { store.changeRecordingMethod(to: $0) }
         )) {
-            ForEach(RecordingMethod.allCases) { method in Text(method.title).tag(method) }
+            ForEach(RecordingMethod.allCases) { method in Text(AppLanguage.label(method.title)).tag(method) }
         }
         .accessibilityIdentifier("game-recording-method")
         .disabled(!store.canRecordAction || hasRecordingPresentation)
@@ -1094,7 +1051,7 @@ struct ScorekeepingView: View {
     }
 
     private var hasRecordingPresentation: Bool {
-        recordingPresentationActive || voiceContext != nil || showRuleNotices || showEndReasonSheet || showLiveBroadcast
+        recordingPresentationActive || showRuleNotices || showEndReasonSheet || showLiveBroadcast
             || showHistoryCorrection || showBatterPerformance || situationAmendment != nil
             || showPlayFlowSheet || showRunnerEventSheet || showSpecialEventSheet || showCorrectionSheet
             || showSubstitutionSheet || store.requiresTiebreakRunnerPlacement
@@ -1275,7 +1232,7 @@ struct PlayOutcomeSheet: View {
                                 onSelect(outcome)
                             } label: {
                                 VStack(spacing: 7) {
-                                    Text(outcome.rawValue)
+                                    Text(AppLanguage.label(outcome.rawValue))
                                         .font(.system(size: 14, weight: .bold))
                                         .foregroundStyle(BMTheme.navy)
                                         .multilineTextAlignment(.center)
@@ -1410,7 +1367,7 @@ struct DefensivePlaySheet: View {
                                     }
                                 } label: {
                                     VStack(spacing: 6) {
-                                        Text(play.title)
+                                        Text(AppLanguage.label(play.title))
                                             .font(.system(size: 15, weight: .bold))
                                         Text(play.notation)
                                             .font(.system(size: 12, weight: .black, design: .rounded))
@@ -1433,7 +1390,7 @@ struct DefensivePlaySheet: View {
                 .padding(18)
             }
             .bmScreenBackground()
-            .navigationTitle(outcome.rawValue)
+            .navigationTitle(AppLanguage.label(outcome.rawValue))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1476,7 +1433,7 @@ struct CustomDefensiveRouteSheet: View {
                         .foregroundStyle(BMTheme.secondaryText)
 
                     HStack {
-                        Text(route.isEmpty ? "尚未选择" : route.map { String($0.rawValue) }.joined(separator: " → "))
+                        Text(route.isEmpty ? String(localized: "尚未选择") : route.map { String($0.rawValue) }.joined(separator: " → "))
                             .font(.system(size: 20, weight: .black, design: .rounded))
                             .foregroundStyle(BMTheme.navy)
                         Spacer()
@@ -1503,7 +1460,7 @@ struct CustomDefensiveRouteSheet: View {
                                 VStack(spacing: 5) {
                                     Text(position.shortName)
                                         .font(.system(size: 16, weight: .bold))
-                                    Text(selectedIndex.map { "第 \($0 + 1) 步" } ?? position.fullName)
+                                    Text(selectedIndex.map { String(localized: "第 \($0 + 1) 步") } ?? AppLanguage.label(position.fullName))
                                         .font(.system(size: 10, weight: .medium))
                                 }
                                 .foregroundStyle(selectedIndex == nil ? BMTheme.navy : .white)
@@ -1562,8 +1519,8 @@ struct RunnerResolutionSheet: View {
     init(
         decisions: [RunnerDecision],
         availableDestinations: @escaping (RunnerDecision) -> [RunnerDestination],
-        title: String = "确认跑者",
-        confirmTitle: String = "确认跑者结果",
+        title: String = String(localized: "确认跑者"),
+        confirmTitle: String = String(localized: "确认跑者结果"),
         fielders: [Player] = [],
         errorResponsibility: Binding<RunnerErrorResponsibility?>? = nil,
         defenseKind: RunnerEventKind? = nil,
@@ -1766,17 +1723,17 @@ struct RunnerEditorHeading: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            Text("\(decision.origin.title) · \(decision.player.compactName)")
+            Text("\(AppLanguage.label(decision.origin.title)) · \(decision.player.compactName)")
                 .fixedSize(horizontal: true, vertical: false)
             VStack(alignment: .leading, spacing: 3) {
-                Text(decision.origin.title).font(.caption).foregroundStyle(BMTheme.secondaryText)
+                Text(AppLanguage.label(decision.origin.title)).font(.caption).foregroundStyle(BMTheme.secondaryText)
                 Text(decision.player.compactName)
             }
         }
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(BMTheme.navy)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(decision.origin.title) · \(decision.player.compactName)")
+        .accessibilityLabel("\(AppLanguage.label(decision.origin.title)) · \(decision.player.compactName)")
     }
 }
 
@@ -1792,7 +1749,7 @@ struct RunnerDestinationGrid: View {
             ForEach(destinations, id: \.self) { destination in
                 let selected = decision.destination == destination
                 Button { onSelect(destination) } label: {
-                    Text(destination.title)
+                    Text(AppLanguage.label(destination.title))
                         .font(.subheadline.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(selected ? .white : BMTheme.navy)
@@ -1869,7 +1826,7 @@ private struct RunnerBaseDiamond: View {
 
     @ViewBuilder
     private func marker(at origin: RunnerOrigin) -> some View {
-        let title: String = switch origin { case .batter: "本垒"; case .base(let base): base.title }
+        let title: String = switch origin { case .batter: String(localized: "本垒"); case .base(let base): base.title }
         let source = decisions.first { $0.origin == origin }
         let id = "runner-base-" + title
         if showsPreview {
@@ -1880,9 +1837,9 @@ private struct RunnerBaseDiamond: View {
             let atHome = origin == .batter
             let conflict = !atHome && players.count > 1
             let detail = players.count > 1
-                ? "\(players.count) 人"
-                : players.first?.player.compactName ?? (atHome ? "无人回垒" : "空垒")
-            let status = conflict ? "同垒冲突" : (atHome && !players.isEmpty ? "回本垒" : nil)
+                ? String(localized: "\(players.count) 人")
+                : players.first?.player.compactName ?? (atHome ? String(localized: "无人回垒") : String(localized: "空垒"))
+            let status = conflict ? String(localized: "同垒冲突") : (atHome && !players.isEmpty ? String(localized: "回本垒") : nil)
             markerFace(title: title, detail: detail, status: status, tone: conflict ? BMTheme.red : BMTheme.green)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(([title] + players.map { $0.player.compactName } + [status ?? detail]).joined(separator: "，"))
@@ -1890,7 +1847,7 @@ private struct RunnerBaseDiamond: View {
         } else if let source {
             let selected = selectedRunnerID == source.id
             let outcome: String = if source.destination == .out, case .caughtStealing(_, _, let target) = source.defense {
-                "盗\(target.title)出局"
+                String(localized: "盗\(AppLanguage.label(target.title))出局")
             } else { source.destination.title }
             Button { selectedRunnerID = source.id } label: {
                 markerFace(title: title, detail: source.player.compactName, status: outcome,
@@ -1902,7 +1859,7 @@ private struct RunnerBaseDiamond: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier(id)
         } else {
-            let detail = origin == .batter ? "无打者变化" : "空垒"
+            let detail = origin == .batter ? String(localized: "无打者变化") : String(localized: "空垒")
             markerFace(title: title, detail: detail, status: nil, tone: BMTheme.secondaryText)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(title)，\(detail)")
@@ -1982,7 +1939,7 @@ struct SubstitutionSheet: View {
         .sheet(item: $lineupSide) { side in
             LiveLineupEditor(draft: store.lineupDraft(forHomeTeam: side.isHome),
                              onCancel: { lineupSide = nil },
-                             onSaved: { savedMessage = "阵容已保存，可继续调整" })
+                             onSaved: { savedMessage = String(localized: "阵容已保存，可继续调整") })
                 .environmentObject(store)
         }
         .pitcherChangeConfirmation(store, onConfirmed: adjustmentSaved)
@@ -2006,12 +1963,12 @@ struct SubstitutionSheet: View {
                     Text("保存双方赛前阵容，返回后点 Play Ball 确认开赛。")
                         .font(.footnote).foregroundStyle(BMTheme.secondaryText)
                 } else {
-                menuButton(store.isCoachPitch ? "替换 P 位守备" : "换投手", detail: store.isCoachPitch ? "选择新的 P 位守备球员" : "选择新的投手", icon: "arrow.triangle.2.circlepath", id: "substitution-pitcher") { stage = .pitcher }
-                menuButton("代打", detail: "替换当前打者", icon: "figure.baseball", id: "substitution-pinch-hitter") { stage = .pinchHitter }
-                menuButton("代跑", detail: "选择垒位和替换球员", icon: "figure.run", id: "substitution-pinch-runner") { stage = .pinchRunnerBase }
-                menuButton("守备换人", detail: "替换任意一名场上守备员", icon: "person.crop.circle.badge.plus", id: "substitution-fielder") { stage = .fielderReplacementTarget }
-                menuButton("双重换人", detail: "一次确认两组球员、棒次和守位", icon: "arrow.triangle.swap", id: "substitution-double-switch") { stage = .doubleSwitch }
-                menuButton("调整守位", detail: "交换球员的防守位置", icon: "square.grid.3x3.fill", id: "substitution-position") { stage = .fielder }
+                menuButton(store.isCoachPitch ? String(localized: "替换 P 位守备") : String(localized: "换投手"), detail: store.isCoachPitch ? String(localized: "选择新的 P 位守备球员") : String(localized: "选择新的投手"), icon: "arrow.triangle.2.circlepath", id: "substitution-pitcher") { stage = .pitcher }
+                menuButton(String(localized: "代打"), detail: String(localized: "替换当前打者"), icon: "figure.baseball", id: "substitution-pinch-hitter") { stage = .pinchHitter }
+                menuButton(String(localized: "代跑"), detail: String(localized: "选择垒位和替换球员"), icon: "figure.run", id: "substitution-pinch-runner") { stage = .pinchRunnerBase }
+                menuButton(String(localized: "守备换人"), detail: String(localized: "替换任意一名场上守备员"), icon: "person.crop.circle.badge.plus", id: "substitution-fielder") { stage = .fielderReplacementTarget }
+                menuButton(String(localized: "双重换人"), detail: String(localized: "一次确认两组球员、棒次和守位"), icon: "arrow.triangle.swap", id: "substitution-double-switch") { stage = .doubleSwitch }
+                menuButton(String(localized: "调整守位"), detail: String(localized: "交换球员的防守位置"), icon: "square.grid.3x3.fill", id: "substitution-position") { stage = .fielder }
                 }
             }
 
@@ -2031,7 +1988,7 @@ struct SubstitutionSheet: View {
         case .pinchRunnerBase:
             VStack(spacing: 10) {
                 if store.game.baseRunners.isEmpty {
-                    SimpleEmptyState(title: "垒上没有跑者", systemImage: "figure.run", message: "有跑者时才能安排代跑。")
+                    SimpleEmptyState(title: String(localized: "垒上没有跑者"), systemImage: "figure.run", message: String(localized: "有跑者时才能安排代跑。"))
                 } else {
                     ForEach(Base.allCases, id: \.self) { base in
                         if let runner = store.game.baseRunners[base] {
@@ -2039,7 +1996,7 @@ struct SubstitutionSheet: View {
                                 stage = .pinchRunnerPlayer(base)
                             } label: {
                                 HStack {
-                                    Text(base.title)
+                                    Text(AppLanguage.label(base.title))
                                         .font(.system(size: 16, weight: .bold))
                                     Spacer()
                                     Text("#\(runner.numberText) \(runner.name)")
@@ -2091,7 +2048,7 @@ struct SubstitutionSheet: View {
                         VStack(spacing: 6) {
                             Text(position.shortName)
                                 .font(.system(size: 16, weight: .bold))
-                            Text(position.fullName)
+                            Text(AppLanguage.label(position.fullName))
                                 .font(.system(size: 11))
                         }
                         .foregroundStyle(BMTheme.navy)
@@ -2110,29 +2067,29 @@ struct SubstitutionSheet: View {
 
     private func adjustmentSaved() {
         guard store.actionErrorMessage == nil else { return }
-        savedMessage = "调整已保存，可继续调整或返回比赛"
+        savedMessage = String(localized: "调整已保存，可继续调整或返回比赛")
         stage = .menu
     }
 
     private var navigationTitle: String {
         switch stage {
-        case .menu: "阵容与换人"
-        case .pitcher: store.isCoachPitch ? "选择 P 位守备球员" : "选择新投手"
-        case .pinchHitter: "选择代打"
-        case .pinchRunnerBase: "选择代跑垒位"
-        case .pinchRunnerPlayer: "选择代跑球员"
-        case .fielderReplacementTarget: "选择退场守备员"
-        case .fielderReplacementPlayer: "选择替补守备员"
-        case .doubleSwitch: "双重换人"
-        case .fielder: "选择守备球员"
-        case .position(let player): "#\(player.numberText) 调整守位"
+        case .menu: String(localized: "阵容与换人")
+        case .pitcher: store.isCoachPitch ? String(localized: "选择 P 位守备球员") : String(localized: "选择新投手")
+        case .pinchHitter: String(localized: "选择代打")
+        case .pinchRunnerBase: String(localized: "选择代跑垒位")
+        case .pinchRunnerPlayer: String(localized: "选择代跑球员")
+        case .fielderReplacementTarget: String(localized: "选择退场守备员")
+        case .fielderReplacementPlayer: String(localized: "选择替补守备员")
+        case .doubleSwitch: String(localized: "双重换人")
+        case .fielder: String(localized: "选择守备球员")
+        case .position(let player): String(localized: "#\(player.numberText) 调整守位")
         }
     }
 
     private func lineupButton(isHome: Bool) -> some View {
         let team = isHome ? store.game.homeTeam : store.game.awayTeam
-        let role = store.activeStoredGame?.isObservation == true ? (isHome ? "主队" : "客队")
-            : (store.activeStoredGame?.isHome == isHome ? "本队" : "对手")
+        let role = store.activeStoredGame?.isObservation == true ? (isHome ? String(localized: "主队") : String(localized: "客队"))
+            : (store.activeStoredGame?.isHome == isHome ? String(localized: "本队") : String(localized: "对手"))
         return Button { lineupSide = LineupSide(isHome: isHome) } label: {
             VStack(spacing: 4) {
                 Text("\(role)阵容").font(.headline)
@@ -2180,9 +2137,9 @@ struct SubstitutionSheet: View {
         VStack(spacing: 9) {
             if players.isEmpty {
                 SimpleEmptyState(
-                    title: "没有可用替补",
+                    title: String(localized: "没有可用替补"),
                     systemImage: "person.crop.circle.badge.xmark",
-                    message: "当前球员均已在场；换下的球员可再次上场。"
+                    message: String(localized: "当前球员均已在场；换下的球员可再次上场。")
                 )
             } else {
                 ForEach(players) { player in
@@ -2220,8 +2177,8 @@ private struct DoubleSwitchEditor: View {
                 .font(.system(size: 12))
                 .foregroundStyle(BMTheme.secondaryText)
 
-            switchCard(title: "第一组", outID: $firstOutID, inID: $firstInID, position: $firstPosition)
-            switchCard(title: "第二组", outID: $secondOutID, inID: $secondInID, position: $secondPosition)
+            switchCard(title: String(localized: "第一组"), outID: $firstOutID, inID: $firstInID, position: $firstPosition)
+            switchCard(title: String(localized: "第二组"), outID: $secondOutID, inID: $secondInID, position: $secondPosition)
 
             if let validationMessage {
                 Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
@@ -2262,7 +2219,7 @@ private struct DoubleSwitchEditor: View {
             }
             Picker("新守位", selection: position) {
                 ForEach(store.availableFieldPositions) { fieldPosition in
-                    Text(fieldPosition.fullName).tag(fieldPosition)
+                    Text(AppLanguage.label(fieldPosition.fullName)).tag(fieldPosition)
                 }
             }
         }
@@ -2273,11 +2230,11 @@ private struct DoubleSwitchEditor: View {
 
     private var validationMessage: String? {
         guard firstOutID != nil, firstInID != nil, secondOutID != nil, secondInID != nil else {
-            return "请完整选择两组换人。"
+            return String(localized: "请完整选择两组换人。")
         }
-        if firstOutID == secondOutID { return "两组不能选择同一名退场球员。" }
-        if firstInID == secondInID { return "两组不能选择同一名替补球员。" }
-        if firstPosition == secondPosition { return "两名替补不能占用同一守位。" }
+        if firstOutID == secondOutID { return String(localized: "两组不能选择同一名退场球员。") }
+        if firstInID == secondInID { return String(localized: "两组不能选择同一名替补球员。") }
+        if firstPosition == secondPosition { return String(localized: "两名替补不能占用同一守位。") }
         return nil
     }
 
@@ -2315,8 +2272,9 @@ private struct ScoreActionButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: compact ? 12 : 13, weight: .bold))
             .foregroundStyle(filled ? Color.white : color)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
+            .multilineTextAlignment(.center)
+            .lineLimit(AppLanguage.isJapanese ? 2 : 1)
+            .minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(
                 filled
@@ -2340,12 +2298,12 @@ struct TiebreakRunnerSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("第 \(store.game.inning) 局\(store.game.isTop ? "上" : "下")，请按赛事规程放置自动跑者。")
+                    Text("第 \(store.game.inning) 局\(store.game.isTop ? String(localized: "上") : String(localized: "下"))，请按赛事规程放置自动跑者。")
                         .font(.system(size: 14))
                         .foregroundStyle(BMTheme.secondaryText)
 
                     if let targetBase = store.nextTiebreakRunnerBase {
-                        Label("当前放置：\(targetBase.title)（共 \(store.tiebreakRunnerBases.count) 人）", systemImage: "diamond.fill")
+                        Label("当前放置：\(AppLanguage.label(targetBase.title))（共 \(store.tiebreakRunnerBases.count) 人）", systemImage: "diamond.fill")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(BMTheme.navy)
                     }
@@ -2361,7 +2319,7 @@ struct TiebreakRunnerSheet: View {
                             HStack {
                                 PlayerRow(player: recommended)
                                 Spacer()
-                                Text("放\(store.nextTiebreakRunnerBase?.title ?? "指定垒位")")
+                                Text("放\(store.nextTiebreakRunnerBase?.title ?? String(localized: "指定垒位"))")
                                     .font(.system(size: 12, weight: .bold))
                                     .foregroundStyle(BMTheme.green)
                             }
@@ -2437,7 +2395,7 @@ private struct GameActionErrorAlertModifier: ViewModifier {
         ) {
             Button("知道了", role: .cancel) { store.actionErrorMessage = nil }
         } message: {
-            Text(store.actionErrorMessage ?? "请检查当前局面。")
+            Text(store.actionErrorMessage ?? String(localized: "请检查当前局面。"))
         }
     }
 }
@@ -2468,7 +2426,7 @@ private struct PitcherChangeConfirmationModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .interactiveDismissDisabled(pending != nil)
-            .alert("确认当前投手", isPresented: Binding(get: { pending != nil }, set: { _ in }),
+            .alert(String(localized: "确认当前投手"), isPresented: Binding(get: { pending != nil }, set: { _ in }),
                    presenting: pending) { value in
                 Button("确认，是这位投手") {
                     if store.confirmPitcherChange(id: value.id) { onConfirmed() }
@@ -2476,8 +2434,8 @@ private struct PitcherChangeConfirmationModifier: ViewModifier {
                 Button("选错了，重新选择", role: .cancel) { store.cancelPitcherChange() }
                     .accessibilityIdentifier("cancel-pitcher-change")
             } message: { value in
-                Text("\(value.teamName)\n原投手：\(value.previous.lineupSelectionText)\n新投手：\(value.candidate.lineupSelectionText)\n\n请核对场上实际投手。确认后才能继续记录；取消不改变记录。"
-                     + (store.activeRules?.pitcherInningsLimit.map { "\n本场限制 \($0) 个登板局，到限只提醒，仍可继续记分。确认登板即计入该局；换局自动沿用时，实际投球才计新局。同一局只计一次，统计 IP 按实际出局数累计。" } ?? ""))
+                Text(String(localized: "\(value.teamName)\n原投手：\(value.previous.lineupSelectionText)\n新投手：\(value.candidate.lineupSelectionText)\n\n请核对场上实际投手。确认后才能继续记录；取消不改变记录。")
+                     + (store.activeRules?.pitcherInningsLimit.map { String(localized: "\n本场限制 \($0) 个登板局，到限只提醒，仍可继续记分。确认登板即计入该局；换局自动沿用时，实际投球才计新局。同一局只计一次，统计 IP 按实际出局数累计。") } ?? ""))
             }
             .onDisappear { if pending != nil { store.cancelPitcherChange() } }
     }

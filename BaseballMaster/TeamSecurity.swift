@@ -18,7 +18,9 @@ struct SavedRecoveryCard: Codable, Identifiable {
     var confirmedSaved = false
     var id: UUID { teamID }
     var code: String { "BMREC1.\(teamID.uuidString.lowercased()).\(token)" }
-    var text: String { "BaseballMaster 球队管理恢复卡\n球队：\(teamName)\n版本：\(version)\n\n\(code)\n\n请离线妥善保存，勿发到球队群。持此卡可恢复管理权，原设备、邀请与观看授权将失效，比赛保留。更换恢复码后旧卡失效。" }
+    var text: String {
+        String(localized: "BaseballMaster 球队管理恢复卡\n球队：\(teamName)\n版本：\(version)\n\n\(code)\n\n请离线妥善保存，勿发到球队群。持此卡可恢复管理权，原设备、邀请与观看授权将失效，比赛保留。更换恢复码后旧卡失效。")
+    }
     static func parse(_ input: String) -> (teamID: UUID, token: String)? {
         let pattern = "BMREC1\\.([A-Fa-f0-9-]{36})\\.([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
@@ -120,7 +122,7 @@ extension TeamDirectoryState {
 }
 extension TeamSharingStore {
     func securityRead<T: Decodable>(_ path: String, method: String = "GET", fields: [String: MatchJSON]? = nil) async throws -> T {
-        guard let api = service as? TeamSecurityService, !state.requiresRecoveryReview else { throw TeamServiceError.message("请先联网核对球队授权。") }
+        guard let api = service as? TeamSecurityService, !state.requiresRecoveryReview else { throw TeamServiceError.message(String(localized: "请先联网核对球队授权。")) }
         let response = try await api.securityRequest(path: path, method: method, body: fields.map(MatchJSON.object))
         let value = try JSONDecoder().decode(T.self, from: JSONEncoder().encode(response))
         if state.pending == nil { errorMessage = nil }
@@ -136,7 +138,7 @@ extension TeamSharingStore {
         // A read started before rotation can arrive after its new card was saved.
         // Keep the newer secret; a delayed read must never erase the recovery path.
         if let card = state.recoveryCards?.first(where: { $0.teamID == teamID }), card.version > result.version {
-            throw TeamServiceError.message("恢复码已更新，请刷新后查看新卡。")
+            throw TeamServiceError.message(String(localized: "恢复码已更新，请刷新后查看新卡。"))
         }
         if state.recoveryCards?.contains(where: { $0.teamID == teamID && $0.version != result.version }) == true {
             var next = state; next.recoveryCards?.removeAll { $0.teamID == teamID }; try persist(next)
@@ -146,7 +148,7 @@ extension TeamSharingStore {
     func confirmCardSaved(_ teamID: UUID) {
         var next = state
         if let i = next.recoveryCards?.firstIndex(where: { $0.teamID == teamID }) { next.recoveryCards?[i].confirmedSaved = true }
-        do { try persist(next) } catch { errorMessage = "保存状态未能记录，请重试。" }
+        do { try persist(next) } catch { errorMessage = String(localized: "保存状态未能记录，请重试。") }
     }
     func refreshPairing() async {
         guard !isBusy, let current = state.pairing else { return }
@@ -168,10 +170,10 @@ extension TeamSharingStore {
         do {
             let token = try TeamDeviceKeychain.randomSecret()
             _ = await submit(.security(TeamSecurityCommand(path: "pairings", method: "POST", fields: ["token": .string(token), "label": .string(label)], kind: "pair-create", newToken: token)))
-        } catch { errorMessage = "无法保存配对请求，请重试。" }
+        } catch { errorMessage = String(localized: "无法保存配对请求，请重试。") }
     }
     func previewPairing(teamID: UUID, input: String) async throws -> DevicePairing {
-        guard let token = DevicePairingLink.token(from: input) else { throw TeamServiceError.message("请使用新设备提供的完整配对请求。") }
+        guard let token = DevicePairingLink.token(from: input) else { throw TeamServiceError.message(String(localized: "请使用新设备提供的完整配对请求。")) }
         return try await securityRead("teams/\(teamID.uuidString.lowercased())/pairings/preview", method: "POST", fields: ["token": .string(token)])
     }
     func approvePairing(_ pairing: DevicePairing, token: String) async -> Bool {
@@ -196,10 +198,10 @@ extension TeamSharingStore {
             let token = try TeamDeviceKeychain.randomSecret()
             return await submit(.security(TeamSecurityCommand(path: "teams/\(status.teamID.uuidString.lowercased())/recovery/rotate", method: "POST",
                 fields: ["newToken": .string(token), "baseVersion": .number(Double(status.version)), "confirmReset": .bool(true)], kind: "recovery-rotate", teamID: status.teamID, newToken: token)))
-        } catch { errorMessage = "无法保存新的恢复码，请重试。"; return false }
+        } catch { errorMessage = String(localized: "无法保存新的恢复码，请重试。"); return false }
     }
     func previewRecovery(_ input: String) async throws -> TeamRecoveryStatus {
-        guard let card = SavedRecoveryCard.parse(input) else { throw TeamServiceError.message("请粘贴完整恢复卡或以 BMREC1 开头的恢复码。") }
+        guard let card = SavedRecoveryCard.parse(input) else { throw TeamServiceError.message(String(localized: "请粘贴完整恢复卡或以 BMREC1 开头的恢复码。")) }
         return try await securityRead("recovery/preview", method: "POST", fields: ["teamID": .uuid(card.teamID), "token": .string(card.token)])
     }
     func recoverManagement(input: String, preview: TeamRecoveryStatus, nickname: String) async -> Bool {
@@ -208,6 +210,6 @@ extension TeamSharingStore {
             let token = try TeamDeviceKeychain.randomSecret()
             return await submit(.security(TeamSecurityCommand(path: "recovery/redeem", method: "POST", fields: ["teamID": .uuid(card.teamID), "token": .string(card.token),
                 "newToken": .string(token), "nickname": .string(nickname), "baseVersion": .number(Double(preview.version)), "confirmReset": .bool(true)], kind: "recovery-redeem", teamID: card.teamID, newToken: token)))
-        } catch { errorMessage = "无法保存恢复请求，请重试。"; return false }
+        } catch { errorMessage = String(localized: "无法保存恢复请求，请重试。"); return false }
     }
 }

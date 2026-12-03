@@ -264,7 +264,8 @@ struct ConfigurableLaunchScreenView: View {
                     .position(x: geometry.size.width / 2, y: iconY)
                     .accessibilityLabel("棒球比赛记录大师 App 图标").accessibilityIdentifier("launch-fixed-app-icon")
                 if !presentation.configuration.message.isEmpty {
-                    Text(presentation.configuration.message).font(.system(size: 11, weight: .medium)).tracking(2.42)
+                    Text(AppLanguage.isJapanese ? String(localized: "每一球 都有迹可循") : presentation.configuration.message)
+                        .font(.system(size: 11, weight: .medium)).tracking(AppLanguage.isJapanese ? 0.4 : 2.42)
                         .lineSpacing(4).multilineTextAlignment(.center).lineLimit(2).foregroundStyle(ink)
                         .frame(width: max(0, min(280, geometry.size.width - 48)), height: 38, alignment: .top)
                         .position(x: geometry.size.width / 2, y: geometry.size.height - 48)

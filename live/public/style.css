@@ -15,3 +15,12 @@ button{background:var(--green);color:#fff;border:0;border-radius:8px;padding:10p
 @media(max-width:540px){main{padding:0 12px}.header-inner{padding:14px 16px}.brand{font-size:15px;gap:9px}.brand img{width:34px;height:34px;border-radius:8px}.brand small{font-size:10px}.live-home{font-size:11px}.scoreboard{padding:14px 12px}.teams{grid-template-columns:minmax(0,1fr) 36px 62px 36px minmax(0,1fr);gap:6px}.team h2{font-size:16px}.big-score{font-size:36px}.team-col{width:43px}.innings.wide table{min-width:470px}.score-footer{gap:4px}#next-batters{gap:1px}.next-player{gap:0}.floating{right:12px}}
 @media(max-width:350px){main{padding:0 8px}.header-inner{padding:13px 12px}.brand{font-size:14px}.teams{grid-template-columns:minmax(0,1fr) 30px 52px 30px minmax(0,1fr);gap:4px}.team h2{font-size:14px}.big-score{font-size:30px}.team-col{width:35px}.innings th,.innings td{font-size:12px}.score-footer{letter-spacing:-.3px}}
 @media(prefers-color-scheme:dark){:root{--bg:#101c18;--surface:#142321;--ink:#e9f1ed;--muted:#a3b4b2;--line:#364743;--green:#65c49d;--soft:#203e32;--accent:#e2b347;--error:#f4ac87}button{color:#10281b}}
+
+:lang(ja) { line-break: strict; }
+html:lang(ja) .score-top { flex-wrap: wrap; }
+html:lang(ja) .timeline-title { flex-wrap: wrap; gap: 8px; }
+html:lang(ja) .entry .summary { line-height: 1.65; }
+html:lang(ja) .brand small { font-family: -apple-system, "Hiragino Sans", sans-serif; letter-spacing: normal; }
+html:lang(ja) .score-footer { flex-wrap: wrap; row-gap: 3px; letter-spacing: normal; }
+html:lang(ja) #next-batters { column-gap: 5px; }
+html:lang(ja) #synced { margin-inline-start: auto; }
