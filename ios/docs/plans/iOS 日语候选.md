@@ -1,6 +1,6 @@
 # iOS 日语候选
 
-2026-12-02 决定将整套日语功能独立维护，发布版本和日期待定。[App 与服务草稿 PR #81](https://github.com/chending0418-ship-it/baseballMaster/pull/81) 保存在 `codex/ios/315-japanese`，官网配套改动保存在[独立草稿 PR #9](https://github.com/chending0418-ship-it/baseballmaster.cc/pull/9)。3.1.5 继续暂缓发布；恢复时可按[原有四项功能](<3.1.5 发布功能计划.md>)独立交付。
+2026-12-02 决定将整套日语功能独立维护，发布版本和日期待定。[App 与服务草稿 PR #81](https://github.com/chending0418-ship-it/baseballMaster/pull/81) 保存在 `codex/ios/315-japanese`，官网配套改动保存在[独立草稿 PR #9](https://github.com/chending0418-ship-it/baseballmaster.cc/pull/9)。12 月 3 日确认，日语候选独立排期，3.1.5 排除日语并继续暂缓发布。本次发布范围以[3.1.5 发布草稿 PR #80](https://github.com/chending0418-ship-it/baseballMaster/pull/80) 为准。
 
 ## 产品范围
 
