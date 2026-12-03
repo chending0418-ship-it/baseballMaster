@@ -2278,6 +2278,7 @@ struct ObservedGameLineupView: View {
 
     @State private var draggingPlayerID: UUID?
     @State private var showConfirmation = false
+    @State private var scheduleDeskKey: ScheduleMatchKey?
     @State private var showGame = false
     @State private var showScheduledCreated = false
     @State private var createdGameID: UUID?
@@ -2374,7 +2375,7 @@ struct ObservedGameLineupView: View {
             if let scheduledGameID {
                 if let savedMessage { Text(savedMessage).font(.footnote).foregroundStyle(BMTheme.green) }
                 Button("保存赛前阵容") {
-                    if store.saveScheduledLineups(id: scheduledGameID, rules: rules, awayLineup: awayAssignments, homeLineup: homeAssignments) {
+                    if saveLineups(for: scheduledGameID) {
                         savedMessage = "双方阵容已保存，可继续调整或稍后开赛"
                     }
                 }
@@ -2384,6 +2385,17 @@ struct ObservedGameLineupView: View {
                 .padding(.horizontal, BMTheme.horizontalPadding)
             }
             Button(startImmediately ? "确认双方阵容并开始记录" : "确认双方阵容并创建比赛") {
+                if let scheduledGameID {
+                    guard let game = store.games.first(where: { $0.id == scheduledGameID }) else {
+                        store.actionErrorMessage = String(localized: "比赛安排已变化，请返回比赛安排核对。")
+                        return
+                    }
+                    if let key = store.scheduleKey(game) {
+                        guard saveLineups(for: scheduledGameID) else { return }
+                        scheduleDeskKey = key
+                        return
+                    }
+                }
                 showConfirmation = true
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -2471,9 +2483,22 @@ struct ObservedGameLineupView: View {
         } message: {
             Text(publicationMessage ?? "双方阵容已保存，可从比赛首页的“即将进行”中继续调整并开赛。")
         }
+        .navigationDestination(isPresented: Binding(
+            get: { scheduleDeskKey != nil },
+            set: { if !$0 { scheduleDeskKey = nil } }
+        )) {
+            if let scheduleDeskKey {
+                ScheduleScoringDesk(key: scheduleDeskKey, useSavedPregameLineup: true)
+            }
+        }
         .navigationDestination(isPresented: $showGame) {
             ScorekeepingView(showsGameHomeButton: true)
         }
+    }
+
+    private func saveLineups(for gameID: UUID) -> Bool {
+        savedMessage = nil
+        return store.saveScheduledLineups(id: gameID, rules: rules, awayLineup: awayAssignments, homeLineup: homeAssignments)
     }
 
     private func editableObservedLineup(
@@ -2577,6 +2602,8 @@ struct ObservedGameLineupView: View {
                         } label: {
                             Image(systemName: "chevron.down")
                         }
+                        .accessibilityLabel("下移\(player.name)的棒次")
+                        .accessibilityIdentifier("lineup-move-down-\(role)-\(index)")
                         .disabled(index == assignments.wrappedValue.count - 1)
                     }
                     .buttonStyle(.borderless)

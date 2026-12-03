@@ -3339,11 +3339,21 @@ final class GameStore: ObservableObject {
 
     @discardableResult
     func saveScheduledLineups(id: UUID, rules: GameRules, awayLineup: [LineupAssignment], homeLineup: [LineupAssignment]) -> Bool {
-        guard !requiresDataRecovery, let index = games.firstIndex(where: { $0.id == id && $0.status == .scheduled }) else { return false }
+        guard !requiresDataRecovery else {
+            actionErrorMessage = String(localized: "本机资料需要恢复，无法保存赛前阵容。")
+            return false
+        }
+        guard let index = games.firstIndex(where: { $0.id == id && $0.status == .scheduled }) else {
+            actionErrorMessage = String(localized: "比赛安排已变化，请返回比赛安排核对。")
+            return false
+        }
         var stored = games[index]
         let away = stored.isObservation ? opponentTeam(withID: stored.state.awayTeam.id) : (stored.isHome ? opponentTeam(withID: stored.state.awayTeam.id) : team(withID: stored.state.awayTeam.id))
         let home = stored.isObservation ? opponentTeam(withID: stored.state.homeTeam.id) : (stored.isHome ? team(withID: stored.state.homeTeam.id) : opponentTeam(withID: stored.state.homeTeam.id))
-        guard let away, let home else { return false }
+        guard let away, let home else {
+            actionErrorMessage = String(localized: "未找到双方球队名单，无法保存赛前阵容。")
+            return false
+        }
         if let error = lineupValidationMessage(awayLineup, team: away, rules: rules) ?? lineupValidationMessage(homeLineup, team: home, rules: rules) {
             actionErrorMessage = error; return false
         }

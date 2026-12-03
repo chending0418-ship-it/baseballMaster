@@ -13,6 +13,7 @@ struct ScheduleScoringDesk: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var store: GameStore
     let key: ScheduleMatchKey
+    @State private var needsSavedPregameLineup: Bool
     @State private var status: ScheduleScoringStatus?
     @State private var members: [SharedTeamMember] = []
     @State private var editingAssignment = false
@@ -23,6 +24,11 @@ struct ScheduleScoringDesk: View {
     @State private var edit: RemoteLineupEdit?
     @State private var message: String?
     @State private var busy = false
+
+    init(key: ScheduleMatchKey, useSavedPregameLineup: Bool = false) {
+        self.key = key
+        _needsSavedPregameLineup = State(initialValue: useSavedPregameLineup)
+    }
 
     private var admin: Bool { store.teamSharing.teams.first(where: { $0.id == key.team })?.role == .admin }
     private var local: StoredGame? { store.games.first { $0.id == key.game && $0.schedulePublication?.teamID == key.team } }
@@ -72,11 +78,13 @@ struct ScheduleScoringDesk: View {
             Button("刷新岗位") { perform {} }
         }
         .navigationTitle("本场记录岗位")
-        .disabled(busy)
+        .disabled(busy || (needsSavedPregameLineup && message == nil))
         .task(id:scenePhase) {
             guard scenePhase == .active else { return }
             repeat {
-                if !busy && edit == nil && !editingAssignment { await refresh() }
+                if !busy && edit == nil && !editingAssignment && !(needsSavedPregameLineup && message != nil) {
+                    await refresh()
+                }
                 do { try await Task.sleep(nanoseconds:4_000_000_000) } catch { return }
             } while !Task.isCancelled
         }
@@ -169,8 +177,28 @@ struct ScheduleScoringDesk: View {
     }
 
     private func refresh() async {
-        do { status = try await store.scoringStatus(key) }
-        catch { if case TeamServiceError.response = error { status = nil }; message = error.localizedDescription }
+        do {
+            var current = try await store.scoringStatus(key)
+            if needsSavedPregameLineup, let local, local.status == .scheduled,
+               ScheduleField(local, pregame: true) != current.frame {
+                if current.access.canPrepare == true {
+                    try await store.prepareScoring(key, status: current)
+                    current = try await store.scoringStatus(key)
+                } else {
+                    message = String(localized: "调整已保存在本机。球队的开赛阵容由有权限的记录员确认。")
+                }
+            }
+            needsSavedPregameLineup = false
+            status = current
+        } catch {
+            guard !Task.isCancelled else { return }
+            if needsSavedPregameLineup {
+                message = String(localized: "赛前阵容已保存在本机。") + error.localizedDescription
+            } else {
+                if case TeamServiceError.response = error { status = nil }
+                message = error.localizedDescription
+            }
+        }
     }
 
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
