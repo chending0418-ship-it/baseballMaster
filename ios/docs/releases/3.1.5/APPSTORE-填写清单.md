@@ -2,6 +2,7 @@
 
 2026-12-02 暂缓发布，恢复日期待定。12 月 3 日已将球队赛程的阵容入口修复补入更新说明。Bundle ID 为 `com.jasonchen.baseballmaster`。已上传的 Build 1、2 留作历史试测，新提交使用整合后的归档与构建号。
 
+- 本版使用现有商店语言。日语商店文案和截图随独立日语候选另行安排。
 - 「此版本的新增内容」取 [简体中文更新说明](whats-new-zh-Hans.txt)。
 - 「App 审核信息 → 备注」取 [中文审核备注](review-notes-zh-Hans.txt) 或 [英文审核备注](review-notes-en.txt)。
 - 12 月 2 日已更新并从公网核对单场报告的保存与队内访问说明。恢复送审后仍需核对 App Store Connect 隐私问卷。[中文隐私政策](https://baseballmaster.cc/scorekeeper/privacy.html#game-analysis) · [英文隐私政策](https://baseballmaster.cc/scorekeeper/privacy-en.html#game-analysis)
