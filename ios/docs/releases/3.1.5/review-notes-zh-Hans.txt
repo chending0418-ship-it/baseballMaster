@@ -12,5 +12,7 @@ Bundle ID：com.jasonchen.baseballmaster
 
 共享球队及固定转播源：在「球队 → 球队共享」新建测试球队。在共享球队的「转播源」页可取用四条固定链接，分别显示比分与投手、当前打者、客队阵容和主队阵容。选定比赛后，可在浏览器打开链接验证。临时文字直播另行分享。功能不含视频或音频直播。
 
+单场文字直播支持逐人技术统计。用本版 App 为一场正式比赛开启单场文字直播，在浏览器打开分享链接，点「本场技术统计」选择主客队及打击、投球或守备。记录安打或撤销后，页面会在下一次自动刷新时显示最新统计。
+
 支持：https://baseballmaster.cc/scorekeeper/support.html
 隐私政策：https://baseballmaster.cc/scorekeeper/privacy.html

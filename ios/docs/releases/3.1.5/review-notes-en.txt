@@ -12,5 +12,7 @@ Pitcher limits: When creating a game, enable the individual pitcher pitch limit 
 
 Shared teams and fixed broadcast sources: Create a sample team under Teams > Team Sharing (球队 → 球队共享). The shared team's Broadcast Sources (转播源) page offers four fixed links for score/pitcher, current batter, away lineup, and home lineup. Select a game and open the links in a browser. Temporary text play-by-play uses a separate link. These views have no audio or video stream.
 
+To check live player statistics, start a single-game text broadcast in an official game using this build. Open the shared link in a browser and select 本场技术统计. Choose a team and Batting, Pitching, or Fielding. Record a hit or undo it in the app and the figures update on the next refresh.
+
 Support: https://baseballmaster.cc/scorekeeper/support-en.html
 Privacy: https://baseballmaster.cc/scorekeeper/privacy-en.html
