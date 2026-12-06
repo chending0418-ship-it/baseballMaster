@@ -240,3 +240,63 @@ test('2.3 slow pitch rule choices and actual counts survive the public projectio
     const invalid=structuredClone(state); change(invalid.rules); assert.equal((await a.create(invalid)).status, 400);
   }
 });
+
+test('public reads reconcile a stale leadoff hitter using the active half and player identity', async t => {
+  const a = await setup(t);
+  const state = uiSnapshot();
+  const visitor = state.away.lineup[3];
+  const homeLeadoff = state.home.lineup[0];
+  homeLeadoff.player.number = visitor.player.number;
+  state.batter = homeLeadoff.player;
+  state.batterOrder = 1;
+  const current = state.entries.at(-1);
+  const created = await a.create(state);
+  const path = '/api/sessions/' + created.data.code;
+  async function readChanged() {
+    state.revision++;
+    assert.equal((await a.request('PUT', path, state)).status, 200);
+    return (await a.request('GET', path, undefined, null)).data.snapshot;
+  }
+  function expectBatter(view, slot) {
+    assert.deepEqual(view.batter, slot?.player ?? null);
+    assert.equal(view.batterOrder, slot?.order ?? null);
+  }
+  const original = (await a.request('GET', path, undefined, null)).data.snapshot;
+  expectBatter(original, visitor);
+  assert.deepEqual(original.nextBatters.map(row => row.order), [5, 6]);
+  assert.equal(original.batterStats, null);
+
+  delete current.order;
+  expectBatter(await readChanged(), visitor);
+  current.inning--;
+  expectBatter(await readChanged(), null);
+
+  current.inning = state.inning;
+  state.isTop = current.isTop = false;
+  const homeSixth = state.home.lineup[5];
+  current.player = homeSixth.player;
+  current.order = homeSixth.order;
+  state.batter = state.away.lineup[0].player;
+  expectBatter(await readChanged(), homeSixth);
+
+  state.batter = homeLeadoff.player;
+  expectBatter(await readChanged(), homeSixth);
+  current.status = 'completed';
+  expectBatter(await readChanged(), homeLeadoff);
+  current.status = 'current';
+  current.player = homeLeadoff.player;
+  current.order = 1;
+  expectBatter(await readChanged(), homeLeadoff);
+
+  // If a known defensive player is supplied but the evidence is absent or
+  // ambiguous, suppress the card rather than choosing by name or jersey number.
+  state.batter = state.away.lineup[0].player;
+  state.away.lineup[0].order = null;
+  state.currentAppearanceID = null;
+  const unknown = await readChanged();
+  expectBatter(unknown, null);
+  assert.deepEqual(unknown.nextBatters, []);
+  state.currentAppearanceID = current.appearanceID;
+  current.order = 3;
+  expectBatter(await readChanged(), null);
+});
