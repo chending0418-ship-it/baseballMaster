@@ -1,9 +1,10 @@
 # 棒球比赛记录大师 · Android 当前入口
 
-更新于 2026-11-26。本文件是 Android 唯一现行状态入口。
+更新于 2026-12-06。本文件是 Android 唯一现行状态入口。
 
 | 项目 | 当前依据 |
 | --- | --- |
+| 下一开发版本 | **0.8.7（Build 34），暂缓发布。** 单场记分端支持向观众同步双方逐人打击、投球和守备失误，详见[0.8.7 发布功能计划](<plans/0.8.7 发布功能计划.md>)。 |
 | 0.8.6 版本验收 | **Build 33**。Android 可管阵容、记局面或接任局面员。已在模拟器实录 iOS 管阵容／Android 记局面、双 Android 换投与交接，以及 iOS → Android → iOS 逐球历史往返。覆盖 Build 32 后保留原有比赛和球队。[版本计划与验收](<plans/0.8.6 发布功能计划.md#android-build33>) · [签名 APK](../../output/releases/android/0.8.6/build33/BaseballMaster-Android-0.8.6-build33.apk) · [微信单图《分工协作记录》](../../output/marketing/0.8.6/wechat/2026-11-24/build33/Android-0.8.6-分工协作记录.png) · [iOS 与 Android 共用微信宣传图](../../output/marketing/ios-3.1.4-android-0.8.6/wechat/iOS-Android-分工协作记录.png) |
 | 官网分发 | **0.8.6（Build 33）**，北京时间 2026-11-26 15:34 发布。产品页首屏和下载区均指向同一签名包，公网整包 SHA-256 已核对。原 Build 31 直链仍可用。[官网下载](https://baseballmaster.cc/scorekeeper#download) · [签名 APK](https://baseballmaster.cc/assets/android/0.8.6-build33/BaseballMaster-Android-0.8.6-build33.apk) · [SHA-256](https://baseballmaster.cc/assets/android/0.8.6-build33/SHA256SUMS.txt) · [分发记录](<plans/0.8.6 发布功能计划.md#website-build33>) |
 | 0.8.5 验收 | 239 项已逐条登记证据、适用构建及分期。Build 30 完成球队赛程双向联调，Build 31 完成在线比赛分析及四路球队固定 OBS 转播源联调。347 项 JVM 测试通过。按用户要求使用模拟器。[版本计划与实拍](<plans/0.8.5 发布功能计划.md>) · [PR #69](https://github.com/chending0418-ship-it/baseballMaster/pull/69) |

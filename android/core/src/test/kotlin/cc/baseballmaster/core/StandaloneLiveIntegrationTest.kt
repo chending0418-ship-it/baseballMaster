@@ -49,6 +49,12 @@ class StandaloneLiveIntegrationTest {
                 val binding=storage.rows.single();assertEquals(g.revision,binding.ackRevision);assertNotNull(live.url(g.id));assertFalse(binding.toString().contains(binding.token))
                 val read=server.status(binding.code!!);assertEquals(200,read.first)
                 val projection=read.second!!.getValue("snapshot").jsonObject
+                val box = projection.getValue("boxScore").jsonObject
+                val batters = box.getValue("away").jsonArray
+                assertEquals(g.awayOrder!!.size, batters.size)
+                val pitchers = box.getValue("home").jsonArray.mapNotNull { it.jsonObject["pitching"] }
+                if (mode == GameMode.coachPitch) assertTrue(pitchers.isEmpty())
+                else assertEquals(1, pitchers.single().jsonObject.getValue("pitches").jsonPrimitive.int)
                 assertEquals(mode.name,projection.getValue("mode").jsonPrimitive.content)
                 assertEquals("00",projection.getValue("away").jsonObject.getValue("lineup").jsonArray.first().jsonObject.getValue("player").jsonObject.getValue("number").jsonPrimitive.content)
                 assertFalse(projection.keys.any {it in setOf("journal","checkpoint","correctionRevisions","token","homeTeam","awayTeam","appleSourceID")})
@@ -57,6 +63,81 @@ class StandaloneLiveIntegrationTest {
                 live.close(g.id);live.synchronize(mapOf(g.id to g));assertTrue(storage.rows.isEmpty());assertEquals(404,server.status(binding.code).first)
             }
             assertEquals(0,server.change())
+        }
+    }
+
+    @Test(timeout=30000) fun upgradedPublisherKeepsExistingLinkAndPublishesStatsOnNextPlay() {
+        Service().use { server ->
+            var g = game()
+            val old = LiveProjection.create(g)
+            val token = "12".repeat(32)
+            val request = UUID.randomUUID().toString()
+            val created = requireNotNull(server.transport.send("POST", null, token, buildJsonObject {
+                put("requestID", request); put("createdAt", server.now); put("snapshot", old)
+            }))
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(old.toString().toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val vault = Memory()
+            vault.rows = listOf(LiveBinding(gameID = g.id, requestID = request, createdAt = server.now, token = token,
+                code = created.code, ackRevision = g.revision, ackDigest = digest))
+            val live = StandaloneLive(vault, server.transport, { server.now })
+            live.synchronize(mapOf(g.id to g))
+            assertFalse(vault.rows.single().blocked)
+            assertEquals(digest, vault.rows.single().ackDigest)
+            g = MatchEngine.apply(g, Command("play", outcome = Outcome.single, at = server.now + 1))
+            live.synchronize(mapOf(g.id to g))
+            fun readBox() = server.status(created.code).second!!.getValue("snapshot").jsonObject.getValue("boxScore").jsonObject
+            val box = readBox()
+            val first = box.getValue("away").jsonArray.first().jsonObject
+            val pitcher = box.getValue("home").jsonArray.mapNotNull { it.jsonObject["pitching"] }.single().jsonObject
+            assertEquals(1, first.getValue("batting").jsonObject.getValue("hits").jsonPrimitive.int)
+            assertEquals(1, pitcher.getValue("hits").jsonPrimitive.int)
+            assertEquals(1, pitcher.getValue("pitches").jsonPrimitive.int)
+            assertEquals(0, first.getValue("errors").jsonPrimitive.int)
+            g = MatchEngine.undo(g)
+            live.synchronize(mapOf(g.id to g))
+            val corrected = readBox()
+            val batterAfterUndo = corrected.getValue("away").jsonArray.first().jsonObject.getValue("batting").jsonObject
+            val pitcherAfterUndo = corrected.getValue("home").jsonArray.mapNotNull { it.jsonObject["pitching"] }.single().jsonObject
+            assertEquals(0, batterAfterUndo.getValue("hits").jsonPrimitive.int)
+            assertEquals(0, pitcherAfterUndo.getValue("hits").jsonPrimitive.int)
+            assertEquals(0, pitcherAfterUndo.getValue("pitches").jsonPrimitive.int)
+            assertEquals(created.code, vault.rows.single().code)
+            assertEquals(g.revision, vault.rows.single().ackRevision)
+        }
+    }
+
+    @Test(timeout=30000) fun publishedRowsRetainPitchersAndFollowFieldingErrorCorrections() {
+        Service().use { server ->
+            var g = game()
+            val starter = g.pitcher.id
+            val reliever = g.home.players[9].id
+            val unused = g.home.players.last().id
+            val shortstop = requireNotNull(g.homePositions?.get(6))
+            val vault = Memory()
+            val live = StandaloneLive(vault, server.transport, { server.now })
+            live.start(g)
+            fun homeRows(): Map<String, JsonObject> {
+                live.synchronize(mapOf(g.id to g))
+                val code = requireNotNull(vault.rows.single().code)
+                val published = requireNotNull(server.status(code).second).getValue("snapshot").jsonObject
+                return published.getValue("boxScore").jsonObject.getValue("home").jsonArray
+                    .map { it.jsonObject }.associateBy { it.getValue("player").jsonObject.getValue("id").jsonPrimitive.content }
+            }
+
+            g = MatchEngine.apply(g, Command("pitch", pitch = PitchAction.ball, at = server.now))
+            g = MatchEngine.apply(g, Command("pitcher", playerID = reliever, at = server.now + 1))
+            g = MatchEngine.apply(g, Command("play", outcome = Outcome.error, fielding = Fielding(errorPosition = 6), at = server.now + 2))
+            val scored = homeRows()
+            assertEquals(1, scored.getValue(starter).getValue("pitching").jsonObject.getValue("pitches").jsonPrimitive.int)
+            assertEquals(1, scored.getValue(reliever).getValue("pitching").jsonObject.getValue("pitches").jsonPrimitive.int)
+            assertEquals(1, scored.getValue(shortstop).getValue("errors").jsonPrimitive.int)
+            assertFalse(unused in scored)
+
+            g = MatchEngine.undo(g)
+            val corrected = homeRows()
+            assertEquals(0, corrected.getValue(shortstop).getValue("errors").jsonPrimitive.int)
+            assertEquals(0, corrected.getValue(reliever).getValue("pitching").jsonObject.getValue("pitches").jsonPrimitive.int)
         }
     }
 
