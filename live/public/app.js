@@ -3,7 +3,7 @@ const BASE = '/livestreaming/novideo';
 const $ = id => document.getElementById(id);
 const code = location.pathname.split('/').filter(Boolean)[2]?.toUpperCase();
 let snapshot, metadata, pending, revision, timer, stopped = false, visibleHalves = 4, clockOffset = 0, inFlight = false, networkFailed = false;
-let view = 'live', lineupTeam = 'away', liveScroll = 0;
+let view = 'live', lineupTeam = 'away', statsTeam = 'away', liveScroll = 0;
 const text = (id, value) => { $(id).textContent = value; };
 const node = (tag, value, className) => { const el = document.createElement(tag); if (value !== undefined) el.textContent = value; if (className) el.className = className; return el; };
 // Point selection describes the recorder's input, not a location spectators can interpret.
@@ -74,6 +74,109 @@ function renderLineups(s) {
     tr.append(name, node('td', row.position)); return tr;
   }));
 }
+const statColumns = {
+  batting: ['PA', 'H', 'AVG', 'OBP', 'SLG', 'OPS', 'BB', 'SO'],
+  pitching: ['BF', 'SO', 'PitchCount', 'TS', 'S%', 'BB', 'R', 'H', 'ER', 'ERA', 'WHIP'],
+  fielding: ['E']
+};
+let statsKind = 'batting';
+
+function battingMetrics(row) {
+  const b = row.batting || {};
+  const average = b.atBats > 0 ? b.hits / b.atBats : NaN;
+  const denominator = b.atBats + b.walks + b.hitByPitch + (row.sacrificeFlies ?? NaN);
+  const obp = denominator > 0 ? (b.hits + b.walks + b.hitByPitch) / denominator : NaN;
+  const bases = b.hits + b.doubles + 2 * b.triples + 3 * b.homeRuns;
+  const slg = b.atBats > 0 ? bases / b.atBats : NaN;
+  const rate = value => Number.isFinite(value) ? value.toFixed(3).replace(/^0\./, '.') : null;
+  return { PA: b.plateAppearances, H: b.hits, AVG: rate(average), OBP: rate(obp), SLG: rate(slg),
+    OPS: rate(obp + slg), BB: b.walks, SO: b.strikeouts };
+}
+
+function pitchingMetrics(row) {
+  const p = row.pitching;
+  return { BF: p.battersFaced, SO: p.strikeouts, PitchCount: p.pitches, TS: p.strikes,
+    'S%': p.pitches > 0 && p.strikes != null ? (100 * p.strikes / p.pitches).toFixed(1) + '%' : null,
+    BB: p.walks, R: p.runs, H: p.hits, ER: p.earnedRuns,
+    ERA: p.outsRecorded > 0 ? (p.earnedRuns * 21 / p.outsRecorded).toFixed(2) : null,
+    WHIP: p.outsRecorded > 0 ? ((p.walks + p.hits) * 3 / p.outsRecorded).toFixed(2) : null };
+}
+
+function legacyStatRows(s, team) {
+  const battingSide = s.isTop ? 'away' : 'home';
+  const rows = new Map((s[team].lineup || []).map(row => [row.player.id, { player: row.player }]));
+  function include(person, field, line) {
+    const row = rows.get(person.id) || { player: person };
+    row[field] = line;
+    rows.set(person.id, row);
+  }
+  if (!s.isFinal && team === battingSide && s.batter && s.batterStats) {
+    include(s.batter, 'batting', s.batterStats);
+  }
+  if (team !== battingSide && s.pitcher && s.pitchCount != null && s.mode !== 'coachPitch') {
+    include(s.pitcher, 'pitching', { pitches: s.pitchCount });
+  }
+  return [...rows.values()];
+}
+
+function renderStatTable(kind, rows, emptyText) {
+  const columns = statColumns[kind];
+  const table = $(kind + '-table');
+  const empty = $(kind + '-empty');
+  table.parentElement.hidden = !rows.length;
+  empty.hidden = !!rows.length;
+  empty.textContent = emptyText;
+  if (!rows.length) { table.replaceChildren(); return; }
+  const head = node('thead'), header = node('tr');
+  for (const label of ['Player', ...columns]) {
+    const th = node('th', label); th.scope = 'col'; header.append(th);
+  }
+  head.append(header);
+  const body = node('tbody');
+  for (const row of rows) {
+    const tr = node('tr'), name = node('th', player(row.player)); name.scope = 'row'; tr.append(name);
+    const metrics = kind === 'batting' ? battingMetrics(row)
+      : kind === 'pitching' ? pitchingMetrics(row) : { E: row.errors };
+    for (const key of columns) tr.append(node('td', metrics[key] ?? '—'));
+    body.append(tr);
+  }
+  table.replaceChildren(head, body);
+}
+
+function renderStats(s) {
+  for (const team of ['away', 'home']) {
+    const button = $('stats-' + team);
+    button.textContent = (team === 'away' ? '客队 · ' : '主队 · ') + s[team].name;
+    button.setAttribute('aria-pressed', String(team === statsTeam));
+  }
+  const rows = s.boxScore?.[statsTeam] ?? legacyStatRows(s, statsTeam);
+  const notice = !s.boxScore ? '记分端尚未提供完整逐人统计。横线表示未提供的数据。'
+    : !s.boxScore.isComplete ? '部分记录待确认，统计可能调整。' : '';
+  text('stats-notice', notice); $('stats-notice').hidden = !notice;
+  for (const kind of Object.keys(statColumns)) {
+    $('stat-' + kind).setAttribute('aria-pressed', String(statsKind === kind));
+    $(kind + '-section').hidden = statsKind !== kind;
+  }
+  if (statsKind === 'pitching') {
+    const empty = s.mode === 'coachPitch' ? '教练投球模式不计个人投球数据'
+      : s.boxScore ? '本队暂无投手记录' : '记分端尚未提供本队投手数据';
+    renderStatTable('pitching', rows.filter(row => row.pitching), empty);
+  } else {
+    renderStatTable(statsKind, rows, '暂无上场球员数据');
+  }
+
+}
+
+// A pregame side swap may leave an empty appearance for the now-fielding team.
+function isAbandonedOpeningAppearance(entry, snapshot) {
+  if (entry.kind !== 'appearance' || entry.inning !== 1 || !entry.isTop
+      || entry.status !== 'current' || !entry.appearanceID || entry.appearanceID === snapshot.currentAppearanceID
+      || entry.order != null || entry.situation != null || !Array.isArray(entry.details) || entry.details.length
+      || !entry.player?.id) return false;
+  const appearsIn = side => side?.lineup?.some(row => row.player?.id === entry.player.id);
+  return appearsIn(snapshot.home) === true && appearsIn(snapshot.away) === false;
+}
+
 function render(s) {
   const open = new Set([...document.querySelectorAll('details[open]')].map(e => e.id));
   const anchor = view === 'live' && window.scrollY > 0 ? [...document.querySelectorAll('.entry')].find(e => e.getBoundingClientRect().top >= 0 && e.getBoundingClientRect().top < innerHeight && e.getBoundingClientRect().height > 0) : null;
@@ -117,7 +220,7 @@ function render(s) {
   } else { next.append(node('span', '待打未记录')); next.setAttribute('aria-label', '后两位待打未记录'); }
   text('notice', s.notice); $('notice').hidden = !s.notice;
   const groups = new Map();
-  for (const entry of s.entries) { if (s.hasStarted === false && entry.status === 'current') continue; const k = halfKey(entry); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(entry); }
+  for (const entry of s.entries) { if ((s.hasStarted === false && entry.status === 'current') || isAbandonedOpeningAppearance(entry, s)) continue; const k = halfKey(entry); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(entry); }
   const currentKey = halfKey(s); if (!groups.has(currentKey)) groups.set(currentKey, []);
   const halves = [...groups.entries()].sort((a, b) => { const order = k => Number(k.split('-')[0]) * 2 + (k.endsWith('bottom') ? 1 : 0); return order(b[0]) - order(a[0]); });
   $('half-select').replaceChildren(...halves.map(([k, entries]) => { const option = node('option', entries.length ? halfName(entries[0]) : halfName(s)); option.value = k; return option; }));
@@ -149,7 +252,9 @@ function render(s) {
     return section;
   }));
   $('more').hidden = visibleHalves >= halves.length;
-  renderLineups(s); updateClock();
+  renderLineups(s);
+  if (view === 'stats') renderStats(s);
+  updateClock();
   if (anchorID && $(anchorID) && view === 'live') window.scrollBy(0, $(anchorID).getBoundingClientRect().top - anchorTop);
 }
 function showPending() { if (pending) { render(pending); pending = null; } $('updates').hidden = true; }
@@ -167,6 +272,7 @@ function connection() {
   $('live-dot').classList.toggle('stale', networkFailed || stale); $('live-dot').setAttribute('aria-label', state);
   text('synced', `最近同步 ${time(metadata.lastSeen)}`);
   text('lineup-synced', `最近同步 ${time(metadata.lastSeen)}${networkFailed || stale ? ' · ' + state : ''}`);
+  if (view === 'stats') text('stats-synced', state + ' · 最近同步 ' + time(metadata.lastSeen));
   text('expiry', snapshot?.isFinal ? `本场直播将于 ${new Date(metadata.expiresAt).toLocaleString('zh-CN')} 删除，不保留回放。` : '记分设备连续一小时未同步时，直播也会自动关闭。');
   updateClock();
 }
@@ -191,6 +297,21 @@ $('more').addEventListener('click', () => { visibleHalves += 4; render(snapshot)
 $('half-select').addEventListener('change', e => { const value = e.target.value; visibleHalves = 999; render(snapshot); $('half-select').value = value; $('half-' + value)?.scrollIntoView({behavior:'smooth'}); });
 $('open-lineups').addEventListener('click', () => { showPending(); liveScroll = window.scrollY; view = 'lineups'; $('live-view').hidden = true; $('lineup-view').hidden = false; renderLineups(snapshot); window.scrollTo(0,0); $('close-lineups').focus({preventScroll:true}); });
 $('close-lineups').addEventListener('click', () => { view = 'live'; $('lineup-view').hidden = true; $('live-view').hidden = false; window.scrollTo(0,liveScroll); $('open-lineups').focus({preventScroll:true}); });
+$('open-stats')?.addEventListener('click', () => {
+  showPending(); liveScroll = window.scrollY; view = 'stats';
+  $('live-view').hidden = true; $('stats-view').hidden = false;
+  renderStats(snapshot); connection(); window.scrollTo(0, 0); $('close-stats').focus({ preventScroll: true });
+});
+$('close-stats')?.addEventListener('click', () => {
+  view = 'live'; $('stats-view').hidden = true; $('live-view').hidden = false;
+  window.scrollTo(0, liveScroll); $('open-stats').focus({ preventScroll: true });
+});
+for (const team of ['away', 'home']) {
+  $('stats-' + team)?.addEventListener('click', () => { statsTeam = team; renderStats(snapshot); });
+}
+for (const kind of Object.keys(statColumns)) {
+  $('stat-' + kind)?.addEventListener('click', () => { statsKind = kind; renderStats(snapshot); });
+}
 for (const tab of document.querySelectorAll('[data-team]')) {
   tab.addEventListener('click', () => { lineupTeam = tab.dataset.team; renderLineups(snapshot); });
   tab.addEventListener('keydown', e => { if (['ArrowLeft','ArrowRight'].includes(e.key)) { e.preventDefault(); lineupTeam = lineupTeam === 'away' ? 'home' : 'away'; renderLineups(snapshot); $(lineupTeam + '-tab').focus(); } });

@@ -3063,7 +3063,7 @@ extension GameStoreTests {
         let (data, response) = try await URLSession.shared.data(from: url)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, file: file, line: line)
         let published = try JSONDecoder().decode(LiveReadEnvelope.self, from: data).snapshot
-        XCTAssertEqual(published, LiveSnapshot(saved), file: file, line: line)
+        XCTAssertEqual(published, LiveSnapshot(saved, includeBoxScore: true), file: file, line: line)
         XCTAssertEqual(Set(published.entries.map(\.id)).count, published.entries.count, file: file, line: line)
         return published
     }
@@ -3264,7 +3264,7 @@ extension GameStoreTests {
         let payload = try JSONDecoder().decode(LiveSnapshot.self, from: XCTUnwrap(network.calls.last { $0.method == "PUT" }?.body))
         XCTAssertEqual(payload.batterOrder, 5); XCTAssertEqual(payload.batter?.name, "重启后更正")
         XCTAssertEqual(payload.batter?.number, "00")
-        XCTAssertEqual(payload, LiveSnapshot(try XCTUnwrap(reopened.activeStoredGame)))
+        XCTAssertEqual(payload, LiveSnapshot(try XCTUnwrap(reopened.activeStoredGame), includeBoxScore: true))
         XCTAssertEqual(reopened.liveBroadcasts.binding(for: id)?.ackRevision, reopened.activeStoredGame?.revision)
     }
 }
@@ -4472,6 +4472,25 @@ extension GameStoreTests {
         XCTAssertNil(old.entries.first?.situation); XCTAssertNil(old.entries.first?.details.first?.situation)
     }
 
+    func testLiveBoxScoreFollowsScoringAndUndoAndExcludesUnusedBench() throws {
+        let store = v11Store()
+        func box() throws -> LiveSnapshot.BoxScore {
+            try XCTUnwrap(LiveSnapshot(XCTUnwrap(store.activeStoredGame), includeBoxScore: true).boxScore)
+        }
+        let initial = try box()
+        XCTAssertEqual(initial.away.count, store.game.awayBattingOrderIDs.count)
+        XCTAssertGreaterThan(store.game.awayTeam.players.count, initial.away.count)
+        store.recordPitch(.ball)
+        XCTAssertEqual(try box().home.compactMap(\.pitching).map(\.pitches), [1])
+        XCTAssertTrue(store.applyPlay(.single))
+        XCTAssertEqual(try box().away.first?.batting.hits, 1)
+        XCTAssertEqual(try box().home.compactMap(\.pitching).first?.hits, 1)
+        store.undo()
+        XCTAssertEqual(try box().away.first?.batting.hits, 0)
+        XCTAssertEqual(try box().home.compactMap(\.pitching).first?.hits, 0)
+        XCTAssertNil(LiveSnapshot(try XCTUnwrap(store.activeStoredGame)).boxScore)
+    }
+
     func testV22LiveProjectionUpgradePersistsBeforePublishAndFailedSaveKeepsOldLink() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("V22LiveUpgrade-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -4495,7 +4514,7 @@ extension GameStoreTests {
         XCTAssertEqual(GameStore(persistenceURL: url).activeStoredGame?.revision, store.activeStoredGame?.revision)
         XCTAssertEqual(store.game, saved.state)
         let payload = try JSONDecoder().decode(LiveSnapshot.self, from: XCTUnwrap(network.calls.last?.body))
-        XCTAssertEqual(payload, LiveSnapshot(try XCTUnwrap(store.activeStoredGame)))
+        XCTAssertEqual(payload, LiveSnapshot(try XCTUnwrap(store.activeStoredGame), includeBoxScore: true))
         await manager.synchronize()
         XCTAssertEqual(network.calls.filter { $0.method == "PUT" }.count, 1, "Upgrade must happen only once")
     }

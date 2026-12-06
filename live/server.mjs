@@ -38,10 +38,28 @@ const optional = (value, check) => value === undefined || value === null || chec
 const publicPerson = p => p && person(p) && keys(p, ['id', 'name', 'number']);
 const bases = list => Array.isArray(list) && list.length <= 3 && new Set(list).size === list.length && list.every(b => int(b, 1, 3));
 const situation = s => keys(s, ['balls', 'strikes', 'outs', 'bases', 'halfEnded']) && int(s.balls, 0, 20) && int(s.strikes, 0, 3) && int(s.outs, 0, 3) && bases(s.bases) && typeof s.halfEnded === 'boolean';
+const battingFields = ['plateAppearances', 'atBats', 'runs', 'hits', 'doubles', 'triples', 'homeRuns', 'runsBattedIn',
+  'walks', 'hitByPitch', 'strikeouts', 'stolenBases', 'caughtStealing', 'sacrifices'];
+const pitchingFields = ['outsRecorded', 'battersFaced', 'hits', 'runs', 'earnedRuns', 'walks', 'hitByPitch',
+  'strikeouts', 'wildPitches', 'pitches', 'strikes'];
+function statLine(line, fields) {
+  return keys(line, fields) && fields.every(key => int(line[key]));
+}
+function validBoxScore(box, mode) {
+  if (!keys(box, ['away', 'home', 'isComplete']) || typeof box.isComplete !== 'boolean') return false;
+  return [box.away, box.home].every(rows => Array.isArray(rows) && rows.length <= 999
+    && rows.every(row => keys(row, ['player', 'batting', 'pitching', 'errors', 'sacrificeFlies']) && publicPerson(row.player) && row.player.id.length > 0
+      && statLine(row.batting, battingFields) && int(row.errors)
+      && optional(row.sacrificeFlies, count => int(count, 0, row.batting.sacrifices))
+      && optional(row.pitching, line => mode !== 'coachPitch' && statLine(line, pitchingFields)))
+    && new Set(rows.map(row => row.player.id)).size === rows.length);
+}
+
 // Strict, versioned public projection: never accept an entire local game/roster as a snapshot.
 export function validateSnapshot(s) {
-  reject(keys(s, ['schema', 'gameID', 'revision', 'mode', 'isFinal', 'endedAt', 'inning', 'isTop', 'balls', 'strikes', 'outs', 'home', 'away', 'batter', 'batterOrder', 'pitcher', 'pitchCount', 'appearancePitchCount', 'pitchLimit', 'bases', 'currentAppearanceID', 'notice', 'entries', 'hasStarted', 'rules', 'clock', 'batterStats', 'nextBatters']));
+  reject(keys(s, ['schema', 'gameID', 'revision', 'mode', 'isFinal', 'endedAt', 'inning', 'isTop', 'balls', 'strikes', 'outs', 'home', 'away', 'batter', 'batterOrder', 'pitcher', 'pitchCount', 'appearancePitchCount', 'pitchLimit', 'bases', 'currentAppearanceID', 'notice', 'entries', 'hasStarted', 'rules', 'clock', 'batterStats', 'nextBatters', 'boxScore']));
   reject(s.schema === 1 && str(s.gameID, 50) && int(s.revision) && ['standard', 'coachPitch', 'slowPitch'].includes(s.mode));
+  reject(optional(s.boxScore, box => validBoxScore(box, s.mode)));
   reject(typeof s.isFinal === 'boolean' && typeof s.isTop === 'boolean' && int(s.inning, 1, 999));
   reject(int(s.balls, 0, 20) && int(s.strikes, 0, 3) && int(s.outs, 0, 3));
   reject(s.endedAt === null || (Number.isFinite(s.endedAt) && s.endedAt > 0));
@@ -92,22 +110,30 @@ export function validateSnapshot(s) {
   return s;
 }
 
-// Older publishers may send the previous side's hitter during a half change.
-// Resolve only from the current half's active appearance and batting lineup.
+// Reconcile legacy publications against the identified plate appearance in this half.
 export function publicBattingSnapshot(snapshot) {
   if (snapshot.isFinal || !snapshot.batter) return snapshot;
   const batting = snapshot[snapshot.isTop ? 'away' : 'home'].lineup;
   const fielding = snapshot[snapshot.isTop ? 'home' : 'away'].lineup;
-  const supplied = snapshot.batter.id;
-  if (!batting || batting.some(row => row.order != null && row.player.id === supplied)
-      || !fielding?.some(row => row.order != null && row.player.id === supplied)) return snapshot;
+  if (!batting) return snapshot;
 
+  const suppliedID = snapshot.batter.id;
+  const suppliedInLineup = batting.some(row => row.order != null && row.player.id === suppliedID);
+  const wrongSide = !suppliedInLineup && fielding?.some(row => row.player.id === suppliedID);
+  // A legitimate leadoff hitter can reappear. Look for a different hitter only
+  // when this publication claims the first slot or demonstrably names the other team.
+  if (!wrongSide && snapshot.batterOrder !== 1) return snapshot;
   const appearance = snapshot.entries.find(entry => entry.kind === 'appearance' && entry.appearanceID != null
     && entry.appearanceID === snapshot.currentAppearanceID && entry.inning === snapshot.inning
     && entry.isTop === snapshot.isTop && ['current', 'review'].includes(entry.status));
   const lineup = batting.filter(row => row.order != null).sort((a, b) => a.order - b.order);
-  const index = lineup.findIndex(row => row.player.id === appearance?.player?.id && row.order === appearance?.order);
+  const index = lineup.findIndex(row => row.player.id === appearance?.player?.id
+    && (appearance.order == null || row.order === appearance.order));
   const current = lineup[index];
+  // A reviewed entry can already be complete. For a same-team correction require
+  // an active entry and an explicit slot. Never infer an advancement from history.
+  const confirmedLaterSlot = appearance?.status === 'current' && current && appearance.order === current.order && current.order > 1;
+  if (!wrongSide && !confirmedLaterSlot) return snapshot;
   const nextBatters = current && snapshot.nextBatters?.length && lineup.length > 1
     ? [1, 2].slice(0, lineup.length - 1).map(offset => {
       const { player, order } = lineup[(index + offset) % lineup.length];

@@ -4,6 +4,7 @@
 
 | 项目 | 当前依据 |
 | --- | --- |
+| 单场文字直播 | 12 月 6 日已上线「本场技术统计」和 #83 的赛前换边空打席修复。双方可查看 Batting、Pitching、Fielding。完整逐人统计需新版记分端，见[部署记录](../../live/deploy/2026-12-06-box-score.md)与[客户端候选条目](<plans/3.1.5 发布功能计划.md#单场观众页技术统计>) |
 | 3.1.4 功能计划 | [3.1.4 发布功能计划](<plans/3.1.4 发布功能计划.md>) 已实现指派、双人记录、赛中补员及中途交接，见[开发 PR #76](https://github.com/chending0418-ship-it/baseballMaster/pull/76)。守备传球布局已按评审图调整。[双机试测指南](releases/3.1.4/双机试测指南.md)。iPhone／iPad 双模拟器代跑得分联调通过；线上双人实录已启用并通过 iPhone／iPad 双模拟器公网验证。3.1.4（1）已上传 TestFlight，13:41 收到 Apple 回执。[测试重点](releases/3.1.4/TestFlight-测试重点.txt)。Android 联调及测试组安装另行跟踪。 |
 | 当前发布 | **用户于 2026-11-05 确认：iOS 3.1.2 已通过审核并上架**。2026-11-23 查看 App Store Connect 时已显示 iOS 3.1.3 可分发。未核对该正式版的上架时间和二进制 Build |
 | 源码配置 | 本开发分支配置为 3.1.4（Build 1）；3.1.3 Build 6 的上传回执另见下方。3.1.5 另见 [草稿 PR #57](https://github.com/chending0418-ship-it/baseballMaster/pull/57) |
@@ -20,6 +21,8 @@
 | Android | [Android CURRENT](../../android/docs/CURRENT.md)，独立版本与发布计划，不在此复制进度 |
 | 当前维护 | [文档与契约阶段一](../../docs/maintenance/2026-11-05-docs-contracts-stage1.md)，[PR #49](https://github.com/chending0418-ship-it/baseballMaster/pull/49) 已合入，两个正式工作目录已采用新布局 |
 | 共享资料 | [契约](../../contracts/README.md)、[设计与需求](../../docs/README.md)；[历史 3.1.0 计划](<plans/3.1.0 发布功能计划.md>) |
+
+2026-12-05，单场文字直播公网复现旧发布端错报防守方第一棒。上海单场直播服务已于 00:10 部署。原链接在不重新开播的情况下已显示正确打者，公网复验见[直播服务记录](../../live/deploy/2026-12-05-current-batter.md)。
 
 真实旧比赛原件核对等产品遗留继续按本版计划跟踪。上架不自动代表这些事项完成。3.1.5 的签名测试与分发状态见候选版本计划。
 

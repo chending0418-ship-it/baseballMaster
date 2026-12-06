@@ -99,7 +99,7 @@ class StandaloneLive(
         require(!game.practice && !game.isScheduled && !game.isFinal && game.home.source!="shared" && game.away.source!="shared") {"仅进行中的独立正式比赛可以开启文字直播"}
         check(storage.load().none {it.gameID==game.id}) {"本场已有直播状态，请先核对"}
         // Validate the public projection before retaining any publishing intent.
-        LiveProjection.create(game)
+        LiveProjection.create(game, includeBoxScore = true)
         val token=ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") {"%02x".format(it)}
         update(LiveBinding(gameID=game.id,createdAt=now(),token=token));messages[game.id]="正在开启直播…"
     }
@@ -129,7 +129,15 @@ class StandaloneLive(
                     save(storage.load().filterNot {it.gameID==b.gameID});messages[b.gameID]="直播已关闭，云端直播资料已删除";continue
                 }
                 requireNotNull(game)
-                val projection=LiveProjection.create(game);val digest=MessageDigest.getInstance("SHA-256").digest(projection.toString().toByteArray()).joinToString("") {"%02x".format(it)}
+                val projection = LiveProjection.create(game, includeBoxScore = true)
+                fun digestOf(snapshot: JsonObject) = MessageDigest.getInstance("SHA-256")
+                    .digest(snapshot.toString().toByteArray()).joinToString("") { "%02x".format(it) }
+                var digest = digestOf(projection)
+                if (b.ackRevision == game.revision && b.ackDigest != digest) {
+                    // Keep heartbeating a verified pre-upgrade revision until the next saved scoring change.
+                    val previous = digestOf(JsonObject(projection - "boxScore"))
+                    if (b.ackDigest == previous) digest = previous
+                }
                 if(b.code==null) {
                     val reply=requireNotNull(transport.send("POST",null,b.token,buildJsonObject {put("requestID",b.requestID);put("createdAt",b.createdAt);put("snapshot",projection)}))
                     b=b.copy(code=reply.code,closing=closing());update(b)
