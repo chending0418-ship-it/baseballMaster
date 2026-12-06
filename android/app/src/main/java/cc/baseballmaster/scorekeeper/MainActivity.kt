@@ -155,7 +155,9 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
     internal var analysisPreparation by mutableStateOf<Deferred<AnalysisSource>?>(null)
         private set
 
-    internal fun openGameAnalysis(game: Game) = prepareAnalysis { AnalysisSource.single(game) }
+    internal fun openGameAnalysis(game: Game) = prepareAnalysis {
+        AnalysisSource.single(game, sharing.session.snapshot().postgameTarget(game))
+    }
 
     internal fun openSeasonAnalysis(team: Team, year: Int, statistics: SeasonStatistics, filtered: Boolean) =
         prepareAnalysis { AnalysisSource.season(team, year, statistics, filtered) }
