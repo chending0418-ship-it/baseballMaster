@@ -74,6 +74,16 @@ function renderLineups(s) {
     tr.append(name, node('td', row.position)); return tr;
   }));
 }
+// A pregame side swap may leave an empty appearance for the now-fielding team.
+function isAbandonedOpeningAppearance(entry, snapshot) {
+  if (entry.kind !== 'appearance' || entry.inning !== 1 || !entry.isTop
+      || entry.status !== 'current' || !entry.appearanceID || entry.appearanceID === snapshot.currentAppearanceID
+      || entry.order != null || entry.situation != null || !Array.isArray(entry.details) || entry.details.length
+      || !entry.player?.id) return false;
+  const appearsIn = side => side?.lineup?.some(row => row.player?.id === entry.player.id);
+  return appearsIn(snapshot.home) === true && appearsIn(snapshot.away) === false;
+}
+
 function render(s) {
   const open = new Set([...document.querySelectorAll('details[open]')].map(e => e.id));
   const anchor = view === 'live' && window.scrollY > 0 ? [...document.querySelectorAll('.entry')].find(e => e.getBoundingClientRect().top >= 0 && e.getBoundingClientRect().top < innerHeight && e.getBoundingClientRect().height > 0) : null;
@@ -117,7 +127,7 @@ function render(s) {
   } else { next.append(node('span', '待打未记录')); next.setAttribute('aria-label', '后两位待打未记录'); }
   text('notice', s.notice); $('notice').hidden = !s.notice;
   const groups = new Map();
-  for (const entry of s.entries) { if (s.hasStarted === false && entry.status === 'current') continue; const k = halfKey(entry); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(entry); }
+  for (const entry of s.entries) { if ((s.hasStarted === false && entry.status === 'current') || isAbandonedOpeningAppearance(entry, s)) continue; const k = halfKey(entry); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(entry); }
   const currentKey = halfKey(s); if (!groups.has(currentKey)) groups.set(currentKey, []);
   const halves = [...groups.entries()].sort((a, b) => { const order = k => Number(k.split('-')[0]) * 2 + (k.endsWith('bottom') ? 1 : 0); return order(b[0]) - order(a[0]); });
   $('half-select').replaceChildren(...halves.map(([k, entries]) => { const option = node('option', entries.length ? halfName(entries[0]) : halfName(s)); option.value = k; return option; }));
