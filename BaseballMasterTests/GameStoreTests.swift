@@ -10169,6 +10169,73 @@ extension GameStoreTests {
         XCTAssertFalse(wire.contains(saved.state.homeTeam.name))
     }
 
+    func testGameAnalysisHighlightsAConfirmedScorelessOutWithARunnerOnSecond() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.double))
+        for _ in 0..<3 { store.recordPitch(.calledStrike) }
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let onlyHighlight = GameAnalysisInput.Game(game, people: [:], eventLimit: 1).events.first
+        XCTAssertEqual(onlyHighlight?.kind, "K")
+        XCTAssertEqual(onlyHighlight?.before?[3], 2)
+        XCTAssertEqual(onlyHighlight?.beforeScore, onlyHighlight?.afterScore)
+    }
+
+    func testFinishedAnalysisUsesServerSnapshotForThePDFAndText() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let source = GameAnalysisSource(single: game)
+        let saved = try JSONDecoder().decode(PostgameSnapshot.self, from: JSONEncoder().encode(source.snapshot))
+        let key = GameAnalysisKey.shared(team: UUID(), game: UUID())
+        let restored = GameAnalysisSource(snapshot: saved, key: key)
+        let report = GameAnalysisReport(overview: "客队在一局上取得领先。", reviewFocus: "回看首局打席。",
+                                        situations: [], players: [], mvp: nil)
+        let original = GameAnalysisPDFReport(source: restored, report: report, generatedAt: Date(timeIntervalSince1970: 0)).document()
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(data: original.pdf)?.string).contains("复盘重点"))
+        XCTAssertTrue(original.plainText.contains("1970-01-01"))
+        XCTAssertEqual(restored.battingComparison.first, [game.state.awayTeam.shortName, "1 / 1", "4", "0", "0"])
+        XCTAssertEqual(source.reportKey, .personal(game.id))
+        XCTAssertEqual(restored.reportKey, key)
+    }
+
+    // Run against the loopback game-analysis fixture before Android's shared-report reader test.
+    func testIOSPublishesOneOfficialAnalysisForCrossPlatformReading() async throws {
+        let url = URL(string: "http://127.0.0.1:18843/api/v3")!
+        guard (try? await URLSession.shared.data(from: url.appendingPathComponent("capabilities"))) != nil else {
+            throw XCTSkip("Start collaboration/test/game-analysis-ui-fixture.mjs for the cross-platform check.")
+        }
+        let admin = try TeamServiceClient(baseURL: url, vault: V30MemoryTeamCredential(value: TeamDeviceKeychain.randomSecret()))
+        let memberToken = Data(repeating: 63, count: 32).base64EncodedString().replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "=", with: "")
+        let reader = try TeamServiceClient(baseURL: url, vault: V30MemoryTeamCredential(value: memberToken))
+        _ = try await admin.enroll(deviceName: "iOS fixture")
+        _ = try await reader.enroll(deviceName: "Android fixture")
+        let team = try await admin.createTeam(name: "双端复盘联调", nickname: "记录员", operationID: UUID()).teamID
+        let invite = try TeamDeviceKeychain.randomSecret()
+        _ = try await admin.invite(teamID: team, role: .member, token: invite, operationID: UUID())
+        _ = try await reader.join(token: invite, nickname: "队员", operationID: UUID())
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let fields = try store.sharedMatches.documentFields(game)
+        let response = try await admin.matchCommand(path: "teams/\(team.uuidString.lowercased())/games", method: "POST",
+            body: .object(fields.merging(["operationID": .uuid(UUID())]) { _, new in new }))
+        let match = try JSONDecoder().decode(SharedMatch.self, from: JSONEncoder().encode(response))
+        let key = GameAnalysisKey.shared(team: team, game: match.id)
+        let source = GameAnalysisSource(single: game, reportKey: key)
+        let generated = try await admin.postgameReport(source, key: key, create: true)
+        let fetched = try await reader.postgameReport(source, key: key, create: false)
+        let report = try XCTUnwrap(generated)
+        XCTAssertEqual(report.plainText, fetched?.plainText)
+        XCTAssertEqual(report.generatedAt, fetched?.generatedAt)
+        XCTAssertEqual(report.source.names, source.names)
+        XCTAssertEqual(report.source.metrics.first?.1, "1 / 0")
+        XCTAssertNotNil(report.report.mvp)
+    }
+
     func testGameAnalysisYearAndFilterUseExactlyTheSelectedCompletedMatches() throws {
         let store = GameStore(persistenceURL: nil)
         let team = try XCTUnwrap(store.currentTeam)

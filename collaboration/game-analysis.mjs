@@ -14,7 +14,7 @@ const numbers = (value, count) => Array.isArray(value) && value.length === count
 const DAY = 24 * 60 * 60 * 1000;
 const TTL = 10 * 60 * 1000;
 
-function validInput(input) {
+export function validInput(input) {
   if (!record(input, ['scope', 'games', 'players']) || !scopes.has(input.scope)
       || !Array.isArray(input.games) || input.games.length < 1 || input.games.length > 1000
       || (input.scope === 'single' && input.games.length !== 1)
@@ -46,8 +46,36 @@ const systemPrompt = [
   '输出简体中文的 JSON 对象，格式 {"overview":"总评","situations":["关键局面或赛季趋势"],"players":[{"id":"P1","evaluation":"观察与建议"}],"mvp":{"id":"P1","reason":"有记录支撑的理由"}}。',
   '面向球员和教练，用自然的棒球术语。综述两三句，先给比分或战绩，再给主要发现。只挑有证据、值得复盘的关键局面或走势，一条只讲一个重点。勿输出字段名或原始事件代码，避免在不同段落复述相同细节。',
   'MVP 理由用一句话写最有说服力的具体贡献，省去已出现在姓名栏的球员代号。',
-  '每名送入的球员都返回一条评价，约 20–50 字，数据不足就说明。MVP 按贡献评估；赛季或筛选只从本队评选，不能仅看一个累积指标。无法支持评选时 mvp 为 null。',
+  '每名送入的球员都返回一条简洁评价，数据不足就说明。MVP 按贡献评估；赛季或筛选只从本队评选，不能仅看一个累积指标。无法支持评选时 mvp 为 null。',
   '引用球员只能用原样代号，例如 P1；引用多场时用输入顺序，例如第 2 场。全年或筛选分析应注明样本量，结合逐场走势，避免把不同比赛模式混为同一口径。situations 至多 4 条，无充分依据可留空。不要输出 Markdown。'
+].join('\n');
+
+// Derive the decisive half from the entire line score, even when the play excerpt misses it.
+function scoreTurningPoint(game) {
+  const finalLead = Math.sign(game.totals[0] - game.totals[3]);
+  const score = [0, 0];
+  let turningPoint = null;
+  for (let inning = 0; inning < Math.max(game.away.length, game.home.length); inning++) {
+    for (const [side, line] of [game.away, game.home].entries()) {
+      const runs = line[inning] ?? 0;
+      if (!runs) continue;
+      const before = [...score];
+      score[side] += runs;
+      if (Math.sign(before[0] - before[1]) !== finalLead && Math.sign(score[0] - score[1]) === finalLead) {
+        turningPoint = { inning: inning + 1, top: side === 0, before, after: [...score], runs };
+      }
+    }
+  }
+  return score[0] === game.totals[0] && score[1] === game.totals[3] ? turningPoint : null;
+}
+
+const singleGamePrompt = [
+  '单场复盘写给刚打完比赛的教练和球员。综述先说明胜负或平局是怎样形成的，再用双方有记录的进攻或投手数据解释一处差异。',
+  'scoreTurningPoint 是逐局记分确认的最后一次取得并保持领先（平局为最后追平）的半局。before 和 after 按客、主顺序，是整个半局的比分，不可直接归因给其中一球。没有该信息时以逐局及终场记录为限。',
+  '关键局面选择真正改变比分或化解得分威胁的回合。写清第几局上/下、事前出局与垒况、具体结果，以及这对追分或守成意味着什么。缺哪个字段就略去哪个细节。跑垒事件的 batter 只是在场打者，不能据此认定跑者身份。',
+  '只用已确认的具体事件归因。pending 的局面不能决定 MVP；教练投手模式不评价球员投球表现。不要从事件摘录推算整场残垒数、得点圈打击率或失误导致的失分。',
+  '球员按实际角色评价：打者区分长打推进与保送上垒，投手结合对手人数、出局数和四坏，守备结合明确的出局或双杀。重点球员将一项数据与一处已确认的局面联系起来；只有汇总时限于汇总。零记录仅说明可评价的范围。',
+  '单场在 reviewFocus 中给教练一个值得回看的打席或攻守选择，写清本场依据和回看时观察什么。缺少过程时写明只能确认哪些结果、还缺什么。避免泛泛要求加强训练。'
 ].join('\n');
 
 const hasEvidence = player => player.batting.some(Boolean) || player.pitching?.some(Boolean) || player.fielding.some(Boolean);
@@ -72,7 +100,9 @@ function parseReport(content, input) {
     if (!player || !reportText(value.mvp.reason, 600)) throw new Error('Invalid MVP');
     if (hasEvidence(player)) mvp = { id: player.id, reason: value.mvp.reason.trim() };
   }
-  return { overview: value.overview.trim(), situations: value.situations.map(s => s.trim()), players, mvp };
+  const report = { overview: value.overview.trim(), situations: value.situations.map(s => s.trim()), players, mvp };
+  if (input.scope === 'single' && reportText(value.reviewFocus, 600)) report.reviewFocus = value.reviewFocus.trim();
+  return report;
 }
 
 export function createGameAnalysis({ apiKey, baseURL = 'https://api.vveai.com/v1', model = 'gpt-5.6-luna',
@@ -86,12 +116,15 @@ export function createGameAnalysis({ apiKey, baseURL = 'https://api.vveai.com/v1
     && !target.username && !target.password && !target.search && !target.hash);
 
   async function generate(input) {
+    const single = input.scope === 'single';
+    const facts = single ? { ...input, scoreTurningPoint: scoreTurningPoint(input.games[0]) } : input;
     const response = await fetcher(target, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(105_000),
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model, response_format: { type: 'json_object' },
-        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: JSON.stringify(input) }],
+        messages: [{ role: 'system', content: single ? systemPrompt + '\n' + singleGamePrompt : systemPrompt },
+          { role: 'user', content: JSON.stringify(facts) }],
       })
     });
     if (!response.ok) throw new Error('Game analysis provider failed');
@@ -107,8 +140,22 @@ export function createGameAnalysis({ apiKey, baseURL = 'https://api.vveai.com/v1
     if (day !== today) { day = today; sent = 0; usage.clear(); }
   }
 
+  function checkBudget(device) {
+    check(available, 503, 'analysis_unavailable', '比赛分析服务暂未开放。');
+    expire();
+    check(!busy.has(device) && busy.size < 4, 429, 'analysis_busy', '比赛分析正在处理，请稍后重试。');
+    check((usage.get(device) ?? 0) < 5 && sent < limit, 429, 'analysis_limit', '今日比赛分析次数已用完。');
+  }
+
+  function run(device, input) {
+    usage.set(device, (usage.get(device) ?? 0) + 1);
+    sent++;
+    busy.add(device);
+    return generate(input).finally(() => busy.delete(device));
+  }
+
   return {
-    available,
+    available, checkBudget, run,
     start(device, id, input) {
       check(available, 503, 'analysis_unavailable', '比赛分析服务暂未开放。');
       check(validInput(input), 400, 'analysis_invalid', '比赛分析资料无效或超过处理上限。');
@@ -124,15 +171,12 @@ export function createGameAnalysis({ apiKey, baseURL = 'https://api.vveai.com/v1
         check(prior.signature === signature, 409, 'analysis_conflict', '这次分析的比赛范围已改变，请重新生成。');
         return { state: prior.state, report: prior.report };
       }
-      check(!busy.has(device) && busy.size < 4, 429, 'analysis_busy', '比赛分析正在处理，请稍后重试。');
-      check((usage.get(device) ?? 0) < 5 && sent < limit, 429, 'analysis_limit', '今日比赛分析次数已用完。');
-      usage.set(device, (usage.get(device) ?? 0) + 1); sent++; busy.add(device);
+      checkBudget(device);
       const job = { state: 'pending', signature, expiresAt: now() + TTL };
       jobs.set(key, job);
-      void generate(input).then(report => { job.report = report; job.state = 'ready'; })
+      void run(device, input).then(report => { job.report = report; job.state = 'ready'; })
         .catch(() => { job.state = 'failed'; })
         .finally(() => {
-          busy.delete(device);
           job.expiresAt = now() + TTL;
           setTimeout(() => { if (jobs.get(key) === job) jobs.delete(key); }, TTL).unref();
         });

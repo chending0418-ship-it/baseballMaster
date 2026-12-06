@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct BoxScoreView: View {
+    var analysisKey: GameAnalysisKey? = nil
     @EnvironmentObject private var store: GameStore
     @State private var selectedSection = 0
     @State private var showEndReasonSheet = false
@@ -31,7 +32,10 @@ struct BoxScoreView: View {
                 }
                 LineScoreTable(game: store.game)
                 if let stored = store.activeStoredGame, stored.status == .completed, stored.state.isFinal {
-                    Button { analysis = GameAnalysisSource(single: stored) } label: {
+                    Button {
+                        let key = analysisKey ?? store.sharedMatches.postgameAnalysisKey(for: stored)
+                        analysis = GameAnalysisSource(single: stored, reportKey: key)
+                    } label: {
                         Label("比赛分析", systemImage: "text.document")
                     }
                     .buttonStyle(SecondaryButtonStyle())

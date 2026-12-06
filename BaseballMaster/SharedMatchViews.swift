@@ -90,7 +90,11 @@ struct PublishSharedMatchView: View {
     }
 }
 
-private struct SharedResultPresentation: Identifiable { let id = UUID(); let store: GameStore }
+private struct SharedResultPresentation: Identifiable {
+    let id = UUID()
+    let store: GameStore
+    let analysisKey: GameAnalysisKey
+}
 
 struct SharedConflictDraft: Decodable, Identifiable {
     let id: UUID; let nickname: String; let deviceName: String; let reason: String
@@ -142,7 +146,7 @@ struct PreservedMatchDraftsView: View {
                         do {
                             let copy = GameStore(persistenceURL: nil); try copy.installSharedCopy(draft.game)
                             copy.openGame(id: draft.game.id); copy.readOnlyPresentation = true
-                            presentation = SharedResultPresentation(store: copy)
+                            presentation = SharedResultPresentation(store: copy, analysisKey: .draft(draft.id))
                         } catch { self.error = error.localizedDescription }
                     }
                     Button("导出保留的记录") {
@@ -155,7 +159,7 @@ struct PreservedMatchDraftsView: View {
                 }
             }
         }.navigationTitle("保留的记分资料").navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $presentation) { item in NavigationStack { BoxScoreView().environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
+        .sheet(item: $presentation) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
         .sheet(item: $shareFile) { ActivityShareSheet(items: [$0.url]) }
     }
 }
@@ -278,7 +282,7 @@ struct SharedMatchDetailView: View {
         .toolbar { Button("刷新") { Task { if let match { await coordinator.refresh(match) }; await reload() } } }
         .task { if let match { await coordinator.refresh(match) }; await reload() }
         .navigationDestination(isPresented: $showScore) { ScorekeepingView().environmentObject(store) }
-        .sheet(item: $resultPresentation) { item in NavigationStack { BoxScoreView().environmentObject(item.store).toolbar { Button("完成") { resultPresentation = nil } } } }
+        .sheet(item: $resultPresentation) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { resultPresentation = nil } } } }
         .alert("确认移交记分？", isPresented: Binding(get: { proposedDevice != nil }, set: { if !$0 { proposedDevice = nil } }), presenting: proposedDevice) { device in
             Button("同步并发起交接") { Task { if let match { await coordinator.command(match, resource: "handoff/propose", fields: ["targetDeviceID": .uuid(device.deviceID)]); await reload() } } }
             Button("取消", role: .cancel) { }
@@ -341,7 +345,7 @@ struct SharedMatchDetailView: View {
                     Button("查看比赛与统计") {
                         let copy = GameStore(persistenceURL: nil)
                         try? copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-                        resultPresentation = SharedResultPresentation(store: copy)
+                        resultPresentation = SharedResultPresentation(store: copy, analysisKey: .shared(team: match.teamID, game: match.id))
                     }.accessibilityIdentifier("view-shared-match-result")
 
                 }
@@ -562,7 +566,7 @@ struct HistoricalImportView: View {
             Button("备份并开始导入") { Task { await coordinator.resumeHistoricalImport() } }
             Button("返回核对", role: .cancel) { }
         } message: { Text("会先备份本机资料，再将所选比赛导入共享球队，供成员查看。本机比赛仍会保留，两边的修改和删除互不影响。队外人员暂时不能通过历史回看网页观看。断网后可继续导入。") }
-        .sheet(item: $comparison) { item in NavigationStack { BoxScoreView().environmentObject(item.store).toolbar { Button("完成") { comparison = nil } } } }
+        .sheet(item: $comparison) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { comparison = nil } } } }
     }
     @ViewBuilder private var selectionContent: some View {
         Section {
@@ -669,7 +673,7 @@ struct HistoricalImportView: View {
             let remote = try await coordinator.service.match(teamID: teamID, gameID: gameID)
             guard let game = remote.payload else { throw TeamServiceError.message("这场比赛已不可用，请刷新核对。") }
             let copy = GameStore(persistenceURL: nil); try copy.installSharedCopy(game); copy.openGame(id: game.id); copy.readOnlyPresentation = true
-            comparison = SharedResultPresentation(store: copy)
+            comparison = SharedResultPresentation(store: copy, analysisKey: .shared(team: teamID, game: remote.id))
         } catch { self.error = error.localizedDescription }
     }
 }
