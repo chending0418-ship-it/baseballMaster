@@ -18,3 +18,5 @@
 | iOS／服务 | [iOS CURRENT](../../ios/docs/CURRENT.md)，共享服务由 iOS／服务工作区维护 |
 
 阶段一文档与契约归位已通过 [PR #49](https://github.com/chending0418-ship-it/baseballMaster/pull/49) 采用。历史归档记录保留在 [维护说明](../../docs/maintenance/2026-11-05-docs-contracts-stage1.md)。
+
+2026-12-09 已备妥[官网与渠道发布材料](releases/0.8.7-渠道发布准备.md)。官网入口继续提供 0.8.6 Build 33。Build 34 尚未生成正式签名包、更新公网入口或发布联合宣传。
