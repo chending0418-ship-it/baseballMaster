@@ -1,13 +1,13 @@
 # 棒球比赛记录大师 · Android 当前入口
 
-更新于 2026-12-06。本文件是 Android 唯一现行状态入口。
+更新于 2026-12-09。本文件是 Android 唯一现行状态入口。
 
 | 项目 | 当前依据 |
 | --- | --- |
-| 0.8.7 本地签名 | 2026-12-09 已出 Build 34 官网渠道 Release 签名包，从官网下载的 Build 33 覆盖升级后，比赛和球队数据逐行一致，原场次可续记。[产物及升级回执](releases/0.8.7-Build34-覆盖升级.md)。官网仍分发 Build 33。 |
-| 下一开发版本 | **0.8.7（Build 34），暂缓发布。** 已整合单场直播逐人技术统计与赛后 AI 复盘。成员可在 Android 打开 iOS 生成并由球队服务保存的同场报告。配套报告服务待部署，详见[0.8.7 发布功能计划](<plans/0.8.7 发布功能计划.md>)。 |
+| 0.8.7 本地签名 | 2026-12-09 已出 Build 34 官网渠道 Release 签名包，从官网下载的 Build 33 覆盖升级后，比赛和球队数据逐行一致，原场次可续记。[产物及升级回执](releases/0.8.7-Build34-覆盖升级.md)。经生产跨端验收，此包已发布至官网。 |
+| 0.8.7 生产验收 | iOS 3.1.5 生成 1∶0 完赛报告，Android 0.8.7（34）普通队员在最终签名包直接打开 PDF。正文、18 名球员评价、快照和生成时间完全一致。[版本计划及证据](<plans/0.8.7 发布功能计划.md#website-build34>) |
 | 0.8.6 版本验收 | **Build 33**。Android 可管阵容、记局面或接任局面员。已在模拟器实录 iOS 管阵容／Android 记局面、双 Android 换投与交接，以及 iOS → Android → iOS 逐球历史往返。覆盖 Build 32 后保留原有比赛和球队。[版本计划与验收](<plans/0.8.6 发布功能计划.md#android-build33>) · [签名 APK](../../output/releases/android/0.8.6/build33/BaseballMaster-Android-0.8.6-build33.apk) · [微信单图《分工协作记录》](../../output/marketing/0.8.6/wechat/2026-11-24/build33/Android-0.8.6-分工协作记录.png) · [iOS 与 Android 共用微信宣传图](../../output/marketing/ios-3.1.4-android-0.8.6/wechat/iOS-Android-分工协作记录.png) |
-| 官网分发 | **0.8.6（Build 33）**，北京时间 2026-11-26 15:34 发布。产品页首屏和下载区均指向同一签名包，公网整包 SHA-256 已核对。原 Build 31 直链仍可用。[官网下载](https://baseballmaster.cc/scorekeeper#download) · [签名 APK](https://baseballmaster.cc/assets/android/0.8.6-build33/BaseballMaster-Android-0.8.6-build33.apk) · [SHA-256](https://baseballmaster.cc/assets/android/0.8.6-build33/SHA256SUMS.txt) · [分发记录](<plans/0.8.6 发布功能计划.md#website-build33>) |
+| 官网分发 | **0.8.7（Build 34）**，北京时间 2026-12-09 15:12 发布。两个 Android 下载入口指向同一包，Build 33 旧直链保留。[官网下载](https://baseballmaster.cc/scorekeeper#download) · [签名 APK](https://baseballmaster.cc/assets/android/0.8.7-build34/BaseballMaster-Android-0.8.7-build34.apk) · [校验文件](https://baseballmaster.cc/assets/android/0.8.7-build34/SHA256SUMS.txt) |
 | 0.8.5 验收 | 239 项已逐条登记证据、适用构建及分期。Build 30 完成球队赛程双向联调，Build 31 完成在线比赛分析及四路球队固定 OBS 转播源联调。347 项 JVM 测试通过。按用户要求使用模拟器。[版本计划与实拍](<plans/0.8.5 发布功能计划.md>) · [PR #69](https://github.com/chending0418-ship-it/baseballMaster/pull/69) |
 | 0.8.3 维护版 | 共享球队统计、官网更新提醒、可读的 PDF 文件名、共享历史打席标签和紧凑分类切换已交付。覆盖升级和发布证据见 [0.8.3 发布功能计划](<plans/0.8.3 发布功能计划.md>) |
 | 1.0.0 发布 | 用户已于 2026-11-16 确认暂缓。1.0.x 现有实现及历史发布记录按 [PR #58](https://github.com/chending0418-ship-it/baseballMaster/pull/58)、[PR #60](https://github.com/chending0418-ship-it/baseballMaster/pull/60) 追溯 |
@@ -20,4 +20,4 @@
 
 阶段一文档与契约归位已通过 [PR #49](https://github.com/chending0418-ship-it/baseballMaster/pull/49) 采用。历史归档记录保留在 [维护说明](../../docs/maintenance/2026-11-05-docs-contracts-stage1.md)。
 
-2026-12-09 已备妥[官网与渠道发布材料](releases/0.8.7-渠道发布准备.md)。官网入口继续提供 0.8.6 Build 33。Build 34 尚未生成正式签名包、更新公网入口或发布联合宣传。
+2026-12-09 已备妥[官网与渠道发布材料](releases/0.8.7-渠道发布准备.md)。Android 官网已更新到 Build 34，联合宣传尚未发布。
