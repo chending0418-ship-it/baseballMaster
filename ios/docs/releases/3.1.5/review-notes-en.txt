@@ -14,5 +14,7 @@ Shared teams and fixed broadcast sources: Create a sample team under Teams > Tea
 
 To check live player statistics, start a single-game text broadcast in an official game using this build. Open the shared link in a browser and select 本场技术统计. Choose a team and Batting, Pitching, or Fielding. Record a hit or undo it in the app and the figures update on the next refresh.
 
+Two-device scoring: Schedule a future game and publish it to a shared team. From the game’s role screen an administrator assigns two distinct test members as play-by-play and lineup scorers. The publisher supplies the rosters. The lineup scorer claims the role on the second device and submits both starters. The play-by-play scorer checks the leadoff batter and starting pitcher, confirms the start and records a pitch. Local practice is available on one device without team sharing.
+
 Support: https://baseballmaster.cc/scorekeeper/support-en.html
 Privacy: https://baseballmaster.cc/scorekeeper/privacy-en.html

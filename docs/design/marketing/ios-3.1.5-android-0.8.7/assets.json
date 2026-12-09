@@ -1,0 +1,32 @@
+[
+  {
+    "file": "roles.png",
+    "origin": "iOS 3.1.4 已定稿 App Store 源图 assign.png，合成成员，现有岗位入口",
+    "sha256": "ad736e06a7f9e514ddf17ca069d4e86ce0594772e74a27a7eba73b38f9d89a86"
+  },
+  {
+    "file": "report.png",
+    "origin": "iOS 3.1.5 tests.xcresult 单场报告 PDF 附件 C88908EC-C3CA-4E43-A54D-2B53F1CAF64A",
+    "sha256": "cf82db91700c89c22eb8c4aaf1e3250cf495cc2000282bd3399753239e92641c"
+  },
+  {
+    "file": "live-boxscore.png",
+    "origin": "live-boxscore 工作树 output/validation/boxscore/local/chromium.png，12 月 6 日合成直播",
+    "sha256": "4a3258da334938b83ab8d89bcf6636d37f9cf1e9a0d297ae4384b987e77afed6"
+  },
+  {
+    "file": "scorers.jpg",
+    "origin": "Android 0.8.6 的双平台微信海报原插画 scorers.jpg",
+    "sha256": "a9db46a5f107c34271d1351aba747e2452ad279336f1fab6ddbf9bc66b03c03c"
+  },
+  {
+    "file": "product.svg",
+    "origin": "brand/specifications/1.3/assets/scorekeeper-horizontal-reverse.svg",
+    "sha256": "e3f112c48e6cd58d5f2b4f03d6ac4462095d1f4b0afd416b42008f3b46b19d60"
+  },
+  {
+    "file": "brand.svg",
+    "origin": "brand/references/baseballmaster-2026-10-22/baseballmaster-horizontal-reverse.svg",
+    "sha256": "b7be3a77b2d31f8ef5812bf589fa86337898387b716ffc5dd7ab6e5c29d2c933"
+  }
+]

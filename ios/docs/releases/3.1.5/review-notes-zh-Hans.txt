@@ -14,5 +14,7 @@ Bundle ID：com.jasonchen.baseballmaster
 
 单场文字直播支持逐人技术统计。用本版 App 为一场正式比赛开启单场文字直播，在浏览器打开分享链接，点「本场技术统计」选择主客队及打击、投球或守备。记录安打或撤销后，页面会在下一次自动刷新时显示最新统计。
 
+双人开赛：在「比赛」安排未来比赛并发布到共享球队赛程。管理员在本场记录岗位将两位不同的测试成员分别设为局面员和阵容员。发布人提供双方阵容。阵容员在另一设备领取岗位并提交双方先发，局面员核对客队首棒和主队先发投手，在记分页确认开赛、记一球。单设备可直接使用本机练习，无需共享球队。
+
 支持：https://baseballmaster.cc/scorekeeper/support.html
 隐私政策：https://baseballmaster.cc/scorekeeper/privacy.html

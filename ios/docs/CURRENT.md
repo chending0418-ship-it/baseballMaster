@@ -29,3 +29,5 @@
 本机原有维护工作已保全并恢复：开屏上传修复仍属 [PR #47](https://github.com/chending0418-ship-it/baseballMaster/pull/47)，未部署；证书维护的已执行回执与源码属于 [PR #48](https://github.com/chending0418-ship-it/baseballMaster/pull/48)，保持原已部署／未合并的阶段边界。iOS 正式工作目录中，旧 3.1.0 计划的两项本机进度勾选已迁入其新计划，原始补丁可恢复，不推定其他版本的发布状态。
 
 上海 HTTPS 证书由 Certbot 和专属定时器自动续签。线上校验和回退说明见 [证书维护回执](../../collaboration/deploy/2026-11-05-certificate-auto-renew.md)，代码及回执见 [PR #48](https://github.com/chending0418-ship-it/baseballMaster/pull/48)。
+
+2026-12-09 已完成[简体中文商店材料](releases/3.1.5/APPSTORE-填写清单.md)与双端官网、微信、小红书发布准备。3.1.5 模拟器导出 iPhone、iPad 各三张原始界面图。中国区公开商店当日返回 3.1.4。球队服务尚未声明共享报告，新版未签名归档、上传或送审，官网和社交渠道尚未发布本批。
