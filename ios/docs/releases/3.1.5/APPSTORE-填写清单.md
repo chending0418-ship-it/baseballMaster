@@ -24,3 +24,5 @@
 [Apple 版本字段](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) · [Apple 截屏规格](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
 
 [截图来源、包内版本和审核参考](截图取证.md)。本包未创建正式归档，工程的默认版本不能直接当作送审版本。
+
+随后已按授权生成 [Build 3 归档与本地导出 IPA](Build3-本地归档.md)，未上传。上文“本包未创建正式归档”指先前的图文材料包。
