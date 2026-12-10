@@ -402,6 +402,8 @@ actor TeamServiceClient: TeamDirectoryService {
                 case (_, "analysis_limit"): message = "今日比赛分析次数已用完。"
                 case (429, _): message = "比赛分析请求较多，请稍后重试。"
                 case (400, _), (413, _): message = "当前比赛资料超过处理范围或无法读取，请缩小筛选范围后重试。"
+                case (_, "not_found"), (_, "forbidden"): message = "当前设备无权查看这场比赛，或比赛已移除。"
+                case (_, "game_not_final"): message = "这场比赛尚未结束。"
                 case (404, _), (_, "analysis_unavailable"): message = "比赛分析服务暂未开放。"
                 default: message = "暂时无法生成比赛分析，请稍后重试。"
                 }

@@ -3063,7 +3063,7 @@ extension GameStoreTests {
         let (data, response) = try await URLSession.shared.data(from: url)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, file: file, line: line)
         let published = try JSONDecoder().decode(LiveReadEnvelope.self, from: data).snapshot
-        XCTAssertEqual(published, LiveSnapshot(saved), file: file, line: line)
+        XCTAssertEqual(published, LiveSnapshot(saved, includeBoxScore: true), file: file, line: line)
         XCTAssertEqual(Set(published.entries.map(\.id)).count, published.entries.count, file: file, line: line)
         return published
     }
@@ -3264,7 +3264,7 @@ extension GameStoreTests {
         let payload = try JSONDecoder().decode(LiveSnapshot.self, from: XCTUnwrap(network.calls.last { $0.method == "PUT" }?.body))
         XCTAssertEqual(payload.batterOrder, 5); XCTAssertEqual(payload.batter?.name, "重启后更正")
         XCTAssertEqual(payload.batter?.number, "00")
-        XCTAssertEqual(payload, LiveSnapshot(try XCTUnwrap(reopened.activeStoredGame)))
+        XCTAssertEqual(payload, LiveSnapshot(try XCTUnwrap(reopened.activeStoredGame), includeBoxScore: true))
         XCTAssertEqual(reopened.liveBroadcasts.binding(for: id)?.ackRevision, reopened.activeStoredGame?.revision)
     }
 }
@@ -4472,6 +4472,25 @@ extension GameStoreTests {
         XCTAssertNil(old.entries.first?.situation); XCTAssertNil(old.entries.first?.details.first?.situation)
     }
 
+    func testLiveBoxScoreFollowsScoringAndUndoAndExcludesUnusedBench() throws {
+        let store = v11Store()
+        func box() throws -> LiveSnapshot.BoxScore {
+            try XCTUnwrap(LiveSnapshot(XCTUnwrap(store.activeStoredGame), includeBoxScore: true).boxScore)
+        }
+        let initial = try box()
+        XCTAssertEqual(initial.away.count, store.game.awayBattingOrderIDs.count)
+        XCTAssertGreaterThan(store.game.awayTeam.players.count, initial.away.count)
+        store.recordPitch(.ball)
+        XCTAssertEqual(try box().home.compactMap(\.pitching).map(\.pitches), [1])
+        XCTAssertTrue(store.applyPlay(.single))
+        XCTAssertEqual(try box().away.first?.batting.hits, 1)
+        XCTAssertEqual(try box().home.compactMap(\.pitching).first?.hits, 1)
+        store.undo()
+        XCTAssertEqual(try box().away.first?.batting.hits, 0)
+        XCTAssertEqual(try box().home.compactMap(\.pitching).first?.hits, 0)
+        XCTAssertNil(LiveSnapshot(try XCTUnwrap(store.activeStoredGame)).boxScore)
+    }
+
     func testV22LiveProjectionUpgradePersistsBeforePublishAndFailedSaveKeepsOldLink() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("V22LiveUpgrade-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -4495,17 +4514,27 @@ extension GameStoreTests {
         XCTAssertEqual(GameStore(persistenceURL: url).activeStoredGame?.revision, store.activeStoredGame?.revision)
         XCTAssertEqual(store.game, saved.state)
         let payload = try JSONDecoder().decode(LiveSnapshot.self, from: XCTUnwrap(network.calls.last?.body))
-        XCTAssertEqual(payload, LiveSnapshot(try XCTUnwrap(store.activeStoredGame)))
+        XCTAssertEqual(payload, LiveSnapshot(try XCTUnwrap(store.activeStoredGame), includeBoxScore: true))
         await manager.synchronize()
         XCTAssertEqual(network.calls.filter { $0.method == "PUT" }.count, 1, "Upgrade must happen only once")
     }
 
     func testV22LiveHTTPUpgradeUsesSameReleasedLinkAndPublishesNewFields() async throws {
+        try await checkLiveHTTPUpgrade(legacyV21: true)
+    }
+
+    func testV315LiveHTTPUpgradeFromV314PublishesBothTeamsAndUndoOnOriginalLink() async throws {
+        try await checkLiveHTTPUpgrade(legacyV21: false)
+    }
+
+    private func checkLiveHTTPUpgrade(legacyV21: Bool) async throws {
         let base = URL(string: "http://127.0.0.1:18088/livestreaming/novideo")!
         do { _ = try await URLSession.shared.data(from: base.appendingPathComponent("health")) }
         catch { throw XCTSkip("Run the local integration server for upgrade regression") }
         let store = v11Store(); store.recordPitch(.ball)
-        let saved = try XCTUnwrap(store.activeStoredGame), old = try LiveSnapshot(saved).legacyData()
+        let saved = try XCTUnwrap(store.activeStoredGame)
+        let previous = LiveSnapshot(saved)
+        let old = try legacyV21 ? previous.legacyData() : previous.data()
         var binding = LiveBinding(gameID: saved.id, token: (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased())
         let http = LiveHTTPClient(baseURL: base)
         let body = try JSONSerialization.data(withJSONObject: ["requestID": binding.requestID.uuidString,
@@ -4524,6 +4553,18 @@ extension GameStoreTests {
         XCTAssertEqual(published.rules?.scheduledInnings, store.game.scheduledInnings)
         XCTAssertEqual(published.away.lineup?.count, 9)
         XCTAssertNotNil(published.entries.first?.situation)
+        let initialBox = try XCTUnwrap(published.boxScore)
+        XCTAssertEqual(initialBox.home.count, 9)
+        XCTAssertEqual(initialBox.away.count, 9)
+        XCTAssertEqual(initialBox.home.compactMap(\.pitching).first?.pitches, 1)
+        XCTAssertTrue(store.applyPlay(.single))
+        let scored = try await readV21Live(store)
+        XCTAssertEqual(scored.boxScore?.away.first?.batting.hits, 1)
+        XCTAssertEqual(scored.boxScore?.home.compactMap(\.pitching).first?.hits, 1)
+        store.undo()
+        let corrected = try await readV21Live(store)
+        XCTAssertEqual(corrected.boxScore, initialBox)
+        XCTAssertEqual(store.liveBroadcasts.binding(for: saved.id)?.code, created.code)
         try await closeV21Live(store)
     }
 }
@@ -4680,6 +4721,35 @@ extension GameStoreTests {
             XCTAssertTrue(store.game.pitching.isEmpty)
             XCTAssertFalse((store.game.scoringEvents ?? []).contains { $0.category == .substitution })
         }
+    }
+
+    func testV315FailedPregameSaveKeepsPublishedScheduleAndCanRetry() throws {
+        let store = GameStore(persistenceURL: nil)
+        let team = try XCTUnwrap(store.currentTeam)
+        let opponent = try XCTUnwrap(store.opponentTeams.first)
+        let id = store.scheduleGame(ourTeam: team, opponent: opponent, isHome: false, scheduledAt: Date())
+        var original = try XCTUnwrap(store.games.first { $0.id == id })
+        original.schedulePublication = LocalSchedulePublication(teamID: UUID(), revision: 1)
+        try store.saveScheduleFields(original)
+        func reversedLineup(_ team: Team) -> [LineupAssignment] {
+            team.players.prefix(9).reversed().enumerated().map { index, player in
+                LineupAssignment(playerID: player.id, battingOrder: index + 1, position: FieldPosition.allCases[index])
+            }
+        }
+        let away = reversedLineup(team), home = reversedLineup(opponent)
+        CoreDataRosterStore.writeFault = { throw CocoaError(.fileWriteOutOfSpace) }
+        defer { CoreDataRosterStore.writeFault = nil }
+        XCTAssertFalse(store.saveScheduledLineups(id: id, rules: original.rules, awayLineup: away, homeLineup: home))
+        XCTAssertNotNil(store.actionErrorMessage)
+        XCTAssertEqual(store.games.first { $0.id == id }, original)
+        CoreDataRosterStore.writeFault = nil
+        XCTAssertTrue(store.saveScheduledLineups(id: id, rules: original.rules, awayLineup: away, homeLineup: home))
+        let saved = try XCTUnwrap(store.persistenceStore.loadSnapshot()?.games.first { $0.id == id })
+        XCTAssertEqual(saved.status, .scheduled)
+        XCTAssertEqual(saved.schedulePublication, original.schedulePublication)
+        XCTAssertEqual(saved.lineup, away)
+        XCTAssertEqual(saved.secondaryLineup, home)
+        XCTAssertNil(store.activeGameID)
     }
 
     func testV23BothScheduledLineupsSaveRestoreEditAndStartWithoutDefaultReset() throws {
@@ -9574,6 +9644,7 @@ extension GameStoreTests {
     }
 }
 
+#if DEBUG
 extension GameStoreTests {
     func testV315VoiceProKeepsUnknownLandingAndSavesOneUndoablePlay() throws {
         let store = freshStore()
@@ -9701,6 +9772,8 @@ private final class VoiceContractURLProtocol: URLProtocol {
         }
     }
 }
+
+#endif
 
 extension GameStoreTests {
     func testV313RecordingMethodPersistsWithoutChangingTheActivePlateAppearance() throws {
@@ -10094,6 +10167,73 @@ extension GameStoreTests {
         XCTAssertFalse(wire.contains(first.id.uuidString))
         XCTAssertFalse(wire.contains(saved.state.awayTeam.name))
         XCTAssertFalse(wire.contains(saved.state.homeTeam.name))
+    }
+
+    func testGameAnalysisHighlightsAConfirmedScorelessOutWithARunnerOnSecond() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.double))
+        for _ in 0..<3 { store.recordPitch(.calledStrike) }
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let onlyHighlight = GameAnalysisInput.Game(game, people: [:], eventLimit: 1).events.first
+        XCTAssertEqual(onlyHighlight?.kind, "K")
+        XCTAssertEqual(onlyHighlight?.before?[3], 2)
+        XCTAssertEqual(onlyHighlight?.beforeScore, onlyHighlight?.afterScore)
+    }
+
+    func testFinishedAnalysisUsesServerSnapshotForThePDFAndText() throws {
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let source = GameAnalysisSource(single: game)
+        let saved = try JSONDecoder().decode(PostgameSnapshot.self, from: JSONEncoder().encode(source.snapshot))
+        let key = GameAnalysisKey.shared(team: UUID(), game: UUID())
+        let restored = GameAnalysisSource(snapshot: saved, key: key)
+        let report = GameAnalysisReport(overview: "客队在一局上取得领先。", reviewFocus: "回看首局打席。",
+                                        situations: [], players: [], mvp: nil)
+        let original = GameAnalysisPDFReport(source: restored, report: report, generatedAt: Date(timeIntervalSince1970: 0)).document()
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(data: original.pdf)?.string).contains("复盘重点"))
+        XCTAssertTrue(original.plainText.contains("1970-01-01"))
+        XCTAssertEqual(restored.battingComparison.first, [game.state.awayTeam.shortName, "1 / 1", "4", "0", "0"])
+        XCTAssertEqual(source.reportKey, .personal(game.id))
+        XCTAssertEqual(restored.reportKey, key)
+    }
+
+    // Run against the loopback game-analysis fixture before Android's shared-report reader test.
+    func testIOSPublishesOneOfficialAnalysisForCrossPlatformReading() async throws {
+        let url = URL(string: "http://127.0.0.1:18843/api/v3")!
+        guard (try? await URLSession.shared.data(from: url.appendingPathComponent("capabilities"))) != nil else {
+            throw XCTSkip("Start collaboration/test/game-analysis-ui-fixture.mjs for the cross-platform check.")
+        }
+        let admin = try TeamServiceClient(baseURL: url, vault: V30MemoryTeamCredential(value: TeamDeviceKeychain.randomSecret()))
+        let memberToken = Data(repeating: 63, count: 32).base64EncodedString().replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "=", with: "")
+        let reader = try TeamServiceClient(baseURL: url, vault: V30MemoryTeamCredential(value: memberToken))
+        _ = try await admin.enroll(deviceName: "iOS fixture")
+        _ = try await reader.enroll(deviceName: "Android fixture")
+        let team = try await admin.createTeam(name: "双端复盘联调", nickname: "记录员", operationID: UUID()).teamID
+        let invite = try TeamDeviceKeychain.randomSecret()
+        _ = try await admin.invite(teamID: team, role: .member, token: invite, operationID: UUID())
+        _ = try await reader.join(token: invite, nickname: "队员", operationID: UUID())
+        let store = freshStore()
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        store.finishGame()
+        let game = try XCTUnwrap(store.activeStoredGame)
+        let fields = try store.sharedMatches.documentFields(game)
+        let response = try await admin.matchCommand(path: "teams/\(team.uuidString.lowercased())/games", method: "POST",
+            body: .object(fields.merging(["operationID": .uuid(UUID())]) { _, new in new }))
+        let match = try JSONDecoder().decode(SharedMatch.self, from: JSONEncoder().encode(response))
+        let key = GameAnalysisKey.shared(team: team, game: match.id)
+        let source = GameAnalysisSource(single: game, reportKey: key)
+        let generated = try await admin.postgameReport(source, key: key, create: true)
+        let fetched = try await reader.postgameReport(source, key: key, create: false)
+        let report = try XCTUnwrap(generated)
+        XCTAssertEqual(report.plainText, fetched?.plainText)
+        XCTAssertEqual(report.generatedAt, fetched?.generatedAt)
+        XCTAssertEqual(report.source.names, source.names)
+        XCTAssertEqual(report.source.metrics.first?.1, "1 / 0")
+        XCTAssertNotNil(report.report.mvp)
     }
 
     func testGameAnalysisYearAndFilterUseExactlyTheSelectedCompletedMatches() throws {
