@@ -1,6 +1,6 @@
 # 棒球比赛记录大师 · Android 当前入口
 
-更新于 2026-12-09。本文件是 Android 唯一现行状态入口。
+更新于 2026-12-10。本文件是 Android 唯一现行状态入口。
 
 | 项目 | 当前依据 |
 | --- | --- |
@@ -20,4 +20,4 @@
 
 阶段一文档与契约归位已通过 [PR #49](https://github.com/chending0418-ship-it/baseballMaster/pull/49) 采用。历史归档记录保留在 [维护说明](../../docs/maintenance/2026-11-05-docs-contracts-stage1.md)。
 
-2026-12-09 已备妥[官网与渠道发布材料](releases/0.8.7-渠道发布准备.md)。Android 官网已更新到 Build 34，联合宣传尚未发布。
+2026-12-09 已备妥[官网与渠道发布材料](releases/0.8.7-渠道发布准备.md)。Android 官网已更新到 Build 34。12 月 10 日用户确认微信和小红书宣传均已发布。
