@@ -13,7 +13,7 @@
 | 0.8.5 Build 30 球队赛程验收 | 球队赛程对照 iOS 3.1.3 Build 6，两端各自实际发布、改期、取消，并在另一端用普通成员核对。核心和应用 338 项通过。最终 APK、逐项截图与同库流畅度回执见 [Build 30 版本计划](<plans/0.8.5 发布功能计划.md#android-build30>)。 |
 | 0.8.5 Build 31 官网构建 | 新增在线分析三种范围和四路球队固定 OBS 源。关联球队开赛自动启用空闲来源，已有比赛需确认切换。347 项 JVM 测试通过，模拟器覆盖 Build 30 保留 48 场比赛和 2 支球队。[验收明细及双端实拍](<plans/0.8.5 发布功能计划.md#android-build31>)。 |
 | iOS 3.1.3 功能对齐 | [Android 三项服务接入清单](<plans/0.8.5 发布功能计划.md#ios313-services>)：球队赛程已在 Build 30 完成双向联调，Build 31 新增单场、全年与勾选场次在线分析，以及球队四路固定 OBS 浏览器源。[Build 31 联调及截图](<plans/0.8.5 发布功能计划.md#android-build31>)。 |
-| 双端需求 · 2026-12-16 | [同一局面内因失误继续进垒](plans/ANDROID-APK.md#ios316-01) 对齐 iOS 3.1.6。捕逸后传接失误、安打后外场失误均需一次记完。Android 待排期，未开发。 |
+| 双端需求 · 2026-12-16 | 对齐 iOS 3.1.6 的三项建议。[捕逸或安打后因失误继续进垒](plans/ANDROID-APK.md#ios316-01) 及[投手、DH 与 DP/FLEX 阵容选择](plans/ANDROID-APK.md#ios316-03)。Android 待排期，未开发。 |
 | 平台边界 | 完整跨端互导及正式赛后归档上传仍由 [Android 总计划](plans/ANDROID-APK.md) 跟踪。0.8.3 的正式共享统计使用已有球队服务读取接口 |
 | iOS／服务 | [iOS CURRENT](../../ios/docs/CURRENT.md)，共享服务由 iOS／服务工作区维护 |
 
