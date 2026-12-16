@@ -8,6 +8,8 @@ import cc.baseballmaster.core.*
 import java.util.UUID
 import java.util.Base64
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.io.ByteArrayOutputStream
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.encodeToJsonElement
 
@@ -70,6 +72,20 @@ data class CorrectionDraftEntity(
 @Entity(tableName = "team_archives")
 data class TeamArchiveEntity(@PrimaryKey val id: String, val original: ByteArray)
 
+// Keep each SQL result below the Android CursorWindow row limit. Slice UTF-8 as
+// bytes, then decode once, in the same transaction as the metadata query.
+private const val CHUNK = 262144
+private const val GAME_COLUMNS = "SELECT id, revision, updatedAt, payloadVersion, CASE WHEN length(CAST(payload AS BLOB)) > 262144 THEN '' ELSE payload END AS payload FROM games"
+private const val TEAM_COLUMNS = "SELECT id, name, isOpponent, CASE WHEN length(CAST(payload AS BLOB)) > 262144 THEN '' ELSE payload END AS payload FROM teams"
+private suspend fun readPayload(part: suspend (Int) -> ByteArray): String {
+    val buffer = ByteArrayOutputStream()
+    do {
+        val bytes = part(buffer.size() + 1)
+        buffer.write(bytes)
+    } while (bytes.size == CHUNK)
+    return buffer.toString(Charsets.UTF_8.name())
+}
+
 @Dao
 interface LocalDao {
     @Query("SELECT * FROM schedule_writers WHERE gameID = :id") suspend fun writer(id: String): ScheduleWriterEntity?
@@ -93,7 +109,14 @@ interface LocalDao {
 
     @Query("SELECT * FROM teams ORDER BY name") fun teams(): Flow<List<TeamEntity>>
 
-    @Query("SELECT * FROM teams") suspend fun allTeams(): List<TeamEntity>
+    @Query(TEAM_COLUMNS + " ORDER BY name") suspend fun teamRows(): List<TeamEntity>
+    @Query(TEAM_COLUMNS + " WHERE id = :id") suspend fun teamRow(id: String): TeamEntity?
+    @Query("SELECT substr(CAST(payload AS BLOB), :offset, 262144) FROM teams WHERE id = :id")
+    suspend fun teamPart(id: String, offset: Int): ByteArray
+    suspend fun fullTeam(row: TeamEntity) = if (row.payload.isNotEmpty()) row
+        else row.copy(payload = readPayload { teamPart(row.id, it) })
+    @Transaction suspend fun allTeams(): List<TeamEntity> = teamRows().map { fullTeam(it) }
+    @Transaction suspend fun team(id: String): TeamEntity? = teamRow(id)?.let { fullTeam(it) }
 
     @Query("SELECT * FROM games ORDER BY updatedAt DESC") fun games(): Flow<List<GameEntity>>
 
@@ -102,10 +125,18 @@ interface LocalDao {
     @Query("DELETE FROM apple_game_sources WHERE gameID = :id") suspend fun deleteGameSource(id: String)
     @Query("DELETE FROM games WHERE id = :id") suspend fun deleteGameRow(id: String)
 
-    @Query("SELECT * FROM games WHERE id = :id") suspend fun game(id: String): GameEntity?
-
-    @Query("SELECT * FROM games WHERE id = :id COLLATE NOCASE LIMIT 2")
-    suspend fun gamesMatchingScheduleID(id: String): List<GameEntity>
+    @Query(GAME_COLUMNS + " ORDER BY updatedAt DESC") suspend fun gameRows(): List<GameEntity>
+    @Query(GAME_COLUMNS + " WHERE id = :id") suspend fun gameRow(id: String): GameEntity?
+    @Query(GAME_COLUMNS + " WHERE id = :id COLLATE NOCASE LIMIT 2")
+    suspend fun scheduleRows(id: String): List<GameEntity>
+    @Query("SELECT substr(CAST(payload AS BLOB), :offset, 262144) FROM games WHERE id = :id")
+    suspend fun gamePart(id: String, offset: Int): ByteArray
+    suspend fun fullGame(row: GameEntity) = if (row.payload.isNotEmpty()) row
+        else row.copy(payload = readPayload { gamePart(row.id, it) })
+    @Transaction suspend fun game(id: String): GameEntity? = gameRow(id)?.let { fullGame(it) }
+    @Transaction suspend fun allGames(): List<GameEntity> = gameRows().map { fullGame(it) }
+    @Transaction suspend fun gamesMatchingScheduleID(id: String): List<GameEntity> =
+        scheduleRows(id).map { fullGame(it) }
 
     @Query("SELECT * FROM operations") suspend fun allOperations(): List<OperationEntity>
 
@@ -126,9 +157,9 @@ interface LocalDao {
 
     @Update suspend fun updateGame(game: GameEntity)
 
-    @Query("SELECT * FROM teams WHERE id = :id") suspend fun team(id: String): TeamEntity?
 
-    @Query("SELECT * FROM games") suspend fun allGames(): List<GameEntity>
+
+
 
     @Update suspend fun updateTeam(team: TeamEntity)
 
@@ -214,7 +245,7 @@ abstract class LocalDatabase : RoomDatabase() {
 /** No destructive fallback: unreadable/future stores remain untouched. */
 class GameRepository(internal val db: LocalDatabase, private val publishedSchedule: suspend (Game) -> Boolean = { false }, private val writerIdentity: (() -> TeamDirectoryState)? = null, private val beforeCommit: () -> Unit = {}) {
     val teams
-        get() = db.dao().teams()
+        get() = db.invalidationTracker.createFlow("teams").map { db.dao().allTeams() }
 
     suspend fun importAppleBackup(input: ByteArray): AppleImportReceipt {
         val plan = AppleSourceBackup.prepare(input)
@@ -346,7 +377,7 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
     }
 
     val games
-        get() = db.dao().games()
+        get() = db.invalidationTracker.createFlow("games").map { db.dao().allGames() }
 
     suspend fun scheduledGame(id: String): Game {
         val game = db.dao().game(id)?.let(::decode) ?: error("比赛已不存在。")
