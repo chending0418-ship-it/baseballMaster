@@ -9,3 +9,7 @@
 | 比赛分析 | 用户确认后发送统计、关键局面和球员代号。球队服务保存报告和用于展示的名称。核对第三方处理、授权范围、保存与删除说明。 |
 
 本版未增加语音、广告追踪或备份托管服务。提交时对照签名包权限、现有 App 隐私回答和现行[中文政策](https://baseballmaster.cc/scorekeeper/privacy.html)、[英文政策](https://baseballmaster.cc/scorekeeper/privacy-en.html)。审核人员不需要真实球员资料、生产球队邀请或签名密钥。
+
+## Build 1 核验
+
+归档和本地分发包均为 3.2.0（1）。IPA 内含 PrivacyInfo.xcprivacy，签名包的 Info.plist 中没有麦克风、语音识别、相机等权限用途字符串。App 隐私页面仍以 App Store Connect 实际填写值为准。

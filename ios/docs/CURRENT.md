@@ -5,7 +5,7 @@
 | 项目 | 当前依据 |
 | --- | --- |
 | 3.2.0 联调 | [iOS 计划](<plans/3.2.0 发布功能计划.md>) · [PR #89](https://github.com/chending0418-ship-it/baseballMaster/pull/89) · [Android 0.9.0 PR #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)。已实现同球进垒、先发投手与 DH、非空库双向迁移、组合判定及按半局与投手重建自责分。实测和限制见 [Build 38 交接记录](<plans/3.2.0 发布功能计划.md#i320-build38>)。 |
-| 3.2.0 分发 | [商店文案与审核说明](releases/3.2.0/APPSTORE-填写清单.md)。候选 Build 1，尚未归档或上传。 |
+| 3.2.0 分发 | [商店文案与审核说明](releases/3.2.0/APPSTORE-填写清单.md)。[Build 1](releases/3.2.0/Build1-归档与分发.md) 已在 Xcode 归档，Apple Distribution 签名 IPA 导出成功。尚未上传或提交审核。 |
 | 3.1.5 已上架 | 2026-12-09 已生成 Build 3 的 [Xcode 归档、Apple Distribution 签名 IPA 与核对回执](releases/3.1.5/Build3-本地归档.md)。12 月 10 日用户确认 Build 3 已上传并提交 App Store 审核。12 月 18 日查询[中国区商店](https://apps.apple.com/cn/app/id6802063886)，确认版本 3.1.5 于 12 月 10 日上架。球队服务已部署，[跨端生产验收通过](releases/3.1.5/共享报告生产验收.md)。 |
 | 3.1.4 功能计划 | [3.1.4 发布功能计划](<plans/3.1.4 发布功能计划.md>) 已实现指派、双人记录、赛中补员及中途交接，见[开发 PR #76](https://github.com/chending0418-ship-it/baseballMaster/pull/76)。守备传球布局已按评审图调整。[双机试测指南](releases/3.1.4/双机试测指南.md)。iPhone／iPad 双模拟器代跑得分联调通过；线上双人实录已启用并通过 iPhone／iPad 双模拟器公网验证。3.1.4（1）已上传 TestFlight，13:41 收到 Apple 回执。[测试重点](releases/3.1.4/TestFlight-测试重点.txt)。Android 联调及测试组安装另行跟踪。 |
 | 当前发布 | **用户于 2026-11-05 确认：iOS 3.1.2 已通过审核并上架**。2026-11-23 查看 App Store Connect 时已显示 iOS 3.1.3 可分发。未核对该正式版的上架时间和二进制 Build |
