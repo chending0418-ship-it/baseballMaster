@@ -200,7 +200,7 @@ extension GameState {
                     let prior = lines[catcherID]?.catcherCaughtStealing ?? 0
                     lines[catcherID, default: FieldingLine()].catcherCaughtStealing = prior + 1
                 }
-            } else if event.notation == RunnerEventKind.passedBall.notation {
+            } else if event.notation == RunnerEventKind.passedBall.notation || event.runnerPitch != nil {
                 let catcherID = event.runnerMovements.lazy.compactMap { move -> UUID? in
                     if case .passedBall(let id) = move.defense { return id }
                     return nil

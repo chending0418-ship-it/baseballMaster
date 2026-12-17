@@ -66,6 +66,17 @@ struct TeamDeviceKeychain: TeamCredentialStorage {
         guard status == errSecSuccess, let data = item as? Data else { throw TeamServiceError.message("设备安全资料暂不可用，请解锁后重试。") }
         return data
     }
+    /// Backup previews may inspect existing bindings, but must never provision a key or rotate credentials.
+    struct ReadOnlyStorage: TeamCredentialStorage {
+        let vault: TeamDeviceKeychain
+        func loadOrCreate() throws -> String {
+            guard let bytes = try vault.readItem(".storage-key") ?? vault.readItem(""),
+                  let value = String(data: bytes, encoding: .utf8), value.count == 43 else {
+                throw TeamServiceError.message("无法核对本机共享记录，请解锁设备后重试。")
+            }
+            return value
+        }
+    }
     private func writeItem(_ suffix: String, data: Data) throws {
         let target = TeamDeviceKeychain(account: account + suffix).query
         let changed = SecItemUpdate(target as CFDictionary, [kSecValueData as String: data] as CFDictionary)

@@ -8,6 +8,11 @@ extension UTType {
 struct BackupManagementView: View {
     @EnvironmentObject private var store: GameStore
     @State private var importing = false
+    @State private var merging = false
+    @State private var reading = false
+    @State private var preview: BackupMergePreview?
+    @State private var addedCount: Int?
+    @State private var showAdded = false
     @State private var pendingBackup: LocalBackup?
     @State private var confirmRestore = false
     @State private var shareFile: ExportedReportFile?
@@ -29,6 +34,14 @@ struct BackupManagementView: View {
                     } label: { Label("导出完整备份", systemImage: "square.and.arrow.up") }
                         .buttonStyle(PrimaryButtonStyle())
                         .accessibilityIdentifier("export-local-backup")
+                    Button {
+                        merging = true
+                        importing = true
+                    } label: { Label("合并导入", systemImage: "plus.rectangle.on.folder") }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("merge-local-backup")
+                    Text("预览并选择要新增的比赛，保留本机原有资料。Android 备份目前仅支持本地未排阵赛程。")
+                        .font(.footnote).foregroundStyle(BMTheme.secondaryText)
                 }
                 if store.requiresDataRecovery {
                     Button { perform { shareFile = ExportedReportFile(url: try store.exportOriginalData()) } }
@@ -44,7 +57,20 @@ struct BackupManagementView: View {
                     Button("导出这份升级保留备份") { shareFile = ExportedReportFile(url: url) }
                         .buttonStyle(SecondaryButtonStyle())
                 }
-                Button { importing = true } label: { Label("选择备份文件恢复", systemImage: "square.and.arrow.down") }
+                if !store.mergeBackupURLs.isEmpty {
+                    DisclosureGroup("合并前的完整备份") {
+                        ForEach(store.mergeBackupURLs, id: \.path) { url in
+                            Button {
+                                perform { pendingBackup = try LocalBackup.read(url); confirmRestore = true }
+                            } label: {
+                                let date = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate
+                                Label(date?.formatted(date: .abbreviated, time: .standard) ?? "查看合并前备份",
+                                      systemImage: "clock.arrow.circlepath")
+                            }
+                        }
+                    }
+                }
+                Button { merging = false; importing = true } label: { Label("选择备份文件恢复", systemImage: "square.and.arrow.down") }
                     .buttonStyle(SecondaryButtonStyle())
                     .accessibilityIdentifier("import-local-backup")
                 NavigationLink("球队完整档案") { TeamArchiveLibraryView() }.buttonStyle(SecondaryButtonStyle())
@@ -59,7 +85,7 @@ struct BackupManagementView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("备份说明").font(.headline)
                         Text("启动和退到后台时自动保留最近 3 份完整备份；升级保留备份独立保存，不参与轮换。自动备份仍在 App 内，卸载 App 会一并删除。请定期导出到 App 之外保存。")
-                        Text("恢复会替换本机全部数据，不合并名单或比赛。文件校验通过后才可确认恢复。备份未加密，请妥善保管球员与比赛资料。")
+                        Text("选择恢复会替换本机全部数据。只想添加比赛，请选择合并导入。合并前会另外保留一份完整备份。备份未加密，请妥善保管。")
                     }.font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
                 if let pendingBackup, let snapshot = try? pendingBackup.snapshot() {
@@ -73,11 +99,19 @@ struct BackupManagementView: View {
         .navigationTitle("备份与恢复")
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.baseballBackup, .json, .data]) { result in
-            perform {
-                pendingBackup = try LocalBackup.read(result.get())
-                confirmRestore = true
+            perform { readFile(try result.get()) }
+        }
+        .disabled(reading)
+        .overlay { if reading { ProgressView("正在校验备份…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)) } }
+        .sheet(item: $preview, onDismiss: { showAdded = addedCount != nil }) { value in
+            BackupMergeSheet(preview: value) { selection in
+                try store.mergeBackup(value, selecting: selection)
+                addedCount = selection.count
             }
         }
+        .alert("合并完成", isPresented: $showAdded) {
+            Button("完成", role: .cancel) { addedCount = nil }
+        } message: { Text("新增 \(addedCount ?? 0) 场比赛。已保留本机原有资料和合并前备份。") }
         .alert("替换本机全部数据？", isPresented: $confirmRestore) {
             Button("取消", role: .cancel) {}
             Button("确认恢复", role: .destructive) {
@@ -98,6 +132,40 @@ struct BackupManagementView: View {
         } message: { Text(error ?? "") }
         .alert("数据已恢复", isPresented: $restored) { Button("完成", role: .cancel) {} }
         .sheet(item: $shareFile) { file in ActivityShareSheet(items: [file.url]) }
+    }
+
+    private func readFile(_ url: URL) {
+        reading = true
+        pendingBackup = nil
+        Task { @MainActor in
+            defer { reading = false }
+            do {
+                let selection = try await Task.detached(priority: .userInitiated) { [merge = merging] in
+                    try ImportSelection.read(url, merging: merge)
+                }.value
+                switch selection {
+                case .merge(let source): preview = try store.previewMerge(source)
+                case .restore(let backup): pendingBackup = backup; confirmRestore = true
+                }
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private enum ImportSelection {
+        case merge(BackupMergeSource)
+        case restore(LocalBackup)
+
+        static func read(_ url: URL, merging: Bool) throws -> Self {
+            let bytes = try LocalBackup.readContents(url)
+            struct Header: Decodable { let format: String }
+            if merging || url.pathExtension.lowercased() == "bmandroid" ||
+                (try? JSONDecoder().decode(Header.self, from: bytes).format) == AndroidBackupReader.format {
+                return try .merge(BackupMergeSource.decode(bytes))
+            }
+            let backup = try JSONDecoder().decode(LocalBackup.self, from: bytes)
+            _ = try backup.snapshot()
+            return .restore(backup)
+        }
     }
 
     private func perform(_ operation: () throws -> Void) {
@@ -192,5 +260,68 @@ struct TeamArchiveReaderView: View {
         }.navigationTitle("本机球队档案").navigationBarTitleDisplayMode(.inline)
             .task { do { archive = try PortableTeamArchive.validate(url) } catch { self.error = error.localizedDescription } }
             .sheet(item: $presentation) { item in NavigationStack { BoxScoreView(analysisKey: item.analysisKey).environmentObject(item.store).toolbar { Button("完成") { presentation = nil } } } }
+    }
+}
+
+private struct BackupMergeSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let preview: BackupMergePreview
+    let commit: (Set<UUID>) throws -> Void
+    @State private var selected: Set<UUID>
+    @State private var error: String?
+
+    init(preview: BackupMergePreview, commit: @escaping (Set<UUID>) throws -> Void) {
+        self.preview = preview
+        self.commit = commit
+        _selected = State(initialValue: preview.additions)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section(preview.source.name) {
+                    if let date = preview.source.createdAt {
+                        Text(date.formatted(date: .abbreviated, time: .shortened))
+                    } else {
+                        Text("文件未记录备份时间")
+                    }
+                    Text("\(preview.source.teamCount) 支球队 · \(preview.source.playerCount) 名球员 · \(preview.source.seasonCount) 个赛季")
+                    Text("共 \(preview.rows.count) 场 · 进行中 \(preview.source.ongoingCount) 场")
+                }
+                Section {
+                    ForEach(preview.rows) { row in
+                        VStack(alignment: .leading, spacing: 5) {
+                            if let id = row.selectableID {
+                                Toggle(row.title, isOn: Binding(get: { selected.contains(id) }, set: { include in
+                                    if include { selected.insert(id) } else { selected.remove(id) }
+                                })).accessibilityIdentifier("merge-game-\(row.id)")
+                            } else {
+                                Text(row.title)
+                            }
+                            Text(row.detail).font(.subheadline).foregroundStyle(BMTheme.secondaryText)
+                            Text("\(row.status.rawValue) · \(row.reason)").font(.footnote)
+                        }
+                    }
+                } header: {
+                    Text("按场选择")
+                } footer: {
+                    Text("仅新增所选比赛及关联名单和赛季。独立个人记录、球队档案和设备授权不导入。本机已有比赛不会被覆盖。")
+                }
+            }
+            .navigationTitle("合并预览")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("新增 \(selected.count) 场") {
+                        do { try commit(selected); dismiss() }
+                        catch { self.error = error.localizedDescription }
+                    }.disabled(selected.isEmpty).accessibilityIdentifier("confirm-merge-backup")
+                }
+            }
+            .alert("未合并", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("关闭预览") { dismiss() }
+            } message: { Text(error ?? "") }
+        }
     }
 }

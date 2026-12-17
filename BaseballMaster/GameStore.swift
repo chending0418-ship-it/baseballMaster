@@ -627,8 +627,8 @@ final class GameStore: ObservableObject {
             return nil
         }
         let gameOpponent = applying(opponentLineup, to: opponent)
-        let ourParticipation = configuredParticipation(for: ourTeam, assignments: orderedLineup, rules: rules)
-        let opponentParticipation = configuredParticipation(for: gameOpponent, assignments: opponentLineup, rules: rules)
+        let ourParticipation = configuredParticipation(assignments: orderedLineup, rules: rules)
+        let opponentParticipation = configuredParticipation(assignments: opponentLineup, rules: rules)
         let ourBattingOrder = ourParticipation.battingOrder
         let opponentBattingOrder = opponentParticipation.battingOrder
         let home = isHome ? ourTeam : gameOpponent
@@ -700,13 +700,15 @@ final class GameStore: ObservableObject {
             .sorted { $0.battingOrder < $1.battingOrder }
         let homeLineup = (requestedHomeLineup ?? defaultAssignments(for: homeTeam, count: rules.fieldersCount))
             .sorted { $0.battingOrder < $1.battingOrder }
-        guard lineupValidationMessage(awayLineup, team: awayTeam, rules: rules) == nil,
-              lineupValidationMessage(homeLineup, team: homeTeam, rules: rules) == nil,
-              !startImmediately || rules.startingValidationMessage == nil else { return nil }
+        if let issue = lineupValidationMessage(awayLineup, team: awayTeam, rules: rules)
+            ?? lineupValidationMessage(homeLineup, team: homeTeam, rules: rules)
+            ?? (startImmediately ? rules.startingValidationMessage : nil) {
+            actionErrorMessage = issue; return nil
+        }
         let configuredAway = applying(awayLineup, to: awayTeam)
         let configuredHome = applying(homeLineup, to: homeTeam)
-        let awayParticipation = configuredParticipation(for: configuredAway, assignments: awayLineup, rules: rules)
-        let homeParticipation = configuredParticipation(for: configuredHome, assignments: homeLineup, rules: rules)
+        let awayParticipation = configuredParticipation(assignments: awayLineup, rules: rules)
+        let homeParticipation = configuredParticipation(assignments: homeLineup, rules: rules)
         var state = GameState(
             homeTeam: configuredHome,
             awayTeam: configuredAway,
@@ -1455,7 +1457,8 @@ final class GameStore: ObservableObject {
     }
 
     @discardableResult
-    func applyPlay(_ outcome: PlayOutcome, defensivePlay: DefensivePlay? = nil, decisions: [RunnerDecision]? = nil, timingRunCounts: Bool? = nil, observation: BattedBallObservation? = nil) -> Bool {
+    func applyPlay(_ outcome: PlayOutcome, defensivePlay: DefensivePlay? = nil, decisions: [RunnerDecision]? = nil, timingRunCounts: Bool? = nil, observation: BattedBallObservation? = nil,
+                   followUps: [PlayAction] = []) -> Bool {
         beginAtomicAction()
         if let observation, !observation.isValid || (isSlowPitch && observation.type == .bunt) {
             actionErrorMessage = "请核对击球观察；成人慢垒不能记录触击。"
@@ -1472,7 +1475,7 @@ final class GameStore: ObservableObject {
         }
         let beforeIDs = Set((game.scoringEvents ?? []).map(\.id))
         let resolvedDefense = prepared?.fielding != nil ? situationDefensivePlay(outcome: outcome, observation: prepared!, decisions: proposed) : defensivePlay
-        let result = applyPlayOperation(outcome, defensivePlay: resolvedDefense, decisions: decisions, timingRunCounts: timingRunCounts, observation: prepared)
+        let result = applyPlayOperation(outcome, defensivePlay: resolvedDefense, decisions: proposed, timingRunCounts: timingRunCounts, observation: prepared, followUps: followUps)
         if result, let index = game.scoringEvents?.firstIndex(where: { !beforeIDs.contains($0.id) && $0.category == .battedBall }) {
             attachBattedBall(prepared, at: index)
         }
@@ -1485,7 +1488,8 @@ final class GameStore: ObservableObject {
         defensivePlay: DefensivePlay? = nil,
         decisions: [RunnerDecision]? = nil,
         timingRunCounts: Bool? = nil,
-        observation: BattedBallObservation? = nil
+        observation: BattedBallObservation? = nil,
+        followUps: [PlayAction]
     ) -> Bool {
         beginAtomicAction()
         recordHistoryCommand(.play(outcome, defensivePlay, decisions ?? suggestedRunnerDecisions(for: outcome), timingRunCounts))
@@ -1502,7 +1506,23 @@ final class GameStore: ObservableObject {
             actionErrorMessage = issue
             return false
         }
-        if (observation?.fielding == nil ? playNeedsTimingDecision(outcome, decisions: proposedDecisions) : situationNeedsTimingDecision(outcome, decisions: proposedDecisions)), timingRunCounts == nil {
+        if !followUps.isEmpty {
+            if defensivePlay?.errorPosition != nil || observation?.fielding?.errorPosition != nil ||
+                observation?.runnerDetails?.contains(where: { $0.cause == .error || $0.fielding?.errorPosition != nil }) == true {
+                actionErrorMessage = "请在后续动作中逐次记录失误，避免重复统计。"
+                return false
+            }
+            if let issue = PlayAction.validationError(followUps, initial: proposedDecisions, outs: game.outs,
+                                                      fielders: activeFielders, outcome: outcome) {
+                actionErrorMessage = issue
+                return false
+            }
+        }
+        let finalDecisions = PlayAction.finalDecisions(proposedDecisions, followUps: followUps)
+        let needsTiming = followUps.isEmpty
+            ? (observation?.fielding == nil ? playNeedsTimingDecision(outcome, decisions: proposedDecisions) : situationNeedsTimingDecision(outcome, decisions: proposedDecisions))
+            : followUpNeedsTiming(finalDecisions)
+        if needsTiming, timingRunCounts == nil {
             actionErrorMessage = "第三出局同时发生得分，请先确认得分与触杀的先后。"
             return false
         }
@@ -1510,7 +1530,6 @@ final class GameStore: ObservableObject {
         let batter = game.currentBatter
         let pitcher = game.currentPitcher
         game.plateAppearancePitchCount = (game.plateAppearancePitchCount ?? 0) + 1
-        let finalDecisions = proposedDecisions
         var battingLine = game.batting[batter.id, default: BattingLine()]
         var pitchingLine = game.pitching[pitcher.id, default: PitchingLine()]
         battingLine.plateAppearances += 1
@@ -1539,7 +1558,8 @@ final class GameStore: ObservableObject {
         let automaticRunnerRuns = automaticRunnerRunCount(in: finalDecisions)
         let errorAdvances = (observation?.runnerDetails ?? []).filter { detail in detail.cause == .error && finalDecisions.contains { $0.id == detail.playerID && $0.hasActualMovement } }.map(\.playerID)
         if !errorAdvances.isEmpty { game.unearnedRunnerIDs = Array(Set(game.unearnedRunnerIDs ?? []).union(errorAdvances)).sorted { $0.uuidString < $1.uuidString } }
-        var resolution = resolveRunners(finalDecisions, unearnedBatter: outcome == .error)
+        var resolution = resolveRunners(finalDecisions, unearnedBatter: outcome == .error, useTiming: needsTiming && timingRunCounts == true)
+        applyFollowUps(followUps, initial: proposedDecisions)
         // A batter reaching on a fielder's choice can replace an inherited
         // runner in the preceding pitcher's responsibility chain (9.16(g)).
         if outcome == .fieldersChoice,
@@ -1557,19 +1577,20 @@ final class GameStore: ObservableObject {
         }
         let reachesThirdOut = game.outs + resolution.outs >= 3
         let thirdOutCancelsRuns = reachesThirdOut && (
-            (game.outs == 2 && batterIsOut)
+            (game.outs == 2 && batterIsOut && followUps.isEmpty)
                 || (observation?.fielding == nil && [.groundOut, .fieldersChoice, .doublePlay, .triplePlay, .pendingOut].contains(outcome))
         )
         if thirdOutCancelsRuns {
             resolution = (runs: 0, outs: resolution.outs, scorers: [])
             actionEffectiveScorers = []
         }
-        if (outcome == .runnerTagOut || observation?.fielding != nil), timingRunCounts == false {
+        if (outcome == .runnerTagOut || observation?.fielding != nil || needsTiming), timingRunCounts == false {
             resolution = (runs: 0, outs: resolution.outs, scorers: [])
             actionEffectiveScorers = []
         }
         let nonRBI = Set((observation?.runnerDetails ?? []).filter { [.relay, .error, .award, .pending].contains($0.cause) }.map(\.playerID))
-        let rbiRuns = resolution.scorers.filter { !nonRBI.contains($0.id) }.count
+        let initialScorers = Set(proposedDecisions.filter { $0.destination == .score }.map(\.id))
+        let rbiRuns = resolution.scorers.filter { initialScorers.contains($0.id) && !nonRBI.contains($0.id) }.count
         battingLine.runsBattedIn += [.error, .pendingOut, .pending, .other].contains(outcome) ? 0 : rbiRuns
         game.batting[batter.id] = battingLine
         if !isCoachPitch { game.pitching[pitcher.id] = pitchingLine }
@@ -1588,17 +1609,17 @@ final class GameStore: ObservableObject {
 
         let route = observation?.fielding?.description ?? defensivePlay.map { game.defensiveRouteDescription($0) }
         let defenseText = route.map { "，" + $0 } ?? ""
-        let runnerText = runnerSummary(finalDecisions)
+        let runnerText = runnerSummary(proposedDecisions, followUps: followUps)
         addLog(
             "\(batter.name)：\(outcome.rawValue)\(defenseText)\(runnerText.isEmpty ? "" : "；\(runnerText)")",
-            incomplete: outcome == .other || outcome == .pendingOut || outcome == .pending,
+            incomplete: outcome == .other || outcome == .pendingOut || outcome == .pending || followUps.contains(where: \.pending),
             category: .battedBall,
             notation: defensivePlay?.notation ?? outcome.notation,
             primaryPlayerID: batter.id,
             secondaryPlayerID: isCoachPitch ? nil : pitcher.id,
             runnerDecisions: finalDecisions,
             resolvedOutcome: outcome,
-            automaticRunnerRuns: automaticRunnerRuns
+            automaticRunnerRuns: automaticRunnerRuns, followUps: followUps
         )
         if let index = game.scoringEvents?.indices.last { game.scoringEvents?[index].defensiveRoute = route }
         if evaluateWalkOff() { return true }
@@ -1783,11 +1804,26 @@ final class GameStore: ObservableObject {
     @discardableResult
     func recordRunnerEvent(
         _ kind: RunnerEventKind, decisions: [RunnerDecision], timingRunCounts: Bool? = nil,
-        errorResponsibility: RunnerErrorResponsibility? = nil
+        errorResponsibility: RunnerErrorResponsibility? = nil, followUps: [PlayAction] = [],
+        runnerPitch: PitchAction? = nil, amendLastPitch: Bool = false
     ) -> Bool {
+        if amendLastPitch {
+            guard canRecordAction, let runnerPitch,
+                  runnerPitch == lastAttachablePitch, !followUps.isEmpty,
+                  var draft = try? makeCorrectionDraft(), let last = draft.journal.operations.indices.last else {
+                actionErrorMessage = "上一球已变化或不适用，请重新核对投球。"
+                return false
+            }
+            draft.reason = "补入上一球的跑垒处理"
+            draft.journal.operations[last].command = .runner(kind, decisions, timingRunCounts, responsibility: errorResponsibility)
+            draft.journal.operations[last].followUps = followUps
+            draft.journal.operations[last].runnerPitch = runnerPitch
+            draft.journal.operations[last].edited = true
+            return saveCorrection(draft)
+        }
         beginAtomicAction()
         let result = recordRunnerEventOperation(kind, decisions: decisions, timingRunCounts: timingRunCounts,
-                                                errorResponsibility: errorResponsibility)
+                                                errorResponsibility: errorResponsibility, followUps: followUps, runnerPitch: runnerPitch)
         commitAtomicAction()
         return result && actionErrorMessage == nil
     }
@@ -1796,9 +1832,18 @@ final class GameStore: ObservableObject {
         _ kind: RunnerEventKind,
         decisions: [RunnerDecision],
         timingRunCounts: Bool?,
-        errorResponsibility: RunnerErrorResponsibility?
+        errorResponsibility: RunnerErrorResponsibility?,
+        followUps: [PlayAction], runnerPitch: PitchAction?
     ) -> Bool {
         beginAtomicAction()
+        // Older double steals did not specify whether a runner was caught before
+        // reaching the target. Preserve their recorded ruling on untouched replay.
+        var decisions = decisions
+        if kind == .doubleSteal && !isHistoryReplay {
+            for index in decisions.indices {
+                decisions[index].caughtDuringDoubleSteal = decisions[index].destination == .out ? true : nil
+            }
+        }
         let responsibility = kind == .defensiveErrorAdvance ? errorResponsibility : nil
         recordHistoryCommand(.runner(kind, decisions, timingRunCounts, responsibility: responsibility))
 
@@ -1813,7 +1858,26 @@ final class GameStore: ObservableObject {
             actionErrorMessage = issue
             return false
         }
-        if runnerEventNeedsTimingDecision(kind, decisions: decisions), timingRunCounts == nil {
+        if !followUps.isEmpty {
+            guard errorResponsibility == nil else { actionErrorMessage = "请只在后续动作中记录失误责任。"; return false }
+            if let issue = PlayAction.validationError(followUps, initial: decisions, outs: game.outs,
+                                                       fielders: activeFielders, runnerKind: kind) {
+                actionErrorMessage = issue
+                return false
+            }
+        }
+        if let runnerPitch {
+            let allowed: [RunnerEventKind] = [.passedBall, .wildPitch, .stolenBase, .delayedSteal, .doubleSteal, .defensiveErrorAdvance]
+            guard !isCoachPitch, !isSlowPitch, allowed.contains(kind),
+                  kind != .defensiveErrorAdvance || followUps.isEmpty || followUps.first?.route.first == 2,
+                  runnerPitch != .foul, (runnerPitch == .ball ? game.balls < 3 : game.strikes < 2) else {
+                actionErrorMessage = "跑垒处理只可补入未结束打席的好球或坏球。"
+                return false
+            }
+        }
+        let finalDecisions = PlayAction.finalDecisions(decisions, followUps: followUps)
+        let needsTiming = followUps.isEmpty ? runnerEventNeedsTimingDecision(kind, decisions: decisions) : followUpNeedsTiming(finalDecisions)
+        if needsTiming, timingRunCounts == nil {
             actionErrorMessage = "第三出局同时发生得分，请确认得分与出局的先后。"
             return false
         }
@@ -1872,8 +1936,21 @@ final class GameStore: ObservableObject {
 
         pushUndo(startsClock: true)
         let pitcher = game.currentPitcher
-        let automaticRunnerRuns = automaticRunnerRunCount(in: decisions)
-        var resolution = resolveRunners(decisions)
+        var pitchText = ""
+        var pitchNotation: String?
+        if let runnerPitch {
+            game.plateAppearancePitchCount = (game.plateAppearancePitchCount ?? 0) + 1
+            updatePitcher(pitcher.id) {
+                $0.pitches += 1
+                if runnerPitch != .ball { $0.strikes += 1 }
+            }
+            if runnerPitch == .ball { game.balls += 1 } else { game.strikes += 1 }
+            pitchNotation = runnerPitch == .ball ? "B" : (runnerPitch == .calledStrike ? "C" : "S")
+            pitchText = "\(game.currentBatter.name)：\(runnerPitch.title)（\(game.balls)坏 \(game.strikes)好）；"
+        }
+        let automaticRunnerRuns = automaticRunnerRunCount(in: finalDecisions)
+        var resolution = resolveRunners(finalDecisions, useTiming: needsTiming && timingRunCounts == true)
+        applyFollowUps(followUps, initial: decisions)
         let thirdOutIsForce = kind == .forceOut && game.outs + resolution.outs >= 3
         if thirdOutIsForce || timingRunCounts == false {
             resolution = (runs: 0, outs: resolution.outs, scorers: [])
@@ -1882,8 +1959,11 @@ final class GameStore: ObservableObject {
 
         switch kind {
         case .stolenBase, .doubleSteal, .delayedSteal:
-            for decision in decisions where decision.destination != .hold && decision.destination != .out {
-                updateBatter(decision.player.id) { $0.stolenBases += 1 }
+            let caught = decisions.filter { $0.destination == .out && $0.caughtDuringDoubleSteal == true }
+            if kind == .doubleSteal, !caught.isEmpty {
+                for runner in caught { updateBatter(runner.id) { $0.caughtStealing += 1 } }
+            } else {
+                for runner in decisions where runner.advances { updateBatter(runner.id) { $0.stolenBases += 1 } }
             }
         case .caughtStealing:
             for decision in decisions where decision.destination == .out || decision.defense != nil {
@@ -1923,7 +2003,7 @@ final class GameStore: ObservableObject {
             earned: isEarned,
             automaticRunnerRuns: automaticRunnerRuns
         )
-        let summary = runnerSummary(decisions)
+        let summary = runnerSummary(decisions, followUps: followUps)
         let errorCredit = errorFielder.map { " · \($0.primaryPosition.fullName) \($0.compactName)" }
             ?? (responsibility == .pending ? " · 责任人待确认" : "")
         let defenseText = defenseDescriptions.isEmpty ? "" : " · " + defenseDescriptions.joined(separator: "；")
@@ -1931,14 +2011,15 @@ final class GameStore: ObservableObject {
             || (kind == .caughtStealing && decisions.contains { $0.destination == .out && $0.defense == nil })
         let unresolved = needsCatcherReview ? " · 守备归属待确认" : ""
         addLog(
-            "\(kind.title)\(defenseText)\(errorCredit)\(unresolved)\(summary.isEmpty ? "" : "；\(summary)")",
-            incomplete: needsCatcherReview || kind == .uncertainLooseBall || (kind == .defensiveErrorAdvance && errorFielder == nil),
-            category: kind.group == .out ? .out : .runner,
-            notation: kind.notation,
+            "\(pitchText)\(kind.title)\(defenseText)\(errorCredit)\(unresolved)\(summary.isEmpty ? "" : "；\(summary)")",
+            incomplete: needsCatcherReview || kind == .uncertainLooseBall || followUps.contains(where: \.pending)
+                || (kind == .defensiveErrorAdvance && errorFielder == nil && followUps.isEmpty),
+            category: runnerPitch != nil ? .pitch : (kind.group == .out ? .out : .runner),
+            notation: pitchNotation ?? kind.notation,
             primaryPlayerID: isCoachPitch ? nil : pitcher.id,
-            secondaryPlayerID: errorFielder?.id ?? passedBallCatcher,
-            runnerDecisions: decisions,
-            ballStatus: kind.ballStatus
+            secondaryPlayerID: runnerPitch != nil ? game.currentBatter.id : (errorFielder?.id ?? passedBallCatcher),
+            runnerDecisions: finalDecisions,
+            ballStatus: kind.ballStatus, followUps: followUps, runnerPitch: runnerPitch
         )
         if evaluateWalkOff() { return true }
         if resolution.outs > 0 { registerOuts(resolution.outs) }
@@ -2685,6 +2766,13 @@ final class GameStore: ObservableObject {
         let previous: Player
         let candidate: Player
         let teamName: String
+
+        var cancelsDH: Bool {
+            let home = source.activeHomePitcherID == previous.id
+            guard (home ? source.homeDesignatedHitterID : source.awayDesignatedHitterID) != nil else { return false }
+            if case .lineup(let draft) = change { return draft.designatedHitterID == nil }
+            return (home ? source.homeFieldingPlayerIDs : source.awayFieldingPlayerIDs)?.contains(candidate.id) == true
+        }
     }
 
     @discardableResult
@@ -2739,6 +2827,19 @@ final class GameStore: ObservableObject {
     }
 
     private func applyLineupChange(_ change: LineupChange) -> Bool {
+        // Selecting an active fielder to pitch changes DH eligibility. Store this
+        // as one explicit lineup operation so older pitcher commands replay unchanged.
+        if (game.isTop ? game.homeDesignatedHitterID : game.awayDesignatedHitterID) != nil {
+            var draft = lineupDraft(forHomeTeam: game.isTop)
+            switch change {
+            case .pitcher(let player) where draft.fieldingIDs.contains(player.id) && player.id != draft.pitcherID:
+                draft.changePosition(playerID: player.id, to: .pitcher)
+            case .position(let player, let position) where player.id == draft.pitcherID || position == .pitcher:
+                draft.changePosition(playerID: player.id, to: position)
+            default: break
+            }
+            if draft.hasChanges { return saveLineup(draft) }
+        }
         let before = game
         let succeeded: Bool
         switch change {
@@ -2938,8 +3039,19 @@ final class GameStore: ObservableObject {
         return true
     }
 
+    // New pinch substitutions of a two-way starter replace only the batting
+    // identity. Persist the full lineup change to keep legacy command replay intact.
+    private func replaceTwoWayBatterIfNeeded(_ outgoing: UUID, with player: Player) -> Bool {
+        guard !isHistoryReplay, !isPregame, activeRulesOrDefault.twoWayPlayerEnabled else { return false }
+        var draft = lineupDraft(forHomeTeam: !game.isTop)
+        guard draft.pitcherID == outgoing, draft.designatedHitterID == outgoing else { return false }
+        if draft.replace(outgoing, with: player.id, battingOnly: true) { _ = saveLineup(draft) }
+        return true
+    }
+
     func replaceRunner(on base: Base, with player: Player) {
         guard canRecordAction else { return }
+        if let runner = game.baseRunners[base], replaceTwoWayBatterIfNeeded(runner.id, with: player) { return }
         beginAtomicAction()
         recordHistoryCommand(.pinchRunner(base, player.id))
 
@@ -2973,6 +3085,7 @@ final class GameStore: ObservableObject {
 
     func replaceCurrentBatter(with player: Player) {
         guard canRecordAction else { return }
+        if replaceTwoWayBatterIfNeeded(game.currentBatter.id, with: player) { return }
         beginAtomicAction()
         recordHistoryCommand(.batter(player.id))
 
@@ -3325,6 +3438,9 @@ final class GameStore: ObservableObject {
     }
 
     func lineupValidationMessage(_ assignments: [LineupAssignment], team: Team, rules: GameRules) -> String? {
+        if let issue = StartingLineup(slots: assignments).validationMessage(team: team, rules: rules) {
+            return "\(team.shortName) · \(issue)"
+        }
         let defense = assignments.compactMap(\.position)
         guard rules.isSlowPitch ? assignments.count >= 10 : assignments.count == rules.fieldersCount,
               defense.count == rules.fieldersCount, Set(defense).count == defense.count,
@@ -3360,8 +3476,8 @@ final class GameStore: ObservableObject {
         let awayOrder = awayLineup.sorted { $0.battingOrder < $1.battingOrder }
         let homeOrder = homeLineup.sorted { $0.battingOrder < $1.battingOrder }
         let configuredAway = applying(awayOrder, to: away), configuredHome = applying(homeOrder, to: home)
-        let awayParticipation = configuredParticipation(for: configuredAway, assignments: awayOrder, rules: rules)
-        let homeParticipation = configuredParticipation(for: configuredHome, assignments: homeOrder, rules: rules)
+        let awayParticipation = configuredParticipation(assignments: awayOrder, rules: rules)
+        let homeParticipation = configuredParticipation(assignments: homeOrder, rules: rules)
         var state = GameState(homeTeam: configuredHome, awayTeam: configuredAway, scheduledInnings: rules.scheduledInnings,
                               homeBattingOrderIDs: homeParticipation.battingOrder, awayBattingOrderIDs: awayParticipation.battingOrder, rules: rules.lockedForGame)
         applyParticipation(homeParticipation, forHomeTeam: true, to: &state)
@@ -3383,6 +3499,9 @@ final class GameStore: ObservableObject {
         guard games.first(where: { $0.id == id })?.schedulePublication == nil else { actionErrorMessage = "请从本场记录岗位进入。"; return false }
         guard let index = games.firstIndex(where: { $0.id == id && $0.status == .scheduled }) else {
             return false
+        }
+        if let issue = openingDHMessage(games[index].state, rules: games[index].rules) {
+            actionErrorMessage = issue; return false
         }
         actionErrorMessage = nil
         beginAtomicAction()
@@ -3421,21 +3540,25 @@ final class GameStore: ObservableObject {
         var opponent = opponentTeam(withID: opponentTeamID) else { return false }
 
         let orderedLineup = lineup.sorted { $0.battingOrder < $1.battingOrder }
-        guard lineupValidationMessage(orderedLineup, team: ourTeam, rules: rules) == nil,
-              rules.startingValidationMessage == nil else { return false }
+        if let issue = lineupValidationMessage(orderedLineup, team: ourTeam, rules: rules) ?? rules.startingValidationMessage {
+            actionErrorMessage = issue; return false
+        }
         for assignment in orderedLineup {
             guard let playerIndex = ourTeam.players.firstIndex(where: { $0.id == assignment.playerID }) else {
                 return false
             }
             if let position = assignment.position { ourTeam.players[playerIndex].primaryPosition = position }
         }
-        let savedOpponentLineup = games[index].secondaryLineup.flatMap { $0.isEmpty ? nil : $0 }
+        let saved = games[index].savedStartingLineup(home: !games[index].isHome)
+        let savedOpponentLineup = saved.isEmpty ? nil : saved
         let opponentLineup = (requestedOpponentLineup ?? savedOpponentLineup ?? defaultAssignments(for: opponent, count: rules.fieldersCount))
             .sorted { $0.battingOrder < $1.battingOrder }
-        guard lineupValidationMessage(opponentLineup, team: opponent, rules: rules) == nil else { return false }
+        if let issue = lineupValidationMessage(opponentLineup, team: opponent, rules: rules) {
+            actionErrorMessage = issue; return false
+        }
         opponent = applying(opponentLineup, to: opponent)
-        let opponentParticipation = configuredParticipation(for: opponent, assignments: opponentLineup, rules: rules)
-        let ourParticipation = configuredParticipation(for: ourTeam, assignments: orderedLineup, rules: rules)
+        let opponentParticipation = configuredParticipation(assignments: opponentLineup, rules: rules)
+        let ourParticipation = configuredParticipation(assignments: orderedLineup, rules: rules)
         let opponentBattingOrder = opponentParticipation.battingOrder
         let ourBattingOrder = ourParticipation.battingOrder
         let home = games[index].isHome ? ourTeam : opponent
@@ -3492,17 +3615,20 @@ final class GameStore: ObservableObject {
               awayTeam.players.count >= rules.fieldersCount,
               homeTeam.players.count >= rules.fieldersCount else { return false }
 
-        let awayLineup = (requestedAwayLineup ?? defaultAssignments(for: awayTeam, count: rules.fieldersCount))
+        let awaySaved = scheduled.savedStartingLineup(home: false)
+        let homeSaved = scheduled.savedStartingLineup(home: true)
+        let awayLineup = (requestedAwayLineup ?? (awaySaved.isEmpty ? defaultAssignments(for: awayTeam, count: rules.fieldersCount) : awaySaved))
             .sorted { $0.battingOrder < $1.battingOrder }
-        let homeLineup = (requestedHomeLineup ?? defaultAssignments(for: homeTeam, count: rules.fieldersCount))
+        let homeLineup = (requestedHomeLineup ?? (homeSaved.isEmpty ? defaultAssignments(for: homeTeam, count: rules.fieldersCount) : homeSaved))
             .sorted { $0.battingOrder < $1.battingOrder }
-        guard lineupValidationMessage(awayLineup, team: awayTeam, rules: rules) == nil,
-              lineupValidationMessage(homeLineup, team: homeTeam, rules: rules) == nil,
-              rules.startingValidationMessage == nil else { return false }
+        if let issue = lineupValidationMessage(awayLineup, team: awayTeam, rules: rules)
+            ?? lineupValidationMessage(homeLineup, team: homeTeam, rules: rules) ?? rules.startingValidationMessage {
+            actionErrorMessage = issue; return false
+        }
         let configuredAway = applying(awayLineup, to: awayTeam)
         let configuredHome = applying(homeLineup, to: homeTeam)
-        let awayParticipation = configuredParticipation(for: configuredAway, assignments: awayLineup, rules: rules)
-        let homeParticipation = configuredParticipation(for: configuredHome, assignments: homeLineup, rules: rules)
+        let awayParticipation = configuredParticipation(assignments: awayLineup, rules: rules)
+        let homeParticipation = configuredParticipation(assignments: homeLineup, rules: rules)
         var state = GameState(
             homeTeam: configuredHome,
             awayTeam: configuredAway,
@@ -3557,13 +3683,9 @@ final class GameStore: ObservableObject {
 
     func previousLineup(for teamID: UUID, excluding gameID: UUID? = nil, mode: GameMode? = nil) -> [LineupAssignment]? {
         for stored in games.filter({ $0.id != gameID && (mode == nil || $0.rules.gameMode == mode) }).sorted(by: { $0.updatedAt > $1.updatedAt }) {
-            if stored.isObservation {
-                if stored.state.awayTeam.id == teamID && !stored.lineup.isEmpty { return stored.lineup }
-                if stored.state.homeTeam.id == teamID, let lineup = stored.secondaryLineup, !lineup.isEmpty { return lineup }
-            } else {
-                if stored.ourTeamID == teamID && !stored.lineup.isEmpty { return stored.lineup }
-                if stored.opponentTeamID == teamID, let lineup = stored.secondaryLineup, !lineup.isEmpty { return lineup }
-            }
+            guard stored.state.homeTeam.id == teamID || stored.state.awayTeam.id == teamID else { continue }
+            let saved = stored.savedStartingLineup(home: stored.state.homeTeam.id == teamID)
+            if !saved.isEmpty { return saved }
         }
         return nil
     }
@@ -3891,14 +4013,15 @@ final class GameStore: ObservableObject {
                 throw TeamServiceError.message(problem)
             }
             let at = applying(a, to: away), ht = applying(h, to: home)
-            let ap = configuredParticipation(for: at, assignments: a, rules: rules)
-            let hp = configuredParticipation(for: ht, assignments: h, rules: rules)
+            let ap = configuredParticipation(assignments: a, rules: rules)
+            let hp = configuredParticipation(assignments: h, rules: rules)
             var opening = GameState(homeTeam: ht, awayTeam: at, scheduledInnings: rules.scheduledInnings,
                 homeBattingOrderIDs: hp.battingOrder, awayBattingOrderIDs: ap.battingOrder, rules: rules)
             applyParticipation(hp, forHomeTeam: true, to: &opening)
             applyParticipation(ap, forHomeTeam: false, to: &opening)
             stored.state = opening
         }
+        if let problem = openingDHMessage(stored.state, rules: stored.rules) { throw TeamServiceError.message(problem) }
         return ScheduleField(stored, pregame: true)
     }
 
@@ -3920,7 +4043,6 @@ final class GameStore: ObservableObject {
     )
 
     private func configuredParticipation(
-        for team: Team,
         assignments: [LineupAssignment],
         rules: GameRules
     ) -> TeamParticipation {
@@ -3934,13 +4056,9 @@ final class GameStore: ObservableObject {
         if rules.twoWayPlayerEnabled {
             return (fieldingPlayers, fieldingPlayers, pitcherID, pitcherID)
         }
-        guard let hitter = team.players.first(where: { !fieldingPlayers.contains($0.id) }),
-              let pitcherSlot = fieldingPlayers.firstIndex(of: pitcherID) else {
-            return (fieldingPlayers, fieldingPlayers, nil, pitcherID)
-        }
-        var battingOrder = fieldingPlayers
-        battingOrder[pitcherSlot] = hitter.id
-        return (battingOrder, fieldingPlayers, hitter.id, pitcherID)
+        // lineupValidationMessage has already checked the DH's identity and eligibility.
+        let order = ordered.map { $0.designatedHitterID ?? $0.playerID }
+        return (order, fieldingPlayers, StartingLineup(slots: ordered).hitterID, pitcherID)
     }
 
     private func applyParticipation(
@@ -4082,7 +4200,7 @@ final class GameStore: ObservableObject {
         }
     }
 
-    private func resolveRunners(_ decisions: [RunnerDecision], batterResponsiblePitcherID: UUID? = nil, unearnedBatter: Bool = false) -> (runs: Int, outs: Int, scorers: [Player]) {
+    private func resolveRunners(_ decisions: [RunnerDecision], batterResponsiblePitcherID: UUID? = nil, unearnedBatter: Bool = false, useTiming: Bool = false) -> (runs: Int, outs: Int, scorers: [Player]) {
         var newBases: [Base: Player] = [:]
         var scorers: [Player] = []
         var outs = 0
@@ -4104,7 +4222,7 @@ final class GameStore: ObservableObject {
             case .base(let base):
                 newBases[base] = decision.player
             case .score:
-                scorers.append(decision.player)
+                if !useTiming || decision.scoredBeforeThirdOut != false { scorers.append(decision.player) }
                 automaticRunnerIDs.remove(decision.player.id)
             case .out:
                 outs += 1
@@ -4125,14 +4243,57 @@ final class GameStore: ObservableObject {
         return decisions.filter { $0.destination == .score }.prefix(remainingHalfRuns).filter { automaticRunnerIDs.contains($0.player.id) }.count
     }
 
-    private func runnerSummary(_ decisions: [RunnerDecision]) -> String {
-        decisions
+    var lastAttachablePitch: PitchAction? {
+        guard !isSlowPitch, !isCoachPitch, canRecordAction, redoStack.isEmpty,
+              let op = game.historyJournal?.operations.last, case .pitch(let pitch) = op.command,
+              game.correctionRevisions?.last?.appliedOperationIDs.contains(op.id) != true,
+              pitch != .foul, let event = game.scoringEvents?.last, event.category == .pitch,
+              op.eventIDs == [event.id], op.errors.isEmpty, op.statisticsRuling == nil,
+              ["B", "C", "S"].contains(event.notation ?? ""), event.afterSituation == game.situationSnapshot,
+              event.plateAppearanceID == game.currentPlateAppearanceID else { return nil }
+        return pitch
+    }
+
+    func followUpNeedsTiming(_ final: [RunnerDecision]) -> Bool {
+        game.outs + final.filter { $0.destination == .out }.count >= 3 && final.contains { $0.destination == .score }
+    }
+
+    private func applyFollowUps(_ actions: [PlayAction], initial: [RunnerDecision]) {
+        guard !actions.isEmpty else { return }
+        let defense = activeFielders
+        func player(_ position: Int) -> UUID? { defense.first { $0.primaryPosition.rawValue == position }?.id }
+        for action in actions {
+            if action.kind.isError {
+                if game.isTop { game.homeErrors += 1 } else { game.awayErrors += 1 }
+                if let position = action.errorPosition, let id = player(position) { updateFielder(id) { $0.errors += 1 } }
+                // Only a run actually crossing on this error is unearned here.
+                // Advancing extra bases does not permanently taint a later home run.
+                for leg in action.legs where leg.to == 4 {
+                    if let id = initial.first(where: { $0.originNumber == leg.origin })?.id {
+                        game.unearnedRunnerIDs = Array(Set(game.unearnedRunnerIDs ?? []).union([id])).sorted { $0.uuidString < $1.uuidString }
+                    }
+                }
+            } else if action.kind == .tagOut, let last = action.route.last, let putout = player(last) {
+                updateFielder(putout) { $0.putouts += 1 }
+                for position in Set(action.route.dropLast()) {
+                    if let id = player(position) { updateFielder(id) { $0.assists += 1 } }
+                }
+            }
+        }
+    }
+
+    private func runnerSummary(_ decisions: [RunnerDecision], followUps: [PlayAction] = []) -> String {
+        let initial = decisions
             .filter { decision in
                 if case .hold = decision.destination { return false }
                 return true
             }
             .map { "\($0.player.name)\($0.destination == .score && !(actionEffectiveScorers ?? []).contains($0.player.id) ? "回本垒（不计分）" : $0.destination.title)" }
             .joined(separator: "，")
+        guard !followUps.isEmpty else { return initial }
+        let fielders = activeFielders
+        let details = followUps.map { $0.description(initial: decisions, fielders: fielders, scorers: actionEffectiveScorers ?? []) }
+        return ([initial] + details).filter { !$0.isEmpty }.joined(separator: "；")
     }
 
     private func applyDefensiveCredits(_ play: DefensivePlay?, outcome: PlayOutcome) {
@@ -4451,7 +4612,8 @@ final class GameStore: ObservableObject {
         runnerDecisions: [RunnerDecision] = [],
         ballStatus: BallStatus? = nil,
         resolvedOutcome: PlayOutcome? = nil,
-        automaticRunnerRuns: Int? = nil
+        automaticRunnerRuns: Int? = nil,
+        followUps: [PlayAction] = [], runnerPitch: PitchAction? = nil
     ) {
         let timestamp = historyReplayDate ?? Date()
         let logEntry = PlayLogEntry(
@@ -4498,6 +4660,8 @@ final class GameStore: ObservableObject {
             beforeSituation: beforeSituation,
             afterSituation: game.situationSnapshot
         )
+        event.followUps = followUps.isEmpty ? nil : followUps
+        event.runnerPitch = runnerPitch
         if plateAppearanceBatterID != nil {
             ensureCurrentAppearance()
             event.plateAppearanceID = game.currentPlateAppearanceID
@@ -4628,7 +4792,7 @@ final class GameStore: ObservableObject {
         guard let id = activeGameID, let index = games.firstIndex(where: { $0.id == id }) else { return }
         if games[index].openingPitchRecorded == false,
            historyPendingCommand?.recordsOpeningPitch == true
-            || game.historyJournal?.operations.contains(where: { $0.command.recordsOpeningPitch }) == true {
+            || game.historyJournal?.operations.contains(where: { $0.command.recordsOpeningPitch || $0.runnerPitch != nil }) == true {
             games[index].openingPitchRecorded = true
         }
         if activeGameID == actionOriginalActiveID,

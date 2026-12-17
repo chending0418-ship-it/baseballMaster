@@ -1686,11 +1686,13 @@ final class GameStoreTests: XCTestCase {
         let lineup = Array(store.currentTeam!.players.prefix(9)).enumerated().map { index, player in
             LineupAssignment(playerID: player.id, battingOrder: index + 1, position: FieldPosition.allCases[index])
         }
+        var explicit = lineup
+        explicit[0].designatedHitterID = store.currentTeam!.players[9].id
         _ = store.startNewGame(
             opponent: opponent,
             isHome: false,
             rules: GameRules(usesDesignatedHitter: true, allowsTwoWayPlayer: false),
-            lineup: lineup
+            lineup: explicit, opponentLineup: testDHLineup(opponent)
         )
         let pitcherID = try XCTUnwrap(store.game.awayFieldingPlayerIDs?.first)
         let dhID = try XCTUnwrap(store.game.awayDesignatedHitterID)
@@ -3311,6 +3313,13 @@ extension GameStoreTests {
 
 // V1.1.1: identities, roster order and jersey labels are independent of participation.
 extension GameStoreTests {
+    private func testDHLineup(_ team: Team) -> [LineupAssignment] {
+        team.players.prefix(9).enumerated().map {
+            LineupAssignment(playerID: $0.element.id, battingOrder: $0.offset + 1,
+                             position: FieldPosition.allCases[$0.offset], designatedHitterID: $0.offset == 0 ? team.players[9].id : nil)
+        }
+    }
+
     private func v111Store(rules: GameRules) -> GameStore {
         let store = GameStore(persistenceURL: nil)
         let lineup = Array(store.currentTeam!.players.prefix(9)).enumerated().map {
@@ -3318,7 +3327,10 @@ extension GameStoreTests {
         }
         store.opponentTeams[0].players.append(Player(name: "测试替补甲", number: 44, primaryPosition: .pitcher))
         store.opponentTeams[0].players.append(Player(name: "测试替补乙", number: 63, primaryPosition: .catcher))
-        store.startNewGame(opponent: store.opponentTeams[0], isHome: false, rules: rules, lineup: lineup)
+        let opponent = store.opponentTeams[0]
+        store.startNewGame(opponent: opponent, isHome: false, rules: rules,
+                           lineup: rules.separateDesignatedHitter ? testDHLineup(store.currentTeam!) : lineup,
+                           opponentLineup: rules.separateDesignatedHitter ? testDHLineup(opponent) : nil)
         return store
     }
 
@@ -3541,8 +3553,10 @@ extension GameStoreTests {
 
     func testV111DraftSubstitutionPreservesTraditionalDHAndAutomaticRunner() throws {
         let store = GameStore(persistenceURL: nil)
-        let lineup = Array(store.currentTeam!.players.prefix(9)).enumerated().map { LineupAssignment(playerID: $0.element.id, battingOrder: $0.offset + 1, position: FieldPosition.allCases[$0.offset]) }
-        store.startNewGame(opponent: store.opponentTeams[0], isHome: false, rules: GameRules(usesDesignatedHitter: true), lineup: lineup)
+        var opponent = store.opponentTeams[0]
+        opponent.players.append(Player(name: "对手 DH", number: 99, primaryPosition: .rightField))
+        store.startNewGame(opponent: opponent, isHome: false, rules: GameRules(usesDesignatedHitter: true),
+                           lineup: testDHLineup(store.currentTeam!), opponentLineup: testDHLineup(opponent))
         let runner = store.currentBatter
         store.applyPlay(.single); store.game.automaticRunnerIDs = [runner.id]
         var draft = store.lineupDraft(forHomeTeam: false)
@@ -6738,7 +6752,16 @@ extension GameStoreTests {
             store.openGame(id: copied.id)
             let correctedDate = ISO8601DateFormatter().date(from: "2023-12-31T10:00:00Z")!
             XCTAssertTrue(store.updateCompletedGameDate(id: copied.id, playedAt: correctedDate, timeZoneID: "UTC", expectedRevision: copied.revision ?? 0))
-            await coordinator.waitForSync(); await coordinator.synchronize(teamID: created.teamID); await sync.synchronize(teamID: created.teamID)
+            // As in testV30SharedMatchFinalDateCorrectionAndHistoricalPermissionsStayIndependent,
+            // only an explicit legacy write should change the other member’s archive.
+            await coordinator.waitForSync()
+            XCTAssertTrue(coordinator.state.pending.isEmpty)
+            let corrected = try XCTUnwrap(store.activeStoredGame)
+            XCTAssertEqual(corrected.yearID, "2023")
+            await sync.synchronize(teamID: created.teamID)
+            XCTAssertEqual(other.games.first?.yearID, "2025")
+            try await writeLegacyMatch(corrected, match: remote, coordinator: coordinator)
+            await coordinator.synchronize(teamID: created.teamID); await sync.synchronize(teamID: created.teamID)
             XCTAssertEqual(other.games.first?.yearID, "2023"); XCTAssertEqual(other.games.first?.sharedPlayerLinks, copied.sharedPlayerLinks)
             XCTAssertEqual(store.games.first { $0.id == original.id }, original)
         }

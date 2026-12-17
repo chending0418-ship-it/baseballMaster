@@ -194,6 +194,7 @@ struct BattedBallCauseSheet: View {
     let outs: Int
     let onBack: () -> Void
     let onSelect: (ObservationCause) -> Void
+    var onContinuation: ((PlayOutcome) -> Void)?
 
     var body: some View {
         NavigationStack {
@@ -217,6 +218,9 @@ struct BattedBallCauseSheet: View {
                     .background(arrival == .out ? BMTheme.redSoft : BMTheme.greenSoft)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
 
+                    if let onContinuation {
+                        hitContinuation(onContinuation)
+                    }
                     ForEach(ObservationCause.options(
                         for: arrival,
                         hasRunners: hasRunners,
@@ -264,6 +268,52 @@ struct BattedBallCauseSheet: View {
             }
         }
     }
+
+    // A novice may start from the *final* base, or from the hit itself.
+    // Keep the ordinary cause buttons as one-tap choices.
+    @ViewBuilder private func hitContinuation(_ choose: @escaping (PlayOutcome) -> Void) -> some View {
+        if arrival == .first || arrival == .second {
+            Button("一垒安打后因失误继续进垒") { choose(.single) }
+                .buttonStyle(SecondaryButtonStyle(color: BMTheme.orange))
+                .accessibilityIdentifier("hit-continuation")
+        } else {
+            Menu {
+                Button("一垒安打") { choose(.single) }
+                Button("二垒安打") { choose(.double) }
+                if arrival != .third { Button("三垒安打") { choose(.triple) } }
+            } label: {
+                Label(arrival == .out ? "安打后抢垒被触杀" : "安打后因失误继续进垒", systemImage: "chevron.down")
+            }
+            .buttonStyle(SecondaryButtonStyle(color: BMTheme.orange))
+            .accessibilityIdentifier("hit-continuation")
+        }
+    }
+}
+
+enum RunnerPitchEntry: Hashable {
+    case independent
+    case current(PitchAction)
+    case previous(PitchAction)
+
+    var pitch: PitchAction? {
+        switch self {
+        case .independent: nil
+        case .current(let pitch), .previous(let pitch): pitch
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .independent: "独立跑垒"
+        case .current(let pitch): pitch == .calledStrike ? "本球看好球" : "本球" + pitch.rawValue
+        case .previous(let pitch): "补入上一球 · " + pitch.title
+        }
+    }
+
+    var amendsLast: Bool {
+        if case .previous = self { return true }
+        return false
+    }
 }
 
 struct RunnerEventFlowSheet: View {
@@ -272,19 +322,16 @@ struct RunnerEventFlowSheet: View {
     @State private var selectedKind: RunnerEventKind?
     @State private var pendingTimingDecisions: [RunnerDecision]?
     @State private var errorResponsibility: RunnerErrorResponsibility?
+    @State private var followUps: [PlayAction] = []
+    @State private var pitchEntry: RunnerPitchEntry = .independent
+    @State private var precedingEventID: UUID?
 
     var body: some View {
         Group {
             if let selectedKind, let pendingTimingDecisions {
-                ThirdOutTimingSheet(title: selectedKind.shortTitle) { runCounts in
-                    if store.recordRunnerEvent(
-                        selectedKind,
-                        decisions: pendingTimingDecisions,
-                        timingRunCounts: runCounts,
-                        errorResponsibility: errorResponsibility
-                    ) {
-                        dismiss()
-                    }
+                let final = PlayAction.finalDecisions(pendingTimingDecisions, followUps: followUps)
+                ThirdOutTimingSheet(title: selectedKind.shortTitle, final: final) { runCounts, count in
+                    save(selectedKind, decisions: RunnerDecision.timed(pendingTimingDecisions, final: final, first: count), timing: runCounts)
                 }
             } else if let selectedKind, selectedKind.group == .out, selectedKind != .caughtStealing, store.game.outs == 2 {
                 HalfEndingRunnerSheet(runners: store.suggestedRunnerEventDecisions(for: selectedKind), allowsScoring: selectedKind != .forceOut) { outID, scorers in
@@ -303,14 +350,16 @@ struct RunnerEventFlowSheet: View {
                     confirmTitle: "确认跑者变化",
                     fielders: store.activeFielders,
                     errorResponsibility: selectedKind == .defensiveErrorAdvance ? $errorResponsibility : nil,
-                    defenseKind: selectedKind
+                    defenseKind: selectedKind,
+                    followUps: $followUps,
+                    pitchEntry: $pitchEntry
                 ) { decisions in
-                    if store.runnerEventNeedsTimingDecision(selectedKind, decisions: decisions) {
+                    let final = PlayAction.finalDecisions(decisions, followUps: followUps)
+                    if followUps.isEmpty ? store.runnerEventNeedsTimingDecision(selectedKind, decisions: decisions)
+                        : store.followUpNeedsTiming(final) {
                         pendingTimingDecisions = decisions
                     } else {
-                        if store.recordRunnerEvent(selectedKind, decisions: decisions, errorResponsibility: errorResponsibility) {
-                            dismiss()
-                        }
+                        save(selectedKind, decisions: decisions)
                     }
                 }
                 .id(selectedKind.id)
@@ -321,6 +370,19 @@ struct RunnerEventFlowSheet: View {
         .gameActionErrorAlert(store)
     }
 
+    private func save(_ kind: RunnerEventKind, decisions: [RunnerDecision], timing: Bool? = nil) {
+        let pitch = followUps.isEmpty ? .independent : pitchEntry
+        if pitch.amendsLast, store.game.scoringEvents?.last?.id != precedingEventID {
+            store.actionErrorMessage = "上一球已变化，请退出后重新选择要补入的投球。"
+            return
+        }
+        if store.recordRunnerEvent(kind, decisions: decisions, timingRunCounts: timing,
+                                   errorResponsibility: followUps.isEmpty ? errorResponsibility : nil,
+                                   followUps: followUps, runnerPitch: pitch.pitch, amendLastPitch: pitch.amendsLast) {
+            dismiss()
+        }
+    }
+
     private var runnerEventMenu: some View {
         NavigationStack {
             ScrollView {
@@ -328,7 +390,8 @@ struct RunnerEventFlowSheet: View {
                     HStack(spacing: 9) {
                         Image(systemName: "info.circle.fill")
                             .foregroundStyle(BMTheme.orange)
-                        Text("这里只处理跑者变化；坏球或好球仍用主页面按钮记录。")
+                        Text(store.isCoachPitch || store.isSlowPitch ? "这里只处理跑者变化；坏球或好球仍用主页面按钮记录。"
+                             : "默认只记录跑者变化。补充同球处理时，可一并记录好坏球或补入上一球。")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(BMTheme.secondaryText)
                     }
@@ -346,6 +409,7 @@ struct RunnerEventFlowSheet: View {
                                     .foregroundStyle(BMTheme.secondaryText)
                                 ForEach(store.allowedRunnerEvents.filter { $0.group == group }) { kind in
                             Button {
+                                precedingEventID = store.game.scoringEvents?.last?.id
                                 selectedKind = kind
                             } label: {
                                 HStack {
@@ -545,7 +609,7 @@ struct RunnerErrorPicker: View {
     }
 }
 
-private struct RunnerAssignmentPicker<Option: Hashable, Choices: View>: View {
+struct RunnerAssignmentPicker<Option: Hashable, Choices: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     let title: String
     let value: String
@@ -585,9 +649,25 @@ private struct RunnerAssignmentPicker<Option: Hashable, Choices: View>: View {
     }
 }
 
+struct PartialRunChoices: View {
+    let final: [RunnerDecision]
+    let select: (Int) -> Void
+
+    var body: some View {
+        let scorers = final.filter { $0.destination == .score }
+        ForEach(Array(scorers.indices.dropFirst()), id: \.self) { count in
+            let names = scorers.prefix(count).map { $0.player.compactName }.joined(separator: "、")
+            Button("仅计前 \(count) 分 · \(names)") { select(count) }
+                .buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
+                .accessibilityIdentifier("third-out-count-\(count)")
+        }
+    }
+}
+
 struct ThirdOutTimingSheet: View {
     let title: String
-    let onSelect: (Bool) -> Void
+    let final: [RunnerDecision]
+    let onSelect: (Bool, Int?) -> Void
 
     var body: some View {
         NavigationStack {
@@ -600,15 +680,16 @@ struct ThirdOutTimingSheet: View {
                     .foregroundStyle(BMTheme.secondaryText)
 
                 Button {
-                    onSelect(true)
+                    onSelect(true, nil)
                 } label: {
                     Label("得分在先 · 得分有效", systemImage: "checkmark.circle.fill")
                 }
                 .buttonStyle(PrimaryButtonStyle(color: BMTheme.brandGreen))
                 .accessibilityIdentifier("third-out-run-counts")
 
+                PartialRunChoices(final: final) { onSelect(true, $0) }
                 Button {
-                    onSelect(false)
+                    onSelect(false, nil)
                 } label: {
                     Label("出局在先 · 得分无效", systemImage: "xmark.circle.fill")
                 }

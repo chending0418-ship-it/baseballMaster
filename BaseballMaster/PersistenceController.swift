@@ -689,3 +689,40 @@ final class CoreDataRosterStore {
         return attribute
     }
 }
+
+extension CoreDataRosterStore {
+    /// Appends a verified batch in one transaction. No existing game, player or roster is rewritten.
+    func appendGames(_ games: [StoredGame], teams: [Team], opponents: [Team], seasons: [Season],
+                     to original: RosterSnapshot) throws {
+        guard !context.hasChanges, try loadSnapshot() == original else {
+            throw LocalDataError.invalid("本机资料已变化，请重新预览。")
+        }
+        let merged = RosterSnapshot(teams: original.teams + teams, opponentTeams: original.opponentTeams + opponents,
+                                    currentTeamID: original.currentTeamID ?? teams.first?.id,
+                                    seasons: original.seasons + seasons, playerGameRecords: original.playerGameRecords,
+                                    games: original.games + games, archivedTeams: original.archivedTeams)
+        try LocalBackup.validate(merged)
+        var committed = false
+        defer { if !committed { context.rollback() } }
+        for (batch, start, opponent) in [(teams, original.teams.count, false), (opponents, original.opponentTeams.count, true)] {
+            for (index, team) in batch.enumerated() {
+                insertTeam(team, sortOrder: start + index, isOpponent: opponent)
+                for (playerIndex, player) in team.players.enumerated() {
+                    try insertPlayer(player, rosterTeamID: team.id, sortOrder: playerIndex)
+                }
+            }
+        }
+        if original.currentTeamID == nil, let first = teams.first {
+            try setCurrentTeamID(first.id, shouldSave: false)
+        }
+        for (index, season) in seasons.enumerated() {
+            let object = NSEntityDescription.insertNewObject(forEntityName: Entity.season, into: context)
+            object.setValue(season.id, forKey: "id")
+            object.setValue(season.name, forKey: "name")
+            object.setValue(Int32(original.seasons.count + index), forKey: "sortOrder")
+        }
+        for game in games { try insertGame(game) }
+        try save()
+        committed = true
+    }
+}

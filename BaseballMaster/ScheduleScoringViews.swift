@@ -68,7 +68,14 @@ struct ScheduleScoringDesk: View {
                         }
                         if let f = status.frame {
                             Text("客队首棒：" + (f.state.awayTeam.players.first { $0.id == f.state.awayBattingOrderIDs.first }?.compactName ?? "待确认"))
-                            Text("主队先发投手：" + (f.state.homeTeam.players.first { $0.id == f.state.activeHomePitcherID }?.compactName ?? "待确认"))
+                            if f.pregame && f.rules.separateDesignatedHitter {
+                                ForEach([f.state.awayTeam, f.state.homeTeam]) { team in
+                                    let lineup = StartingLineup(slots: f.state.startingAssignments(for: team.id, rules: f.rules))
+                                    Text(lineup.summary(for: team) ?? "\(team.shortName) · 投手及 DH 待确认")
+                                }
+                            } else {
+                                Text("主队先发投手：" + (f.state.homeTeam.players.first { $0.id == f.state.activeHomePitcherID }?.compactName ?? "待确认"))
+                            }
                         }
                     }
                     if status.access.role == "lineup" { lineupControls(status) }
@@ -157,6 +164,9 @@ struct ScheduleScoringDesk: View {
                     if s.access.openingConfirmed != true && s.proposal == nil {
                         if s.access.openingReady == true { Text("双方先发已提交，等待局面员核对") }
                         else { Button("提交双方先发") { perform {
+                            if let issue = store.openingDHMessage(f.state, rules: f.rules) {
+                                throw TeamServiceError.message(issue)
+                            }
                             try await store.scoringWrite(key,"confirmLineup",ScheduleWrite(epoch:s.access.epoch,version:s.version))
                         } } }
                     }

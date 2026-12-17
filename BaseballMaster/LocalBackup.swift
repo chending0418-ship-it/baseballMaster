@@ -36,12 +36,18 @@ struct LocalBackup: Codable {
         return snapshot
     }
 
-    static func read(_ url: URL) throws -> LocalBackup {
+    static func readContents(_ url: URL) throws -> Data {
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard size <= 100_000_000 else { throw LocalDataError.invalid("备份超过 100 MB，请使用较小的备份文件。") }
-        let backup = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard data.count <= 100_000_000 else { throw LocalDataError.invalid("备份超过 100 MB，请使用较小的备份文件。") }
+        return data
+    }
+
+    static func read(_ url: URL) throws -> LocalBackup {
+        let backup = try JSONDecoder().decode(Self.self, from: readContents(url))
         _ = try backup.snapshot()
         return backup
     }
@@ -51,7 +57,7 @@ struct LocalBackup: Codable {
         try JSONEncoder().encode(self).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    private static func digest(_ data: Data) -> String {
+    static func digest(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 

@@ -317,6 +317,9 @@ extension GameStore {
         if status.access.active && status.access.hasCheckpoint != true && local?.status != .ongoing && !initial.pregame {
             throw TeamServiceError.message("本机缺少完整逐球历史，请回原记录设备继续。")
         }
+        if initial.pregame, let issue = openingDHMessage(initial.state, rules: initial.rules) {
+            throw TeamServiceError.message(issue)
+        }
         try await scoringWrite(key,"start",ScheduleWrite(epoch:status.access.epoch))
         status = try await scoringStatus(key)
         guard status.access.holdsDevice, !status.access.closed, let field = status.frame else {
@@ -357,6 +360,7 @@ extension GameStore {
         }
         guard field.pregame else { throw TeamServiceError.message("需要先恢复本场完整记录。") }
         let g = field.state
+        if let issue = openingDHMessage(g, rules: field.rules) { throw TeamServiceError.message(issue) }
         guard !g.homeBattingOrderIDs.isEmpty, !g.awayBattingOrderIDs.isEmpty,
               !g.homeTeam.players.isEmpty, !g.awayTeam.players.isEmpty else { throw TeamServiceError.message("请先完成双方先发。") }
         let own = field.isHome ? g.homeTeam : g.awayTeam, other = field.isHome ? g.awayTeam : g.homeTeam

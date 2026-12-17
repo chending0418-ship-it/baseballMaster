@@ -179,6 +179,7 @@ struct SituationPlayFlowSheet: View {
     let illegalPitch: Bool
     var initial: SituationExistingPlay? = nil
     var onSave: ((PlayOutcome, DefensivePlay?, [RunnerDecision], Bool?, BattedBallObservation) -> Bool)? = nil
+    var onAmend: ((PlayOutcome, DefensivePlay?, [RunnerDecision], Bool?, BattedBallObservation, [PlayAction]) -> Bool)? = nil
     var embedded = false
     var onClose: (() -> Void)? = nil
     var voiceReview = false
@@ -196,6 +197,7 @@ struct SituationPlayFlowSheet: View {
     @State private var fielding = BattedBallFielding()
     @State private var fieldMode = SituationFieldMode.landing
     @State private var decisions: [RunnerDecision] = []
+    @State private var followUps: [PlayAction] = []
     @State private var runnerDetails: [BattedBallRunnerDetail] = []
     @State private var selectedRunner: UUID?
     @State private var showsRunnerPreview = false
@@ -208,6 +210,15 @@ struct SituationPlayFlowSheet: View {
     private var common: [PlayOutcome] { [.single, .double, .flyOut, .groundOut, .error, .doublePlay] }
     private var requiresReview: Bool {
         store.hasRunners || [.error, .fieldersChoice, .runnerTagOut, .infieldFly, .pending, .pendingOut, .other].contains(outcome)
+    }
+    private var permitsFollowUps: Bool {
+        !illegalPitch && !voiceReview && [.single, .double, .triple].contains(outcome)
+            && !runnerDetails.contains { $0.cause == .error || $0.fielding?.errorPosition != nil }
+    }
+    private var finalDecisions: [RunnerDecision] { PlayAction.finalDecisions(decisions, followUps: followUps) }
+    private var followUpIssue: String? {
+        PlayAction.validationError(followUps, initial: decisions, outs: store.game.outs,
+                                   fielders: store.activeFielders, outcome: outcome)
     }
     private var fieldIssue: String? {
         if selectedType == nil { return "请选择球型" }
@@ -294,6 +305,7 @@ struct SituationPlayFlowSheet: View {
                     selectedType = voiceReview && initial.observation.type == .unknown ? nil : initial.observation.type
                     fielding = initial.observation.fielding ?? (voiceReview ? BattedBallFielding() : BattedBallFielding(status: .pending))
                     decisions = initial.decisions
+                    followUps = initial.followUps
                     runnerDetails = decisions.map { decision in
                         initial.observation.runnerDetails?.first { $0.playerID == decision.id }
                             ?? BattedBallRunnerDetail(playerID: decision.id)
@@ -487,13 +499,26 @@ struct SituationPlayFlowSheet: View {
         if stage == .contact {
             VStack(spacing: 6) {
                 if let fieldIssue { Text(fieldIssue).font(.caption).foregroundStyle(BMTheme.secondaryText) }
+                if permitsFollowUps && !requiresReview && !contactReturnToReview && initial == nil {
+                    HStack {
+                        Button("因失误继续进垒") { beginContinuation(.fieldingError) }
+                            .accessibilityIdentifier("add-follow-up")
+                        Spacer(minLength: 8)
+                        Button("借传进垒或抢垒出局") { beginContinuation(.relay) }
+                            .accessibilityIdentifier("add-relay")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .disabled(fieldIssue != nil)
+                }
                 Button(contactReturnToReview ? "完成修改" : requiresReview ? "下一步 · 核对跑者" : "完成本球") { finishContact() }
                     .buttonStyle(PrimaryButtonStyle()).disabled(fieldIssue != nil).accessibilityIdentifier("finish-situation-field")
             }.padding(12).background(BMTheme.surface)
         } else if stage == .review {
             VStack(spacing: 6) {
                 Text(previewText).font(.caption.bold())
-                let hasCollision = !RunnerBaseLayout(decisions: decisions).conflictingBases.isEmpty
+                if let followUpIssue { Text(followUpIssue).font(.footnote).foregroundStyle(BMTheme.orange) }
+                let hasCollision = followUpIssue != nil || !RunnerBaseLayout(decisions: finalDecisions).conflictingBases.isEmpty
                 Button(initial == nil ? "确认本球" : "保存本球修改") { submit() }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(hasCollision)
@@ -517,15 +542,20 @@ struct SituationPlayFlowSheet: View {
                 .accessibilityIdentifier("edit-situation-field")
             }
             RunnerBoardModePicker(showsPreview: $showsRunnerPreview)
-            RunnerBoardOverview(decisions: decisions, selectedRunnerID: $selectedRunner,
+            RunnerBoardOverview(decisions: finalDecisions, selectedRunnerID: $selectedRunner,
                                 showsPreview: showsRunnerPreview)
 
-            if !showsRunnerPreview, let selectedRunner,
+            if !showsRunnerPreview, followUps.isEmpty, let selectedRunner,
                let index = decisions.firstIndex(where: { $0.id == selectedRunner }) {
                 runnerEditor(index)
                     .id(selectedRunner)
             }
 
+            if permitsFollowUps {
+                FollowUpEditor(decisions: $decisions, followUps: $followUps, fielders: store.activeFielders,
+                               outcome: outcome, suggestedFielder: fielding.route.last, selectedRunner: selectedRunner)
+                    .onChange(of: followUps) { _ in timing = nil; issue = nil }
+            }
             Text(fielding.description).font(.caption).accessibilityIdentifier("situation-defense-description")
             if let position = fielding.errorPosition { Text("失误责任：" + fielding.name(position)).font(.caption).foregroundStyle(BMTheme.red).accessibilityIdentifier("situation-error-responsibility") }
             Text("落点：\(observation.summary)").font(.caption).foregroundStyle(BMTheme.secondaryText)
@@ -564,9 +594,10 @@ struct SituationPlayFlowSheet: View {
         }
     }
     private var previewText: String {
+        let decisions = finalDecisions
         let outs = decisions.filter { $0.destination == .out }.count
-        let batterThirdOut = store.game.outs == 2 && decisions.contains { $0.origin == .batter && $0.destination == .out }
-        let runs = timing == false || batterThirdOut ? 0 : decisions.filter { $0.destination == .score }.count
+        let batterThirdOut = followUps.isEmpty && store.game.outs == 2 && decisions.contains { $0.origin == .batter && $0.destination == .out }
+        let runs = timing == false || batterThirdOut ? 0 : decisions.filter { $0.destination == .score && (timing == nil || $0.scoredBeforeThirdOut != false) }.count
         let bases: [Base] = decisions.compactMap { decision in
             if case .base(let base) = decision.destination { return base }
             if decision.destination == .hold, case .base(let base) = decision.origin { return base }
@@ -575,12 +606,19 @@ struct SituationPlayFlowSheet: View {
         let baseText = store.game.outs + outs >= 3 || bases.isEmpty ? "垒上无人" : bases.sorted { $0.rawValue < $1.rawValue }.map(\.title).joined(separator: "、") + "有人"
         return "记录后：\(store.game.awayScore + (store.game.isTop ? runs : 0)) : \(store.game.homeScore + (store.game.isTop ? 0 : runs)) · \(min(3, store.game.outs + outs)) 出局 · " + baseText
     }
+    private func confirmTiming(_ counts: Bool, first: Int? = nil) {
+        decisions = RunnerDecision.timed(decisions, final: finalDecisions, first: first)
+        timing = counts
+        stage = .review
+    }
+
     private var timingOptions: some View {
         VStack(spacing: 12) {
             Text("本球同时有第三出局和回本垒，请按实际出局性质与先后核对。")
-            Button("第三出局为封杀／打者到一垒前出局 · 不计分") { timing = false; stage = .review }.buttonStyle(SecondaryButtonStyle())
-            Button("其他触杀，得分在先 · 计分") { timing = true; stage = .review }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("situation-run-before-out")
-            Button("第三出局在先 · 不计分") { timing = false; stage = .review }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("situation-out-before-run")
+            Button("第三出局为封杀／打者到一垒前出局 · 不计分") { confirmTiming(false) }.buttonStyle(SecondaryButtonStyle())
+            Button("其他触杀，得分在先 · 计分") { confirmTiming(true) }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("situation-run-before-out")
+            PartialRunChoices(final: finalDecisions) { confirmTiming(true, first: $0) }
+            Button("第三出局在先 · 不计分") { confirmTiming(false) }.buttonStyle(SecondaryButtonStyle()).accessibilityIdentifier("situation-out-before-run")
         }
     }
     private func extraRouteSheet(_ id: UUID) -> some View {
@@ -627,6 +665,7 @@ struct SituationPlayFlowSheet: View {
             selectedType = result == .groundOut ? .ground : [.flyOut, .sacrificeFly].contains(result) ? .fly : result == .lineOut ? .line : result == .sacrificeBunt ? .bunt : nil
             observation.type = selectedType ?? .unknown
         }
+        followUps = []
         let suggested = store.suggestedRunnerDecisions(for: result)
         decisions = suggested.sorted { a, b in
             func order(_ item: RunnerDecision) -> Int { if case .base(let base) = item.origin { return base.rawValue }; return 0 }
@@ -636,6 +675,14 @@ struct SituationPlayFlowSheet: View {
         selectedRunner = decisions.first { $0.origin == .batter }?.id ?? decisions.first?.id
         showsRunnerPreview = false
         timing = nil; fieldMode = .landing; stage = .contact; issue = nil; contactReturnToReview = false
+    }
+    private func beginContinuation(_ kind: ActionKind) {
+        guard fieldIssue == nil, let batter = decisions.first(where: { $0.origin == .batter }) else { return }
+        let from = batter.arrivalNumber
+        let route = kind == .relay ? Array(fielding.route.suffix(1)).map(\.rawValue) : []
+        followUps = [PlayAction(kind: kind, legs: [AdvanceLeg(origin: 0, from: from, to: from + 1)], route: route)]
+        fielding.capture(in: store.game)
+        stage = .review
     }
     private func finishContact() {
         guard fieldIssue == nil else { issue = fieldIssue; return }
@@ -653,7 +700,9 @@ struct SituationPlayFlowSheet: View {
         guard fieldIssue == nil else { issue = fieldIssue; stage = .contact; return }
         let outs = decisions.filter { $0.destination == .out }.count
         if outcome == .doublePlay && outs != 2 || outcome == .triplePlay && outs != 3 { issue = "请明确本次\(outcome.rawValue)的实际出局者"; stage = .review; return }
-        if store.situationNeedsTimingDecision(outcome, decisions: decisions), timing == nil { stage = .timing; return }
+        let needsTiming = followUps.isEmpty ? store.situationNeedsTimingDecision(outcome, decisions: decisions)
+            : store.followUpNeedsTiming(finalDecisions)
+        if needsTiming && timing == nil { stage = .timing; return }
         for index in runnerDetails.indices {
             if runnerDetails[index].cause.asksForFielding, decisions[index].destination != .hold,
                runnerDetails[index].fielding?.status == nil {
@@ -667,6 +716,11 @@ struct SituationPlayFlowSheet: View {
         }
         fielding.capture(in: store.game); observation.fielding = fielding; observation.runnerDetails = runnerDetails
         let defense = situationDefensivePlay(outcome: outcome, observation: observation, decisions: decisions)
+        if let onAmend {
+            if onAmend(outcome, defense, decisions, timing, observation, followUps) { close() }
+            else { issue = "修改未保存，请核对比赛是否已变化。" }
+            return
+        }
         if let onSave {
             if onSave(outcome, defense, decisions, timing, observation) { close() }
             else { issue = "修改未保存，请核对比赛是否已变化。" }
@@ -674,7 +728,7 @@ struct SituationPlayFlowSheet: View {
         }
         let result = illegalPitch
             ? store.recordIllegalPitch(nil, wasThrown: true, outcome: outcome, defensivePlay: defense, decisions: decisions, timingRunCounts: timing, observation: observation)
-            : store.applyPlay(outcome, defensivePlay: defense, decisions: decisions, timingRunCounts: timing, observation: observation)
+            : store.applyPlay(outcome, defensivePlay: defense, decisions: decisions, timingRunCounts: timing, observation: observation, followUps: followUps)
         if result { close() }
     }
     private func goBack() {
@@ -757,6 +811,8 @@ struct SituationExistingPlay {
     var observation: BattedBallObservation
     var decisions: [RunnerDecision]
     var timing: Bool?
+    var followUps: [PlayAction] = []
+    var illegalPitch = false
 }
 struct BattedBallEventSelection: Identifiable { var id: UUID }
 
@@ -777,9 +833,9 @@ struct SituationAmendmentSheet: View {
         if let operation {
             switch operation.command {
             case .play(let outcome, _, let decisions, let timing):
-                existing = SituationExistingPlay(outcome: outcome, observation: operation.battedBall ?? BattedBallObservation(), decisions: decisions, timing: timing)
+                existing = SituationExistingPlay(outcome: outcome, observation: operation.battedBall ?? BattedBallObservation(), decisions: decisions, timing: timing, followUps: operation.followUps ?? [])
             case .illegalPitch(_, _, let outcome, _, let decisions, let timing, _):
-                if let outcome { existing = SituationExistingPlay(outcome: outcome, observation: operation.battedBall ?? BattedBallObservation(), decisions: decisions ?? [], timing: timing) }
+                if let outcome { existing = SituationExistingPlay(outcome: outcome, observation: operation.battedBall ?? BattedBallObservation(), decisions: decisions ?? [], timing: timing, illegalPitch: true) }
             default: break
             }
         }
@@ -789,7 +845,7 @@ struct SituationAmendmentSheet: View {
     }
     var body: some View {
         if let initial, draft != nil {
-            SituationPlayFlowSheet(illegalPitch: false, initial: initial, onSave: save).environmentObject(worker)
+            SituationPlayFlowSheet(illegalPitch: initial.illegalPitch, initial: initial, onAmend: save).environmentObject(worker)
         } else {
             NavigationStack {
                 Text("这条旧记录需要从“纠正记录”中核对后补充。没有修改原比赛。")
@@ -798,12 +854,14 @@ struct SituationAmendmentSheet: View {
             }
         }
     }
-    private func save(_ outcome: PlayOutcome, _ defense: DefensivePlay?, _ decisions: [RunnerDecision], _ timing: Bool?, _ observation: BattedBallObservation) -> Bool {
+    private func save(_ outcome: PlayOutcome, _ defense: DefensivePlay?, _ decisions: [RunnerDecision], _ timing: Bool?,
+                      _ observation: BattedBallObservation, _ followUps: [PlayAction]) -> Bool {
         guard var draft, let index = draft.journal.operations.firstIndex(where: { $0.id == operationID }) else { return false }
         if case .illegalPitch(_, let thrown, _, _, _, _, let penalty) = draft.journal.operations[index].command {
             draft.journal.operations[index].command = .illegalPitch(nil, thrown, outcome, defense, decisions, timing, penalty)
         } else { draft.journal.operations[index].command = .play(outcome, defense, decisions, timing) }
         draft.journal.operations[index].battedBall = observation
+        draft.journal.operations[index].followUps = followUps.isEmpty ? nil : followUps
         draft.journal.operations[index].edited = true; draft.journal.operations[index].correctedAt = Date()
         draft.reason = "补充刚才这球"
         let saved = original.saveCorrection(draft)
