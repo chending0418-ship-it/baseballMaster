@@ -2,7 +2,26 @@
 
 2026-12-17 · iOS 3.2.0 [I320-04](<../ios/docs/plans/3.2.0 发布功能计划.md#i320-04>) · Android 0.9.0 AN04 / F09 · [iOS #89](https://github.com/chending0418-ship-it/baseballMaster/pull/89) · [Android #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)
 
-## 先做什么
+<a id="build37"></a>
+
+## Build 37 联调结果和复验
+
+2026-12-17 · Android 代码 `50b3245`。下文的 Build 36 交接保留用于定位旧版问题。Build 37 的同球动作、独立 DH、换投、接续已有比赛及两种格式的回传均已用模拟器和原生存储测试复验。iOS 已补齐整机文件中独立个人记录及对应赛季，见 [iOS 联调记录](<../ios/docs/plans/3.2.0 发布功能计划.md#i320-build37>)。
+
+| 物件 | SHA-256 |
+| --- | --- |
+| Android 0.9.0（37）签名 APK | `f1df26d0bb8c89dba135a885e68c540a954e9dbebdad2c816e55e9701d2eb3ab` |
+| Android-0.9.0-Build37-F09-returns.zip | `e37644a4ec7e448460b67ec7ef2603048234bf5b0a18a37af16a1510ea390ab4` |
+| 签名 APK 记看振的四场整机备份 native/whole.bmandroid | `b9af86477925394873e4bd23f3e2ebad890726fc6e918b17877785e7c18da859` |
+| 签名 APK 记挥空后另导出的 live-swing.bmandroid | `1609c963a6800fb8f647e69a73815c40aa90e8fbc0d346954bb15d8a36e2956a` |
+| iPad 在挥空后续记坏球的 04-back-to-android.bmbackup | `b59a2cc60c7570866d73f640791412df322dbec29a58eac58c3a8dddca051d64` |
+
+1. 在 Android 工作树 `output/validation/android/0.9.0/f09/` 核对回传压缩包 SHA-256，再按解压后的 SHA256SUMS.txt 复核 91 个文件。两份补充往返文件在 iOS 工作树 `output/validation/3.2.0/cross-build37/`。均为合成资料。
+2. 使用独立 iOS 模拟器，在被测 App 沙盒的 `Documents/Cross37/` 放入回传包的 `native/`、`returns/`、`merge-fixtures/` 三个目录。另把 `native/whole.bmandroid`、[iPad 更正原件](fixtures/ios-320-android-090/ios-resumed.bmbackup) 和补充的 `live-swing.bmandroid` 各复制一份到该目录第一层。缺少外部文件时对应专用用例跳过，仓库中的 [独立记录样例](fixtures/ios-320-android-090/personal-only.bmandroid) 仍可直接测试。
+3. 执行 `BaseballMasterTests/AndroidBackupReturnTests` 与 `BaseballMasterUITests/BackupMergeUITests/testAndroid37NativeReturnAndRelaunch`。用例分别校验回传、数据库重开、接续和导出。界面试验应只接续原甲队，取消其他三场。首次重启后 0 坏 1 好，记坏球再重启后 1 坏 1 好、三垒有人、客队 1∶0，保留 5 个操作和 1 次更正。
+4. 第二轮在原有四场且刚记挥空的 Android 库中合并 iPad 导出的 04-back-to-android.bmbackup。确认只接续 1 场。重启后再记坏球至 2 坏 1 好，重传同一文件应显示重复。看振和挥空版本各自拥有不同操作，两个版本互传应判为冲突。
+
+## Build 36 原始交接
 
 继续 Android 0.9.0 自己的开发分支。用户要求在保留接收机原有资料的前提下，两端可互相接手本机比赛，包括另一端的改判。先对照下列合成文件复现，再实现、测试，更新 Android 的 CURRENT 和单份 0.9.0 计划，保留后续联调用的导出文件和测试 APK。不要覆盖原签名 Build 36。两端不需要合并对方的开发分支。无需联网服务、共享球队、付费账号或真实球员资料。
 
@@ -41,4 +60,4 @@
 
 ## 合成文件校验
 
-在本目录相邻的 `fixtures/ios-320-android-090/` 下运行 `shasum -a 256 -c backup-sha256.txt`。校验表见 [backup-sha256.txt](fixtures/ios-320-android-090/backup-sha256.txt)。六个文件均独立于原同球样例，不改动已有归档或 manifest。
+在本目录相邻的 `fixtures/ios-320-android-090/` 下运行 `shasum -a 256 -c backup-sha256.txt`。校验表见 [backup-sha256.txt](fixtures/ios-320-android-090/backup-sha256.txt)。首批六个文件和新增个人记录样例均独立于原同球样例，不改动已有归档或 manifest。

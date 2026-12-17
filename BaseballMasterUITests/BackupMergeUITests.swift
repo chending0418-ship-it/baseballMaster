@@ -144,4 +144,56 @@ final class BackupMergeUITests: XCTestCase {
         finish(app, expecting: "比赛 1 · 个人记录 0 · 备份 1")
         XCTAssertEqual(app.staticTexts["fixture-merge-strikes"].label, "好球 1")
     }
+
+    /// Copy the synthetic ios-resumed.bmbackup and Build 37 native/whole.bmandroid
+    /// into the app's Documents/Cross37 directory to enable this integration test.
+    func testAndroid37NativeReturnAndRelaunch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--backup-merge-preview", "--cross37-store=\(UUID())"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["fixture-merge-counts"].waitForExistence(timeout: 12), app.debugDescription)
+        try XCTSkipIf(app.staticTexts["fixture-return-missing"].exists, "缺少 Documents/Cross37 中的跨端合成文件。")
+        app.buttons["选择 iPad 原件"].tap()
+        let confirm = app.buttons["confirm-merge-backup"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(confirm.label.contains("新增 1 场"))
+        confirm.tap()
+        finish(app, expecting: "比赛 1 · 个人记录 0 · 备份 1")
+
+        app.buttons["选择 Android 整机备份"].tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(confirm.label.contains("新增 3 场"))
+        capture("Build 37 · 回传四场", in: app)
+        for id in ["810CF1F1-C6FD-4E52-B986-7B1E7A2E140B", "67E94520-5530-4C10-A084-0DBA152E825A",
+                   "F1B568C4-5702-4DAF-A4C7-B8976436181B"] {
+            let item = control("merge-game-" + id, in: app)
+            XCTAssertEqual(item.value as? String, "1")
+            tapSwitch(item)
+        }
+        XCTAssertFalse(confirm.isEnabled)
+        let target = control("continue-merge-6673A046-0D66-48F9-87BA-EFE93E3E0E55", in: app)
+        XCTAssertEqual(target.value as? String, "0")
+        tapSwitch(target)
+        XCTAssertTrue(confirm.label.contains("新增 0 场") && confirm.label.contains("接续 1 场"), confirm.label)
+        capture("Build 37 · 只接续甲队", in: app)
+        confirm.tap()
+        app.alerts.buttons["确认接续并合并"].tap()
+        finish(app, expecting: "比赛 1 · 个人记录 0 · 备份 2")
+
+        app.launchArguments += ["--cross37-reopen"]
+        func relaunch(balls: Int, operations: Int) {
+            app.terminate()
+            app.launch()
+            check(app, counts: "比赛 1 · 个人记录 0 · 备份 2")
+            let state = app.staticTexts["fixture-return-state"]
+            XCTAssertTrue(state.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertEqual(state.label, "1∶0 · \(balls) 坏 1 好 · 三垒有人 · \(operations) 次操作 · 1 次改判")
+            capture("Build 37 · 重启后 \(balls) 坏 1 好", in: app)
+        }
+        relaunch(balls: 0, operations: 4)
+        let pitch = app.buttons["pitch-坏球"]
+        XCTAssertTrue(pitch.waitForExistence(timeout: 5))
+        pitch.tap()
+        relaunch(balls: 1, operations: 5)
+    }
 }

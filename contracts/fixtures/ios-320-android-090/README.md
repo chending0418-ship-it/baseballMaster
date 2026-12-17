@@ -17,4 +17,6 @@
 
 ## 本机备份迁移
 
-六个原生导出的合成文件用于 I320-04，来源、操作顺序、预期结果和验收边界见[双向备份迁移交接](../../ios-320-android-090-backup.md)。在本目录运行 `shasum -a 256 -c backup-sha256.txt` 核对文件。
+首批六个原生导出的合成文件用于 I320-04，来源、操作顺序、预期结果和验收边界见[双向备份迁移交接](../../ios-320-android-090-backup.md)。在本目录运行 `shasum -a 256 -c backup-sha256.txt` 核对文件。
+
+`personal-only.bmandroid` 来自 Android 0.9.0 Build 37 的原生 Room 测试，含 1 条个人记录、2025 年赛季和 0 场比赛。用 `AndroidBackupReturnTests` 验证整机回传、归属核对、重启、去重和损坏数据拒绝写入。

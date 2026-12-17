@@ -30,6 +30,11 @@ enum AndroidSourceReturn {
         var returned = [StoredGame]()
         var seasons = snapshot.seasons
         var returnedSeasons = [String: Season]()
+        var records = [PlayerGameRecord]()
+        var byRecordID = [UUID: PlayerGameRecord]()
+        let deviceOwners = Dictionary(uniqueKeysWithValues: snapshot.teams.flatMap { team in
+            team.players.map { ($0.id, team.id) }
+        })
         var recovered = Set<String>()
         for source in sources {
             guard LocalBackup.digest(source.original) == source.id else { throw invalid }
@@ -39,6 +44,28 @@ enum AndroidSourceReturn {
                   initial.teams == latest.teams, initial.opponentTeams == latest.opponentTeams,
                   initial.currentTeamID == latest.currentTeamID, initial.archivedTeams == latest.archivedTeams,
                   initial.seasons == latest.seasons, initial.playerGameRecords == latest.playerGameRecords else { throw invalid }
+            // A source may consist solely of personal entries. They have no game
+            // mapping in appleSources, but must belong to the same roster in both files.
+            let ownersByPlayer = Dictionary(uniqueKeysWithValues: latest.teams.flatMap { team in
+                team.players.map { ($0.id, team.id) }
+            })
+            let sourceSeasons = Dictionary(uniqueKeysWithValues: latest.seasons.map { ($0.id, $0) })
+            let needed = Set(latest.games.map(\.seasonID) + latest.playerGameRecords.map(\.seasonID))
+            for id in needed {
+                guard let season = sourceSeasons[id] else { continue }
+                if let existing = returnedSeasons[id], existing != season { throw invalid }
+                returnedSeasons[id] = season
+            }
+            for record in latest.playerGameRecords {
+                guard let owner = ownersByPlayer[record.playerID], deviceOwners[record.playerID] == owner,
+                      sourceSeasons[record.seasonID] != nil else { throw invalid }
+                if let existing = byRecordID[record.id] {
+                    guard existing == record else { throw invalid }
+                } else {
+                    records.append(record)
+                    byRecordID[record.id] = record
+                }
+            }
             for (before, after) in zip(initial.games, latest.games) {
                 let key = after.id.uuidString.lowercased()
                 let change = BackupGameVersion.compare(local: before, incoming: after)
@@ -52,17 +79,13 @@ enum AndroidSourceReturn {
                       match.postgameSharingChoice?.teamID == nil, match.postgameSharingChoice?.teamName == nil else { throw invalid }
                 try AndroidGameReplay.verifySource(after, match, payload)
                 returned.append(after)
-                if let season = latest.seasons.first(where: { $0.id == after.seasonID }) {
-                    if let other = returnedSeasons[season.id], other != season { throw invalid }
-                    returnedSeasons[season.id] = season
-                }
             }
         }
         guard recovered == Set(owners.keys) else { throw invalid }
         seasons.removeAll { returnedSeasons[$0.id] != nil }
         seasons += returnedSeasons.values.sorted { $0.id < $1.id }
         let merged = RosterSnapshot(teams: snapshot.teams, opponentTeams: snapshot.opponentTeams,
-            currentTeamID: snapshot.currentTeamID, seasons: seasons, playerGameRecords: snapshot.playerGameRecords,
+            currentTeamID: snapshot.currentTeamID, seasons: seasons, playerGameRecords: records,
             games: snapshot.games + returned)
         try LocalBackup.validate(merged)
         return BackupMergeSource(name: base.name, createdAt: base.createdAt, snapshot: merged,

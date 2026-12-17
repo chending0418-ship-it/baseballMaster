@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A32000000000000000000091 /* same-play-cases.json in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000091 /* same-play-cases.json */; };
+		A32000000000000000000098 /* personal-only.bmandroid in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000098 /* personal-only.bmandroid */; };
 		A32000000000000000000097 /* ios-e9.bmbackup in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000097 /* ios-e9.bmbackup */; };
 		A32000000000000000000096 /* ipad-seasons.bmbackup in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000096 /* ipad-seasons.bmbackup */; };
 		A32000000000000000000095 /* ios-resumed.bmbackup in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000095 /* ios-resumed.bmbackup */; };
@@ -49,6 +50,7 @@
 		A10000000000000000000013 /* ProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* ProfileViews.swift */; };
 		A10000000000000000000014 /* BaseballRules2022.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014 /* BaseballRules2022.pdf */; };
 		A20000000000000000000001 /* GameStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* GameStoreTests.swift */; };
+		A32020000000000000000007 /* AndroidBackupReturnTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000007 /* AndroidBackupReturnTests.swift */; };
 		A32020000000000000000004 /* BackupIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000004 /* BackupIdentityTests.swift */; };
 		A32020000000000000000006 /* BackupVersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000006 /* BackupVersionTests.swift */; };
 		A32020000000000000000005 /* AndroidGameReplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000005 /* AndroidGameReplayTests.swift */; };
@@ -104,6 +106,7 @@
 
 /* Begin PBXFileReference section */
 		F32000000000000000000091 /* same-play-cases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "contracts/fixtures/ios-320-android-090/same-play-cases.json"; sourceTree = SOURCE_ROOT; };
+		F32000000000000000000098 /* personal-only.bmandroid */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/personal-only.bmandroid"; sourceTree = SOURCE_ROOT; };
 		F32000000000000000000097 /* ios-e9.bmbackup */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/ios-e9.bmbackup"; sourceTree = SOURCE_ROOT; };
 		F32000000000000000000096 /* ipad-seasons.bmbackup */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/ipad-seasons.bmbackup"; sourceTree = SOURCE_ROOT; };
 		F32000000000000000000095 /* ios-resumed.bmbackup */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/ios-resumed.bmbackup"; sourceTree = SOURCE_ROOT; };
@@ -145,6 +148,7 @@
 		F10000000000000000000013 /* ProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViews.swift; sourceTree = "<group>"; };
 		F10000000000000000000014 /* BaseballRules2022.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = Resources/BaseballRules2022.pdf; sourceTree = "<group>"; };
 		F20000000000000000000001 /* GameStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStoreTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000007 /* AndroidBackupReturnTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidBackupReturnTests.swift; sourceTree = "<group>"; };
 		F32020000000000000000004 /* BackupIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupIdentityTests.swift; sourceTree = "<group>"; };
 		F32020000000000000000006 /* BackupVersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupVersionTests.swift; sourceTree = "<group>"; };
 		F32020000000000000000005 /* AndroidGameReplayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidGameReplayTests.swift; sourceTree = "<group>"; };
@@ -289,6 +293,7 @@
 			children = (
 				F20000000000000000000002 /* LaunchScreenTests.swift */,
 				F32000000000000000000091 /* same-play-cases.json */,
+				F32000000000000000000098 /* personal-only.bmandroid */,
 				F32000000000000000000097 /* ios-e9.bmbackup */,
 				F32000000000000000000096 /* ipad-seasons.bmbackup */,
 				F32000000000000000000095 /* ios-resumed.bmbackup */,
@@ -296,6 +301,7 @@
 				F32000000000000000000094 /* ios-seasons.bmbackup */,
 				F32000000000000000000092 /* native-games.bmandroid */,
 				F20000000000000000000001 /* GameStoreTests.swift */,
+				F32020000000000000000007 /* AndroidBackupReturnTests.swift */,
 				F32020000000000000000004 /* BackupIdentityTests.swift */,
 				F32020000000000000000006 /* BackupVersionTests.swift */,
 				F32020000000000000000005 /* AndroidGameReplayTests.swift */,
@@ -443,6 +449,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A32000000000000000000091 /* same-play-cases.json in Resources */,
+				A32000000000000000000098 /* personal-only.bmandroid in Resources */,
 				A32000000000000000000097 /* ios-e9.bmbackup in Resources */,
 				A32000000000000000000096 /* ipad-seasons.bmbackup in Resources */,
 				A32000000000000000000095 /* ios-resumed.bmbackup in Resources */,
@@ -529,6 +536,7 @@
 			files = (
 				A20000000000000000000002 /* LaunchScreenTests.swift in Sources */,
 				A20000000000000000000001 /* GameStoreTests.swift in Sources */,
+				A32020000000000000000007 /* AndroidBackupReturnTests.swift in Sources */,
 				A32020000000000000000004 /* BackupIdentityTests.swift in Sources */,
 				A32020000000000000000006 /* BackupVersionTests.swift in Sources */,
 				A32020000000000000000005 /* AndroidGameReplayTests.swift in Sources */,

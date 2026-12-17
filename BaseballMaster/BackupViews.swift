@@ -686,6 +686,15 @@ struct BackupMergeFixture: View {
     @State private var started = false
 
     var body: some View {
+        if let value = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--cross37-store=") }),
+           let runID = UUID(uuidString: String(value.dropFirst("--cross37-store=".count))) {
+            AndroidReturnFixture(runID: runID)
+        } else {
+            syntheticFixture
+        }
+    }
+
+    private var syntheticFixture: some View {
         VStack {
             if let error { Text(error) }
             Text("比赛 \(store.games.count) · 个人记录 \(store.playerGameRecords.count) · 备份 \(store.mergeBackupURLs.count)")
@@ -758,6 +767,48 @@ struct BackupMergeFixture: View {
             file.afterPreview = { try Data().write(to: url, options: .atomic) }
         }
         return file
+    }
+}
+
+/// Optional simulator-only exercise with two synthetic files copied into the sandbox.
+/// Each run has its own database, retained across the test's process restarts.
+private struct AndroidReturnFixture: View {
+    @StateObject private var store: GameStore
+    @State private var request: BackupMergeRequest?
+    private let first: URL
+    private let returned: URL
+
+    init(runID: UUID) {
+        let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Cross37")
+        first = root.appendingPathComponent("ios-resumed.bmbackup")
+        returned = root.appendingPathComponent("whole.bmandroid")
+        let db = FileManager.default.temporaryDirectory.appendingPathComponent(runID.uuidString)
+            .appendingPathComponent("BaseballMaster.sqlite")
+        _store = StateObject(wrappedValue: GameStore(persistenceURL: db))
+    }
+
+    var body: some View {
+        VStack {
+            Text("比赛 \(store.games.count) · 个人记录 \(store.playerGameRecords.count) · 备份 \(store.mergeBackupURLs.count)")
+                .accessibilityIdentifier("fixture-merge-counts")
+            if ProcessInfo.processInfo.arguments.contains("--cross37-reopen") {
+                if let game = store.activeStoredGame {
+                    let state = game.state
+                    Text("\(state.awayScore)∶\(state.homeScore) · \(state.balls) 坏 \(state.strikes) 好 · 三垒\(state.baseRunners[.third] == nil ? "空" : "有人") · \(state.historyJournal?.operations.count ?? 0) 次操作 · \(state.correctionRevisions?.count ?? 0) 次改判")
+                        .font(.caption)
+                        .accessibilityIdentifier("fixture-return-state")
+                    NavigationStack { ScorekeepingView() }.environmentObject(store)
+                }
+            } else if FileManager.default.fileExists(atPath: first.path),
+                      FileManager.default.fileExists(atPath: returned.path) {
+                Button("选择 iPad 原件") { request = BackupMergeRequest(url: first) }
+                Button("选择 Android 整机备份") { request = BackupMergeRequest(url: returned) }
+            } else {
+                Text("请先提供两端合成备份").accessibilityIdentifier("fixture-return-missing")
+            }
+        }
+        .sheet(item: $request) { BackupMergeSheet(request: $0).environmentObject(store) }
     }
 }
 #endif
