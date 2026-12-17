@@ -4,7 +4,7 @@
 
 | 项目 | 当前依据 |
 | --- | --- |
-| 0.9.0 开发中 | **候选 Build 36**，基于 [0.8.8](https://github.com/chending0418-ship-it/baseballMaster/pull/87) 的 `1725dc7`。已实现首批同球连续动作、先发投手与 DH 分选互换、Android 本机备份预览及安全新增。390 项 JVM 和 6 项 Android 12 手机模拟器测试通过。其余判例和双向迁移未完成。iOS 3.2.0 在独立对话开发和联调。[进度与对照样例](<plans/0.9.0 发布功能计划.md#android-090-progress>)。未发布。 |
+| 0.9.0 开发中 | [Build 36 签名测试 APK](../../output/releases/android/0.9.0/build36/BaseballMaster-Android-0.9.0-build36.apk) 已在 Android 12 模拟器从 0.8.8 覆盖升级，原库 156 场保留，可续记。391 项 JVM 测试通过。与 iOS 3.2.0 首轮双端联调通过，含换岗、DH、同球失误及交接回传。已开赛比赛的完整双向文件迁移及其他判例待完成。[联调记录](<plans/0.9.0 发布功能计划.md#cross-320>) · [草稿 PR #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)。未发布至官网。 |
 | 0.8.8 官网紧急修复 | **Build 35**。官网 0.8.7 覆盖升级、原始库留存、长记录读取和异常隔离已通过模拟器验证。已于北京时间 12 月 16 日 20:01 发布至[官网下载](https://baseballmaster.cc/scorekeeper#download)，实际故障设备待验证。[版本计划与安装包](<plans/0.8.8 发布功能计划.md>) |
 | 0.8.7 本地签名 | 2026-12-09 已出 Build 34 官网渠道 Release 签名包，从官网下载的 Build 33 覆盖升级后，比赛和球队数据逐行一致，原场次可续记。[产物及升级回执](releases/0.8.7-Build34-覆盖升级.md)。经生产跨端验收，此包已发布至官网。 |
 | 0.8.7 生产验收 | iOS 3.1.5 生成 1∶0 完赛报告，Android 0.8.7（34）普通队员在最终签名包直接打开 PDF。正文、18 名球员评价、快照和生成时间完全一致。[版本计划及证据](<plans/0.8.7 发布功能计划.md#website-build34>) |
