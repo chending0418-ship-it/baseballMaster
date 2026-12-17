@@ -28,6 +28,25 @@ internal fun Command.startFollowUp(destination: Int? = null): Command {
     return copy(followUps = followUps + newAction(first, destination), timingRunCounts = null)
 }
 
+/** Removing a segment keeps later actions and their destinations. Relink each runner
+ * to the last base actually reached, then let the engine check order and collisions. */
+internal fun Command.removingAction(game: Game, index: Int): Command {
+    val removed = followUps[index]
+    if (removed.pickoff) {
+        require(followUps.size == 1)
+        return copy(decisions = finalDecisions(), followUps = emptyList(), includesPitch = hasRunnerPitch,
+            runnerErrorResponsibility = RunnerErrorResponsibility(removed.errorPosition?.let { game.fieldingPositions[it] }))
+    }
+    val bases = decisions.orEmpty().associate { it.origin to it.arrivedAt }.toMutableMap()
+    val remaining = followUps.filterIndexed { n, _ -> n != index }.map { step ->
+        step.copy(legs = step.legs.map { leg ->
+            val from = bases.put(leg.origin, leg.to) ?: leg.from
+            if (from in 1..3) leg.copy(from = from) else leg
+        })
+    }
+    return copy(followUps = remaining, includesPitch = hasRunnerPitch)
+}
+
 private fun Command.withPickoff(): Command {
     val moves = decisions.orEmpty()
     val legs = moves.filter { it.advancesFromBase }.map { AdvanceLeg(it.origin, it.origin, it.destination) }
@@ -58,18 +77,15 @@ internal fun FollowUpEditor(game: Game, command: Command, change: (Command) -> U
         val last = index == command.followUps.lastIndex
         fun update(value: PlayAction) {
             val next = command.followUps.toMutableList().also { it[index] = value }
-            change(command.copy(followUps = next, timingRunCounts = null))
+            change(command.copy(followUps = next))
         }
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(if (action.pickoff) "牵制原垒" else "后续处理 ${index + 1}", Modifier.weight(1f),
                 fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            if (last) {
+            if (last || !action.pickoff) {
                 TextButton({
-                    val next = if (action.pickoff) command.copy(decisions = command.finalDecisions(),
-                        runnerErrorResponsibility = RunnerErrorResponsibility(action.errorPosition?.let { game.fieldingPositions[it] }))
-                        else command
-                    change(next.copy(followUps = command.followUps.dropLast(1), includesPitch = command.hasRunnerPitch, timingRunCounts = null))
+                    change(command.removingAction(game, index))
                 }, Modifier.testTag("remove-follow-up-$index")) {
                     Text(if (action.pickoff) "移除传接明细" else "撤掉这一段")
                 }
@@ -139,7 +155,8 @@ internal fun FollowUpEditor(game: Game, command: Command, change: (Command) -> U
             }
         }
     }
-    if (command.finalDecisions().none { it.arrivedAt in 1..3 }) return
+    val final = command.finalDecisions()
+    if (final.none { it.arrivedAt in 1..3 } || game.outs + final.count { it.destination == -1 } >= 3) return
     if (command.followUps.isEmpty()) {
         ProductAuxiliaryAction("因失误继续进垒", "add-follow-up") { change(command.startFollowUp()) }
         if (command.kind == "play") ProductAuxiliaryAction("借传进垒或抢垒出局", "add-relay") {
@@ -167,7 +184,8 @@ private fun ActionFielders(game: Game, index: Int, action: PlayAction, change: (
             }
             Text("按传接顺序点选，最后一人记刺杀", fontSize = 12.sp)
             ProductOptionGrid("tag-route-$index", players.mapValues { it.value.substringBefore(" ") }, null) { value ->
-                if (action.route.lastOrNull() != value.toInt()) change(action.copy(route = action.route + value.toInt()))
+                if (action.route.size < 50 && action.route.lastOrNull() != value.toInt())
+                    change(action.copy(route = action.route + value.toInt()))
             }
             if (action.route.isNotEmpty()) TextButton({ change(action.copy(route = action.route.dropLast(1))) }) {
                 Text(action.route.joinToString(" → ") + "　撤回一人")

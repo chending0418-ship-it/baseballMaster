@@ -63,6 +63,8 @@ internal object AppleHistoryCommandCodec {
         put("id",uid(d.playerID));put("player",player(people.getValue(d.playerID)))
         put("origin",if(d.origin==0) tagged("batter") else tagged("base",buildJsonObject {put("_0",d.origin)}))
         put("destination",when(d.destination) {-1->tagged("out");0->tagged("hold");4->tagged("score");in 1..3->tagged("base",buildJsonObject {put("_0",d.destination)});else->error("跑者去向无效")})
+        d.scoredBeforeThirdOut?.let { put("scoredBeforeThirdOut", it) }
+        d.caughtDuringDoubleSteal?.let { put("caughtDuringDoubleSteal", it) }
         d.runnerDefense?.let { put("defense", encodeRunnerDefense(it)) }
     }
     private fun moves(values: List<Decision>,people: Map<String,Player>)=buildJsonArray {values.forEach {add(decision(it,people))}}

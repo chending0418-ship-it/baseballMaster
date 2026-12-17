@@ -84,6 +84,7 @@ object History {
         when (command.kind) {
             "play" -> command.outcome?.title ?: "击球"
             "pitch" -> command.pitch?.title ?: "投球"
+            "droppedThirdStrike" -> "第三好球未接住"
             "runner" -> ScoringOptions.runnerEvents[command.runnerKind] ?: "跑垒"
             "pitcher" -> "换投"
             "batter" -> "代打"
@@ -194,7 +195,9 @@ object History {
         return draft.copy(records = draft.records.toMutableList().apply { add(index, record) })
     }
 
-    fun preview(input: Game, draft: CorrectionDraft): CorrectionPreview {
+    fun preview(input: Game, draft: CorrectionDraft): CorrectionPreview = preview(input, draft, false)
+
+    internal fun preview(input: Game, draft: CorrectionDraft, preserveVersion: Boolean): CorrectionPreview {
         if (input.id != draft.gameID || input.revision != draft.baseRevision)
             return CorrectionPreview(null, draft.records, emptyList(), conflict = "比赛已更新，请重新核对纠错草稿")
         return try {
@@ -213,7 +216,7 @@ object History {
                 initial.away.copy(players = initial.away.players + draft.addedAwayPlayers)
             val checkpoint = MatchEngine.checkpoint(initial)
             val result =
-                run(input.copy(checkpoint = checkpoint), draft.records, draft.records.size, true)
+                run(input.copy(checkpoint = checkpoint), draft.records, draft.records.size, true, preserveVersion)
             val game = result.game ?: return result
             require(!input.isFinal || game.isFinal) { "原比赛已经结束，更正后的结束依据不成立，请核对结束记录" }
             game.clockElapsedMs = input.clockElapsedMs
@@ -350,12 +353,15 @@ object History {
         records: List<RecordedCommand>,
         cursor: Int,
         strict: Boolean,
+        preserveVersion: Boolean = false,
         observe: ((Game) -> Unit)? = null,
     ): CorrectionPreview {
         var state = GameJson.decodeFromString<Game>(input.checkpoint ?: error("缺少可重放的检查点"))
         val aliases = mutableMapOf<String, String>()
         val normalized = mutableListOf<RecordedCommand>()
         val committedCommands = if (strict) input.journal.associate { it.id to it.command } else emptyMap()
+        val restoredRecords = if (strict) input.historyRevisions.lastOrNull()?.previousRecords
+            ?.takeIf { records.take(it.size) == it }?.associateBy { it.id }.orEmpty() else emptyMap()
         var previousBefore: Game? = null
         fun replacement(old: String, new: String) {
             aliases.keys.toList().filter { aliases[it] == old }.forEach { aliases[it] = new }
@@ -391,7 +397,8 @@ object History {
                     it.advancesFromBase && it.runnerDefense is RunnerDefenseCredit.CaughtStealing
                 }
                 require((original.runnerErrorResponsibility == null && !recordsReceiverError &&
-                    original.followUps.none { it.kind.isError }) || record.additionalErrors.isEmpty()) {
+                    original.playRuling?.battingError == null && original.playRuling?.pitchErrorPosition == null &&
+                    original.playRuling?.battingCall != "interferenceAward" && original.followUps.none { it.kind.isError }) || record.additionalErrors.isEmpty()) {
                     "这球已有补记失误。请先清除补记，再确认这次跑垒失误的责任人"
                 }
                 val beforeCancel =
@@ -429,7 +436,8 @@ object History {
                 }
                 val decisions =
                     original.decisions?.map { d ->
-                        if (d.origin == 0) d.copy(playerID = state.batter.id)
+                        if (original.kind == "tiebreak") d.copy(playerID = participant(d.playerID))
+                        else if (d.origin == 0) d.copy(playerID = state.batter.id)
                         else {
                             check(
                                 state.bases.getOrNull(d.origin - 1) ==
@@ -510,7 +518,8 @@ object History {
                 // Old journals may lack replacement metadata. Replay their exact old semantics;
                 // enforce the new boundary only for commands newly authored in this correction.
                 // edited/inserted flags persist after commit, so flags alone cannot identify new work.
-                val newlyAuthored = strict && committedCommands[record.id] != record.command
+                val newlyAuthored = strict && committedCommands[record.id] != record.command && restoredRecords[record.id] != record
+                if (newlyAuthored && !preserveVersion) command = command.withEarnedRunVersion(state)
                 if (newlyAuthored && command.kind in setOf("pitcher", "batter", "pinchRunner", "fielder", "doubleSwitch")) {
                     val eligible = substitutionCandidates(state, command.kind).map { it.id }.toSet()
                     val incoming = if (command.kind in setOf("fielder", "doubleSwitch")) command.replacementID else command.playerID
@@ -518,7 +527,8 @@ object History {
                         "请选择当时可换入的球员"
                     }
                 }
-                state = Session(state, command, record.id, validateNewLineupReplacements = newlyAuthored).run()
+                val session = Session(state, command, record.id, validateNewLineupReplacements = newlyAuthored, priorRecords = normalized)
+                state = session.run()
                 if (original.kind == "doubleSwitch") {
                     replacement(command.playerID!!, command.replacementID!!)
                     replacement(command.secondPlayerID!!, command.secondReplacementID!!)
@@ -555,18 +565,20 @@ object History {
                     for ((pid, earned) in r.earnedRuns) {
                         val old = beforePitch[pid] ?: PitchingLine()
                         val line = state.pitching.getOrPut(pid) { PitchingLine() }
+                        val automatic = if (command.earnedRunVersion == 1) session.automaticRuns[pid] ?: 0 else 0
                         require(
                             pid in beforeFieldTeam &&
-                                earned in 0..(line.runs - old.runs).coerceAtLeast(0)
+                                earned in 0..(line.runs - old.runs - automatic).coerceAtLeast(0)
                         ) {
                             "自责分超过该投手本事件失分"
                         }
-                        line.earnedRuns = old.earnedRuns + earned
+                        line.earnedRuns = old.earnedRuns + (session.recoveredEarnedRuns[pid] ?: 0) + earned
                     }
                     require(r.unearnedRunnerIDs.all { it in beforeBattingTeam }) {
                         "非自责跑者必须属于当时进攻方"
                     }
                     state.unearnedRunnerIDs += r.unearnedRunnerIDs
+                    HalfInningRuns.confirm(state, record.id, r)
                 }
                 if (
                     (record.edited || record.inserted) &&
@@ -589,7 +601,11 @@ object History {
                 }
                 normalized +=
                     record.copy(
-                        command = normalizedCommand,
+                        command = if (newlyAuthored) normalizedCommand.copy(
+                            earnedRunVersion = command.earnedRunVersion,
+                            playRuling = state.entries.lastOrNull { it.id == record.id }?.playRuling,
+                            decisions = if (command.kind == "pitch" || command.runnerKind == "doubleSteal") command.decisions else normalizedCommand.decisions,
+                        ) else normalizedCommand,
                         context = beforeContext,
                         batterID = beforeBatter,
                         bases = beforeBases,

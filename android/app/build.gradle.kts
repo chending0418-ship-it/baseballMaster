@@ -12,7 +12,7 @@ android {
         applicationId = "cc.baseballmaster.scorekeeper.preview"
         minSdk = 31
         targetSdk = 37
-        versionCode = providers.gradleProperty("previewVersionCode").orElse("37").get().toInt()
+        versionCode = providers.gradleProperty("previewVersionCode").orElse("38").get().toInt()
         versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

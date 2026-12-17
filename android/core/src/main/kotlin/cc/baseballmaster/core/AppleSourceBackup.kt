@@ -32,28 +32,37 @@ class AppleSourceBackup private constructor(
         }
     }
 
-    fun appendPitch(gameID: String, action: PitchAction, operationID: String, atMillis: Long): AppleSourceBackup {
+    fun appendPitch(gameID: String, action: PitchAction, operationID: String, atMillis: Long, preserveVersion: Boolean = false): AppleSourceBackup {
         require(projected.any { it.id == appleUUID(gameID) }) { "来源中没有这场比赛" }
-        val next = AppleGameContinuation.create(bytes, gameID).appendPitch(action, operationID, atMillis).exportBackup()
+        val next = AppleGameContinuation.create(bytes, gameID).appendPitch(action, operationID, atMillis, preserveVersion).exportBackup()
         return prepare(next)
     }
 
-    fun appendCommand(gameID: String, command: Command, operationID: String): AppleSourceBackup {
+    fun appendCommand(gameID: String, command: Command, operationID: String, preserveVersion: Boolean = false): AppleSourceBackup {
         require(projected.any { it.id == appleUUID(gameID) }) { "来源中没有这场比赛" }
-        if (command.kind == "pitch") {
-            require(command == Command("pitch", pitch = command.pitch, at = command.at)) { "来源投球含尚未支持的附加资料" }
-            return appendPitch(gameID, requireNotNull(command.pitch), operationID, command.at)
+        require(command.earnedRunVersion == null || command.earnedRunVersion == 1) { "不支持的自责分版本" }
+        if (command.kind == "pitch" && command.playRuling == null) {
+            require(command == Command("pitch", pitch = command.pitch, at = command.at, earnedRunVersion = command.earnedRunVersion)) { "来源投球含尚未支持的附加资料" }
+            return appendPitch(gameID, requireNotNull(command.pitch), operationID, command.at, preserveVersion)
         }
-        if (command.kind in setOf("pitcher", "batter", "lineup", "runner") ||
+        val original = projected.single { it.id == appleUUID(gameID) }
+        val automaticRuling = command.kind == "play" && !preserveVersion &&
+            (command.outcome == Outcome.doublePlay || command.outcome?.isHit == true && !original.isTop &&
+                original.rules.regulationInnings?.let { original.inning >= it } == true)
+        if (automaticRuling || command.playRuling != null || command.kind in setOf("pitcher", "batter", "lineup", "runner", "droppedThirdStrike") ||
             command.kind == "play" && (command.needsPlaySnapshot || command.observation != null || command.fielding != null)) {
-            return AppleJournalEdit(bytes, inspection.snapshot, gameID, operationID, command.at).append(command)
+            return AppleJournalEdit(bytes, inspection.snapshot, gameID, operationID, command.at).append(command, preserveVersion)
         }
-        if (command.kind == "play") return prepare(ApplePlayAppend.append(bytes, gameID, command, operationID))
+        if (command.kind == "play") return prepare(ApplePlayAppend.append(bytes, gameID, command, operationID, preserveVersion))
         return prepare(AppleLifecycleAppend.append(bytes, gameID, command, operationID))
     }
 
     fun correct(gameID: String, index: Int, command: Command, reason: String, operationID: String, atMillis: Long): AppleSourceBackup =
         AppleJournalEdit(bytes, inspection.snapshot, gameID, operationID, atMillis).correct(index, command, reason)
+
+    fun correctRecord(gameID: String, index: Int, record: RecordedCommand, reason: String, operationID: String, atMillis: Long): AppleSourceBackup =
+        AppleJournalEdit(bytes, inspection.snapshot, gameID, operationID, atMillis)
+            .correct(index, record.command, reason, record.statisticsRuling)
 
     companion object {
         fun prepare(input: ByteArray): AppleSourceBackup {
@@ -127,7 +136,7 @@ class AppleSourceBackup private constructor(
                     require(records.take(prior.journal.size) == prior.journal) { "来源操作被改写或删除" }
                     for (record in records.drop(prior.journal.size)) {
                         require(++additions <= 10_000) { "来源续记过多，暂不能安全恢复" }
-                        expected = expected.appendCommand(id, record.command, record.id)
+                        expected = expected.appendCommand(id, record.command, record.id, preserveVersion = record.command.earnedRunVersion == null)
                     }
                     prior = expected.projected.single { it.id == id }
                 }
@@ -136,9 +145,14 @@ class AppleSourceBackup private constructor(
                     extend(edit.previousRecords)
                     val applied = (revisions.getOrNull(i + 1)?.previousRecords ?: target.journal).take(prior.journal.size)
                     require(applied.map { it.id } == prior.journal.map { it.id }) { "更正改变了来源操作身份" }
-                    val index = applied.indices.singleOrNull { applied[it].command != prior.journal[it].command }
+                    val index = applied.indices.singleOrNull {
+                        applied[it].command != prior.journal[it].command ||
+                            applied[it].statisticsRuling != prior.journal[it].statisticsRuling
+                    }
                     require(index != null && ++additions <= 10_000) { "更正与原始操作不符" }
-                    expected = expected.correct(id, index, applied[index].command, edit.reason, edit.id, edit.at)
+                    val record = applied[index]
+                    expected = AppleJournalEdit(expected.bytes, expected.inspection.snapshot, id, edit.id, edit.at)
+                        .correct(index, record.command, edit.reason, record.statisticsRuling, preserveVersion = true)
                     prior = expected.projected.single { it.id == id }
                 }
                 extend(target.journal)

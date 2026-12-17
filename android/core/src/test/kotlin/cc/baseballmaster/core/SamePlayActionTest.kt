@@ -319,7 +319,7 @@ class SamePlayActionTest {
             val intervening = MatchEngine.apply(game, Command("note", text = "暂停"))
             assertNull(intervening.attachablePitch())
             assertNull(MatchEngine.undo(intervening).attachablePitch())
-            assertNull(game.copy(appleSourceID = "a".repeat(64)).attachablePitch())
+            assertEquals(action, game.copy(appleSourceID = "a".repeat(64)).attachablePitch())
             assertNull(game.copy(correctionBoundary = game.cursor).attachablePitch())
             assertNull(game.copy(isFinal = true).attachablePitch())
             assertNull(game.copy(pendingDecision = "walkOff").attachablePitch())
@@ -446,6 +446,49 @@ class SamePlayActionTest {
             assertEquals(game.reportFielding, restored.reportFielding)
             assertEquals(game.journal.last().command, restored.journal.last().command)
             assertEquals(before.situation(), MatchEngine.undo(restored).situation())
+        }
+    }
+
+    @Test fun handoffRetainsRulingsWhenReplayingOnlyThePortableJournal() {
+        val at = 1_790_000_000_001L
+        val original = seed().copy(isScheduled = true, createdAt = at - 5000, scheduledAt = at - 3000)
+        val opening = ScheduleField.opening(original)
+        val start = opening.editingView(original.id).copy(createdAt = original.createdAt)
+        val notice = TeamScheduleNotice(start.home.id, start.id, original.scheduledAt!!, start.away.name, start.home.name,
+            "合成球场", false, 1)
+        val hit = Command("play", outcome = Outcome.single)
+        val out = Command("play", outcome = Outcome.flyOut)
+        val ball = Command("pitch", pitch = PitchAction.ball)
+        fun apply(g: Game, c: Command) = MatchEngine.apply(g, c.copy(at = at + g.cursor * 1000))
+        val walk = listOf(hit, hit, hit, ball, ball, ball).fold(start, ::apply)
+        val twoOut = listOf(out, out, hit, Command("play", outcome = Outcome.double)).fold(start, ::apply)
+        val timing = Command("play", outcome = Outcome.single, decisions = listOf(
+            Decision(twoOut.bases[2]!!, 3, 4, scoredBeforeThirdOut = true),
+            Decision(twoOut.bases[1]!!, 2, 4, scoredBeforeThirdOut = false), Decision(twoOut.batter.id, 0, 1)),
+            timingRunCounts = true, playRuling = PlayRuling(thirdOut = "tag"),
+            followUps = listOf(PlayAction(ActionKind.tagOut, listOf(AdvanceLeg(0, 1, -1)), listOf(9, 4), 2)))
+        for (game in listOf(apply(walk, ball.copy(playRuling = PlayRuling(pitchCase = "fourthBallWP",
+            pitchAdvances = listOf(2, 4)))), apply(twoOut, timing))) {
+            val field = opening.withGame(game)
+            val payload = ScheduleCheckpoint.document(game, null, field).getValue("payload").jsonObject
+            val copy = game.copy(entries = game.entries.dropLast(1) + game.entries.last().copy(playRuling = null))
+            val broken = JsonObject(payload + ("androidScheduleGame" to GameJson.encodeToJsonElement(copy)))
+            assertThrows(IllegalArgumentException::class.java) { ScheduleCheckpoint.receive(broken, notice, field) }
+            val state = payload.getValue("state").jsonObject
+            val events = state.getValue("scoringEvents").jsonArray
+            val unknown = JsonObject(events.last().jsonObject + ("playRuling" to buildJsonObject { put("thirdOut", "future") }))
+            val bad = JsonObject(state + ("scoringEvents" to JsonArray(events.dropLast(1) + unknown)))
+            assertThrows(IllegalArgumentException::class.java) {
+                ScheduleCheckpoint.receive(JsonObject(payload + ("state" to bad)), notice, field)
+            }
+            for (document in listOf(payload, JsonObject(payload - "androidScheduleGame"))) {
+                val restored = ScheduleCheckpoint.receive(document, notice, field)
+                assertEquals(game.situation(), restored.situation())
+                assertEquals(game.pitching, restored.pitching)
+                assertEquals(game.journal.last().command, restored.journal.last().command)
+                assertEquals(game.entries.last().playRuling, restored.entries.last().playRuling)
+                assertEquals(game.entries.last().decisions, restored.entries.last().decisions)
+            }
         }
     }
 

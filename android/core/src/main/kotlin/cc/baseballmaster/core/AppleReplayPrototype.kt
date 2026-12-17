@@ -55,7 +55,9 @@ internal object AppleReplayPrototype {
             "hold" in o -> 0; "out" in o -> -1; "score" in o -> 4; "base" in o -> o["base"]!!.jsonObject.int("_0"); else -> error("跑垒结果不受支持")
         } }
         return Decision(id(d.text("id")), origin, destination, runnerDefense =
-            d.optional("defense")?.jsonObject?.let(AppleHistoryCommandCodec::decodeRunnerDefense))
+            d.optional("defense")?.jsonObject?.let(AppleHistoryCommandCodec::decodeRunnerDefense),
+            scoredBeforeThirdOut = d.optional("scoredBeforeThirdOut")?.let { GameJson.decodeFromJsonElement<Boolean>(it) },
+            caughtDuringDoubleSteal = d.optional("caughtDuringDoubleSteal")?.let { GameJson.decodeFromJsonElement<Boolean>(it) })
     }
     private fun fielding(f: JsonObject) = Fielding(route = f.array("route").map { it.jsonPrimitive.int }, errorPosition = f.optional("errorPosition")?.jsonPrimitive?.intOrNull,
         status = f.optional("status")?.jsonPrimitive?.content ?: error("缺少守备状态"))
@@ -201,10 +203,29 @@ internal object AppleReplayPrototype {
         val attached = op.optional("runnerPitch")?.let { value ->
             PitchAction.entries.single { it.title == value.jsonPrimitive.content }
         }
-        if (actions.isEmpty() && attached == null) return this
+        val ruling = op.optional("playRuling")?.let { raw ->
+            val decoded = GameJson.decodeFromJsonElement<PlayRuling>(raw)
+            require(GameJson.encodeToJsonElement(decoded) == JsonObject(raw.jsonObject.filterValues { it != JsonNull })) {
+                "补充判定的字段类型不正确"
+            }
+            decoded
+        }
+        val version = op.optional("earnedRunVersion")?.let {
+            require(it == JsonPrimitive(1)) { "不支持的自责分版本" }
+            1
+        }
         val sourceKind = op.getValue("command").jsonObject.keys.single()
-        require(sourceKind == "runner" || sourceKind == "play" && attached == null) { "连续处理与原始操作不符" }
-        return copy(followUps = actions, pitch = attached, includesPitch = attached != null)
+        if (sourceKind == "unavailable") {
+            // A legacy typed snapshot is already a complete Android command.
+            require((ruling == null || ruling == playRuling) && (version == null || version == earnedRunVersion) &&
+                attached == null && actions.isEmpty()) { "交接快照与原始判定不符" }
+            return this
+        }
+        require(attached == null || sourceKind == "runner") { "附加投球与原始操作不符" }
+        require(actions.isEmpty() || sourceKind in setOf("runner", "play")) { "连续处理与原始操作不符" }
+        require(ruling == null || sourceKind in setOf("runner", "play", "pitch", "droppedThirdStrike")) { "判定与原始操作不符" }
+        return copy(followUps = actions, pitch = attached ?: pitch, includesPitch = attached != null,
+            playRuling = ruling, earnedRunVersion = version)
     }
 
     /** Read supported journals from a validated checkpoint, including saved
@@ -264,7 +285,7 @@ internal object AppleReplayPrototype {
                 val team = rosters.getValue(home)
                 val change = lineupCommand(wire,team,if (home) homeOrder else awayOrder,decoded.at)
                 rosters[home] = team.copy(players=wire.array("players").map { AppleStateProjection.player(it.jsonObject) })
-                change
+                change.copy(earnedRunVersion = decoded.earnedRunVersion)
             } else decoded
             records += RecordedCommand(id(op.text("id")), action, order[batterIndex % order.size], runners,
                 acceptContext = op.bool("acceptsNewContext"), context = context,
@@ -284,6 +305,7 @@ internal object AppleReplayPrototype {
         }
         return game
         }
+        validateEventRulings(state, journal)
         var game = runJournal(journal)
         val revisions = state.optional("correctionRevisions")?.jsonArray.orEmpty().map { raw ->
             val revision = raw.jsonObject
@@ -307,6 +329,26 @@ internal object AppleReplayPrototype {
             target?.let {selected -> listOf(game.home,game.away).firstOrNull {it.id==selected}?.name ?: "原赛后共享目标"})
         validateResult(game, state)
         return game
+    }
+
+    internal fun validateEventRulings(state: JsonObject, journal: JsonObject) {
+        // Validate the event copy even for read-only imports. An unknown ruling on
+        // an event must never disappear just because the operation was truncated.
+        val expected = journal.array("operations").flatMap { raw ->
+            val op = raw.jsonObject
+            op.array("eventIDs").map { id(it.jsonPrimitive.content) to op }
+        }.toMap()
+        val seen = mutableSetOf<String>()
+        for (raw in state.optional("scoringEvents")?.jsonArray.orEmpty()) {
+            val event = raw.jsonObject
+            val ruling = event.optional("playRuling") ?: continue
+            val op = expected[id(event.text("id"))]
+            require(op != null && op.optional("playRuling") == ruling && seen.add(op.text("id"))) { "事件与逐球补充判定不一致" }
+        }
+        require(journal.array("operations").all { raw ->
+            val op = raw.jsonObject
+            op.optional("playRuling") == null || op.text("id") in seen || op.array("eventIDs").isEmpty()
+        }) { "逐球补充判定缺少对应事件" }
     }
 
     private fun validateResult(game: Game, state: JsonObject) {
@@ -362,6 +404,7 @@ internal object AppleReplayPrototype {
     }
 
     private fun replayLegacy(stored: JsonObject, state: JsonObject): Game {
+        require(state.array("scoringEvents").none { it.jsonObject.optional("playRuling") != null }) { "补充判定缺少逐球历史" }
         require(state.optional("correctionRevisions") == null) { "旧记录含不支持的纠错资料" }
         val events = state.array("scoringEvents"); require(events.isNotEmpty()) { "旧比赛没有足够事件，无法可靠重放" }
         val our = stored.optional("ourTeamID")?.jsonPrimitive?.content?.let(::id) ?: error("缺少本队")
@@ -417,7 +460,7 @@ internal object AppleReplayPrototype {
                 notation == "END" && state.bool("isFinal") -> Command("finish", text = "scorerDecision", at = date(state["endedAt"]) ?: at)
                 else -> error("旧事件 $notation 缺少可靠操作资料")
             }
-            game = MatchEngine.apply(game, action, id(event.text("id")))
+            game = MatchEngine.apply(game, action, id(event.text("id")), preserveVersion = true)
             previousWasPitch = category == "pitch"
         }
         validateResult(game, state)

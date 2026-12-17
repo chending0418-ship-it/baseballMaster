@@ -272,18 +272,18 @@ internal fun ScoringPanels(game: Game, model: ScorekeeperViewModel, requestedPan
         val save: (Command) -> Unit = { model.command(it, snapshot.revision, close) }
         val directReviewID = panel.takeIf { it.startsWith("review:") }?.substringAfter(':')
         val directHistoryID = panel.takeIf { it.startsWith("history:") }?.substringAfter(':')
-        fun openCatcherHistory(eventID: String) {
+        fun openReviewHistory(eventID: String) {
             if (panel == "advanced") returnPanel = "advanced"
             panel = "history:$eventID"
         }
         when {
             directHistoryID != null -> HistoryEditor(game, model, close, initialEventID = directHistoryID)
             directReviewID != null -> {
-                if (game.entries.any { it.id == directReviewID && it.requiresHistoryReview }) {
+                if (game.entries.any { it.id == directReviewID && (it.requiresHistoryReview || it.needsEarnedRunReview) }) {
                     HistoryEditor(game, model, close, initialEventID = directReviewID)
                 } else {
                     AdvancedPanel(game, model, close, initialPage = "review", initialEventID = directReviewID,
-                        openHistory = ::openCatcherHistory)
+                        openHistory = ::openReviewHistory)
                 }
             }
             else -> when (panel) {
@@ -292,7 +292,8 @@ internal fun ScoringPanels(game: Game, model: ScorekeeperViewModel, requestedPan
                 game.ruleNotices(System.currentTimeMillis()).forEach { notice -> CardBlock { Text(notice, fontSize = 14.sp) } }
             }
             "play" -> PlayEditor(snapshot, model.busy, close, onNeedsCorrection = { panel = "correction" }, save = save)
-            "runner" -> ProductRunnerEditor(snapshot, model.busy, close, replacePrevious = { replacement ->
+            "runner" -> ProductRunnerEditor(snapshot, model.busy, close,
+                onFourthBall = { panel = "fourth-ball" }, replacePrevious = { replacement ->
                 model.correct(snapshot.cursor - 1, replacement, "补入上一球的跑垒和传接", baseRevision = snapshot.revision, done = close)
             }, save = save)
             "amend-observation" -> {
@@ -321,9 +322,14 @@ internal fun ScoringPanels(game: Game, model: ScorekeeperViewModel, requestedPan
                 }
                 if (game.rules.mode != GameMode.coachPitch)
                     ProductActionRow("故意保送", "按现场判给打者上一垒", tag = "special-intentionalWalk", enabled = enabled) { save(Command("intentionalWalk")) }
-                if (game.rules.mode == GameMode.standard)
-                    ProductActionRow("三振未接住", "核对打者与跑者的最终位置", tag = "special-droppedThirdStrike",
-                        enabled = enabled && (game.outs == 2 || game.bases[0] == null)) { panel = "dropped" }
+                if (game.rules.mode == GameMode.standard) {
+                    if (snapshot.balls == 3) {
+                        ProductActionRow("第四坏球漏接", "保送后因暴投或捕逸继续进垒",
+                            tag = "special-fourth-ball", enabled = enabled) { panel = "fourth-ball" }
+                    }
+                    ProductActionRow("三振未接住", "核对打者资格、传接与跑者去向", tag = "special-droppedThirdStrike",
+                        enabled = enabled) { panel = "dropped" }
+                }
                 ProductActionRow("裁判判罚", "妨碍、阻挡与其他判给结果", tag = "special-violation", enabled = enabled) { panel = "violation" }
                 ProductActionRow("局面／复核／延长赛", tag = "advanced-tools") { panel = "advanced" }
             }
@@ -427,18 +433,8 @@ internal fun ScoringPanels(game: Game, model: ScorekeeperViewModel, requestedPan
                     if (snapshot.openingPitchRecorded) Text("首球后比赛规则已固定。")
                 }
             }
-            "dropped" ->
-                DecisionEditor(
-                    "三振未接住",
-                    snapshot,
-                    MatchEngine.forced(snapshot).map {
-                        if (it.origin > 0) it.copy(destination = 0) else it
-                    },
-                    model.busy,
-                    close,
-                ) {
-                    save(Command("droppedThirdStrike", decisions = it))
-                }
+            "dropped" -> ThirdStrikeEditor(snapshot, model.busy, close, save = save)
+            "fourth-ball" -> FourthBallEditor(snapshot, model.busy, close, save = save)
             "substitution" -> ParitySubstitutionEditor(snapshot, model.busy, close, model.rosters) { command ->
                 model.command(command, snapshot.revision) {
                     model.scoringTaskSource = model.openedGame ?: game
@@ -455,8 +451,8 @@ internal fun ScoringPanels(game: Game, model: ScorekeeperViewModel, requestedPan
             "illegal" -> IllegalEditor(snapshot, model.busy, close, save)
             "finish" -> FinishGameTask(snapshot, model.busy, close, save)
             "clock" -> ClockEditor(game, model.busy, close) { model.command(it, done = close) }
-            "review" -> AdvancedPanel(game, model, close, initialPage = "review", openHistory = ::openCatcherHistory)
-            "advanced" -> AdvancedPanel(game, model, close, openHistory = ::openCatcherHistory)
+            "review" -> AdvancedPanel(game, model, close, initialPage = "review", openHistory = ::openReviewHistory)
+            "advanced" -> AdvancedPanel(game, model, close, openHistory = ::openReviewHistory)
             "poster" -> GamePosterScreen(game, close)
             "appearance-exports" -> FormPage("选择打席", false, true, "close-appearance-exports", "完成", close, close) {
                 AppearanceProjection.build(game).forEach { appearance ->
@@ -521,31 +517,6 @@ internal fun Choices(
         }
     }
 
-}
-
-@Composable
-private fun DecisionEditor(
-    title: String,
-    game: Game,
-    initial: List<Decision>,
-    busy: Boolean,
-    dismiss: () -> Unit,
-    save: (List<Decision>) -> Unit,
-) {
-    var json by rememberSaveable { mutableStateOf(GameJson.encodeToString(initial)) }
-    FormPage(
-        title,
-        busy,
-        true,
-        "save-decisions",
-        "记录",
-        dismiss,
-        { save(GameJson.decodeFromString(json)) },
-    ) {
-        ProductRunnerDecisions(game, GameJson.decodeFromString(json), false) {
-            json = GameJson.encodeToString(it(GameJson.decodeFromString(json)))
-        }
-    }
 }
 
 @Composable
@@ -898,7 +869,14 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
                 result.onSuccess { (existing, index) ->
                     if (draft == null) update(existing)
                     selected = index
-                    screen = if (openEditor) "edit" else "detail"
+                    val entry = game.entries.firstOrNull { it.id == eventID }
+                    screen = when {
+                        !openEditor -> "detail"
+                        entry?.needsEarnedRunReview == true && !entry.requiresHistoryReview &&
+                            existing.records[index].command.outcome !in setOf(Outcome.pending, Outcome.pendingOut, Outcome.other) ->
+                            "responsibility"
+                        else -> "edit"
+                    }
                 }.onFailure { issue = it.message ?: "无法重放此条历史记录" }
             } finally {
                 preparing = false
@@ -950,7 +928,9 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
             "runner" ->
                 ProductRunnerEditor(before, model.busy, { screen = "detail" }, record.command, save = ::amend)
             "pitch" ->
-                HistoryPitchEditor(record.command, model.busy, { screen = "detail" }, ::amend)
+                HistoryPitchEditor(before, record.command, model.busy, { screen = "detail" }, ::amend)
+            "droppedThirdStrike" ->
+                ThirdStrikeEditor(before, model.busy, { screen = "detail" }, record.command, ::amend)
             "pitcher",
             "batter",
             "pinchRunner",
@@ -965,7 +945,11 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
         return
     }
     if (screen == "responsibility" && record != null && before != null) {
-        HistoryResponsibilityEditor(before, record, model.busy, { screen = "detail" }) {
+        // A changed earlier event may transfer responsibility to another pitcher. Do not
+        // constrain a revised draft to the owners in the old, committed record.
+        val unchanged = draft?.records?.take(selected + 1) == game.journal.take(selected + 1)
+        val pending = if (unchanged) game.entries.firstOrNull { it.id == record.id && it.needsEarnedRunReview } else null
+        HistoryResponsibilityEditor(before, record, pending, game.appleSourceID != null, model.busy, { screen = "detail" }) {
             changeRecord(it)
             screen = "draft"
         }
@@ -975,7 +959,7 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
         when (screen) {
             "insert-pitch" ->
                 HistoryPitchEditor(
-                    Command("pitch", pitch = PitchAction.ball),
+                    before, Command("pitch", pitch = PitchAction.ball),
                     model.busy,
                     { screen = "insert" },
                     ::insert,
@@ -1058,8 +1042,10 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
             }) {
                 Text("在此记录之后补记")
             }
-            TextButton({ screen = "responsibility" }, enabled = before != null) {
-                Text("补记失误／复核统计责任")
+            if (game.appleSourceID == null || record.command.kind in setOf("play", "pitch", "runner", "droppedThirdStrike"))
+                TextButton({ screen = "responsibility" }, enabled = before != null,
+                modifier = Modifier.testTag("review-statistics")) {
+                Text(if (game.appleSourceID == null) "补记失误／复核统计责任" else "复核打点与自责分")
             }
             TextButton(
                 {
@@ -1222,6 +1208,7 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(entry.text, fontWeight = FontWeight.SemiBold)
+                    if (entry.needsEarnedRunReview) Text(entry.reviewNote.orEmpty(), fontSize = 12.sp, color = ProductAmber)
                     entry.observation?.let { o ->
                         Text(
                             "${ScoringOptions.ballTypes[o.type]} · ${o.region?.let{ScoringOptions.regions[it]}?:if(o.precision=="point")"已记录落点"else"没有看清"}",
@@ -1284,12 +1271,18 @@ private fun PitchEntry.historyHalfKey(): String = "$inning-${if (isTop) "top" el
 
 @Composable
 private fun HistoryPitchEditor(
+    game: Game,
     initial: Command,
     busy: Boolean,
     dismiss: () -> Unit,
     save: (Command) -> Unit,
 ) {
     var pitch by rememberSaveable { mutableStateOf(initial.pitch?.name ?: PitchAction.ball.name) }
+    var extra by rememberSaveable { mutableStateOf(initial.playRuling?.pitchCase != null) }
+    if (extra) {
+        FourthBallEditor(game, busy, { extra = false }, initial, save)
+        return
+    }
     FormPage(
         "投球纠错",
         busy,
@@ -1297,9 +1290,15 @@ private fun HistoryPitchEditor(
         "save-correction",
         "加入草稿",
         dismiss,
-        { save(initial.copy(pitch = PitchAction.valueOf(pitch))) },
+        { save(initial.copy(pitch = PitchAction.valueOf(pitch),
+            playRuling = initial.playRuling.takeIf { pitch == PitchAction.ball.name })) },
     ) {
         Choices("投球结果", PitchAction.entries.associate { it.name to it.title }, pitch) { pitch = it }
+        if (game.balls == 3 && game.rules.mode == GameMode.standard && pitch == PitchAction.ball.name) {
+            ProductAuxiliaryAction("第四坏球漏接", "edit-fourth-ball") { extra = true }
+        } else if (initial.playRuling?.pitchCase != null) {
+            Text("改为其他投球将同时取消原保送和额外进垒。", fontSize = 13.sp)
+        }
     }
 }
 
@@ -1307,6 +1306,8 @@ private fun HistoryPitchEditor(
 private fun HistoryResponsibilityEditor(
     before: Game,
     record: RecordedCommand,
+    pending: PitchEntry?,
+    fromApple: Boolean,
     busy: Boolean,
     dismiss: () -> Unit,
     save: (RecordedCommand) -> Unit,
@@ -1315,23 +1316,24 @@ private fun HistoryResponsibilityEditor(
         mutableStateOf(GameJson.encodeToString(record.additionalErrors))
     }
     val credits = remember(creditJSON) { GameJson.decodeFromString<List<ErrorCredit>>(creditJSON) }
-    var reviewed by rememberSaveable { mutableStateOf(record.statisticsRuling != null) }
+    var reviewed by rememberSaveable { mutableStateOf(record.statisticsRuling != null || pending != null || fromApple) }
+    var showErrors by rememberSaveable { mutableStateOf(pending == null) }
     var rbi by rememberSaveable {
         mutableStateOf(record.statisticsRuling?.runsBattedIn?.toString().orEmpty())
     }
+    val runs = pending?.earnedReviewPitchers.orEmpty()
+    val limits = pending?.earnedReviewLimits.orEmpty()
     var earnedJSON by rememberSaveable {
-        mutableStateOf(
-            GameJson.encodeToString(
-                record.statisticsRuling?.earnedRuns?.mapValues { it.value.toString() }
-                    ?: emptyMap<String, String>()
-            )
-        )
+        val initial = record.statisticsRuling?.earnedRuns.orEmpty().mapValues { it.value.toString() }
+        val automatic = limits.filterValues { it == 0 }.mapValues { "0" }
+        mutableStateOf(GameJson.encodeToString(initial + automatic))
     }
     val earned = remember(earnedJSON) { GameJson.decodeFromString<Map<String, String>>(earnedJSON) }
-    val valid =
-        (!reviewed ||
-            (rbi.toIntOrNull()?.let { it >= 0 } == true &&
-                earned.values.all { it.toIntOrNull()?.let { n -> n >= 0 } == true }))
+    val valid = !reviewed || (
+        rbi.toIntOrNull()?.let { it >= 0 && (runs.isEmpty() || it <= runs.values.sum()) } == true &&
+            earned.values.all { it.toIntOrNull()?.let { n -> n >= 0 } == true } &&
+            limits.all { (id, maximum) -> earned[id]?.toIntOrNull()?.let { it in 0..maximum } == true }
+        )
     FormPage(
         "失误与统计责任",
         busy,
@@ -1356,10 +1358,19 @@ private fun HistoryResponsibilityEditor(
             )
         },
     ) {
-        if (record.command.runnerErrorResponsibility != null || record.command.followUps.any { it.kind.isError }) {
+        if (pending != null) {
+            Text(pending.text, fontWeight = FontWeight.SemiBold)
+            Text(pending.reviewNote.orEmpty(), fontSize = 13.sp)
+        }
+        if (fromApple) {
+            Text("本次复核会随原比赛记录一同保存。", fontSize = 12.sp)
+        } else if (record.command.runnerErrorResponsibility != null || record.command.followUps.any { it.kind.isError } ||
+            record.command.playRuling?.battingError != null || record.command.playRuling?.pitchErrorPosition != null) {
             Text("这球已计入球队失误。修改责任人请返回后选择「编辑」。", fontSize = 12.sp)
+        } else if (!showErrors) {
+            ProductAuxiliaryAction("需要补记失误", "show-review-errors") { showErrors = true }
         } else {
-            Text("补记失误不会增加打席或投球；责任未确认时标记统计可能不完整。", fontSize = 12.sp)
+            Text("补记失误不会增加打席或投球，责任未确认时标记统计可能不完整。", fontSize = 12.sp)
             before.fieldingTeam.players
                 .filter { it.id in before.fieldingPositions.values }
                 .forEach { player ->
@@ -1378,15 +1389,20 @@ private fun HistoryResponsibilityEditor(
                     }
                 }
         }
-        Row {
+        if (pending == null) Row {
             Checkbox(reviewed, { reviewed = it })
             Text("人工确认本事件打点与投手责任", Modifier.padding(top = 13.dp))
         }
         if (reviewed) {
-            OutlinedTextField(rbi, { rbi = it }, label = { Text("本事件打点") }, singleLine = true)
+            if (runs.isNotEmpty()) Text("本球有效得分 ${runs.values.sum()} 分。逐人填写自责分，没有请填 0。", fontSize = 12.sp)
+            OutlinedTextField(rbi, { rbi = it }, label = { Text("本事件打点") }, singleLine = true,
+                modifier = Modifier.testTag("review-rbi"))
             before.fieldingTeam.players
-                .filter { it.id in before.pitching || it.id == before.pitcher.id }
+                .filter { if (runs.isNotEmpty()) it.id in runs else it.id in before.pitching || it.id == before.pitcher.id }
                 .forEach { p ->
+                    val maximum = limits[p.id]
+                    val label = if (maximum == null) "${p.name} 本事件自责分（留空沿用）"
+                        else "${p.name} 失 ${runs[p.id]} 分 · 自责分 0 至 $maximum"
                     OutlinedTextField(
                         earned[p.id].orEmpty(),
                         {
@@ -1397,8 +1413,8 @@ private fun HistoryResponsibilityEditor(
                                     }
                                 )
                         },
-                        label = { Text("${p.name} 本事件自责分（留空沿用）") },
-                        singleLine = true,
+                        label = { Text(label) }, readOnly = maximum == 0,
+                        singleLine = true, modifier = Modifier.testTag("review-earned-${p.id}"),
                     )
                 }
             Text("数值会按本事件实际有效得分和各投手失分校验。", fontSize = 12.sp)

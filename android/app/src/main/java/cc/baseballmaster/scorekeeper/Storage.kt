@@ -841,10 +841,11 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
                     ?: throw IllegalArgumentException("请每次只更正一条 iOS 逐球记录")
                 val edited = draft.records[index]
                 val prior = base.records[index]
-                require(edited.copy(command = prior.command, edited = prior.edited) == prior && edited.command != prior.command) {
+                require(edited.copy(command = prior.command, edited = prior.edited, statisticsRuling = prior.statisticsRuling) == prior &&
+                    (edited.command != prior.command || edited.statisticsRuling != prior.statisticsRuling)) {
                     "本次修改不能无损写回，请只更正原操作"
                 }
-                backup.correct(game.id, index, edited.command, draft.reason, operationID, System.currentTimeMillis())
+                backup.correctRecord(game.id, index, edited, draft.reason, operationID, System.currentTimeMillis())
             },
         ) {
             History.commit(it, draft)
@@ -989,6 +990,7 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
                 check(it.scheduledSetupPending == (entity.payloadVersion == 5))
                 check(it.revision == entity.revision)
                 it.validate()
+                it.validateRulingCopies()
             }
         }
 

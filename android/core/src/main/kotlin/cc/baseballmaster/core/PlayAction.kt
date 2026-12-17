@@ -58,7 +58,7 @@ internal val Command.needsPlaySnapshot: Boolean get() = followUps.isNotEmpty() |
 
 /** Only an explicit choice may amend the last unambiguous, live, non-terminal pitch. */
 fun Game.attachablePitch(): PitchAction? {
-    if (rules.mode != GameMode.standard || appleSourceID != null || cursor != journal.size || isFinal ||
+    if (rules.mode != GameMode.standard || cursor != journal.size || isFinal ||
         pendingDecision != null || cursor <= correctionBoundary) return null
     val last = journal.lastOrNull() ?: return null
     val event = entries.lastOrNull() ?: return null
@@ -79,8 +79,8 @@ fun Command.finalDecisions(): List<Decision> = followUps.fold(decisions.orEmpty(
 
 internal fun Command.validateActions(game: Game) {
     require(!includesPitch || hasRunnerPitch) { "请确认要补入的原投球" }
-    if (hasRunnerPitch) require(wasThrown && runnerKind in setOf("defensiveErrorAdvance", "passedBall",
-        "wildPitch", "stolenBase", "delayedSteal", "doubleSteal")) { "该跑垒类型不能补入投球" }
+    if (hasRunnerPitch) require(wasThrown && (runnerKind in setOf("defensiveErrorAdvance", "passedBall",
+        "wildPitch", "stolenBase", "delayedSteal", "doubleSteal") || playRuling?.pitchCase == "looseBallOut")) { "该跑垒类型不能补入投球" }
     if (followUps.isEmpty()) return
     val initial = requireNotNull(decisions) { "请先确认最初的跑者去向" }
     require(initial.all { it.origin in 0..3 }) { "请核对起始垒位" }

@@ -60,7 +60,7 @@ class AppleHandoffTest {
         assertEquals(0, next.fielding[next.homePositions!![9]]?.errors ?: 0)
         assertEquals(old.id, next.journal.first().id)
         assertEquals(old.command.at, next.journal.first().command.at)
-        assertEquals(changed, next.journal.first().command)
+        assertEquals(changed.copy(earnedRunVersion = 1), next.journal.first().command)
         assertEquals(revisionID, next.historyRevisions.single().id)
         assertEquals(before.current().journal, next.historyRevisions.single().previousRecords)
         assertEquals(before.current().journal.map { it.id }, next.historyRevisions.single().appliedOperationIDs.toList())
@@ -134,7 +134,7 @@ class AppleHandoffTest {
                 decisions = listOf(Decision(runner, 2, 3, runnerDefense = RunnerDefenseCredit.PassedBall(catcher))),
                 followUps = listOf(PlayAction(ActionKind.throwingError, listOf(AdvanceLeg(2, 3, 4)), listOf(2, 5), 3, 2)))
             val scored = doubled.appendCommand(id, command, uuid())
-            assertEquals(command, scored.current().journal.last().command)
+            assertEquals(command.copy(earnedRunVersion = 1), scored.current().journal.last().command)
             assertEquals(if (attached) 1 else 0, scored.current().balls)
             val hit = Command("play", outcome = Outcome.single, at = at + 20,
                 decisions = listOf(Decision(start.batter.id, 0, 1)),
@@ -146,8 +146,8 @@ class AppleHandoffTest {
             assertEquals(2, result.awayHits)
             assertEquals(2, result.homeErrors)
             assertEquals(start.batter.id, result.bases.last())
-            assertEquals(command, result.journal[2].command)
-            assertEquals(hit, result.journal[3].command)
+            assertEquals(command.copy(earnedRunVersion = 1), result.journal[2].command)
+            assertEquals(hit.copy(earnedRunVersion = 1), result.journal[3].command)
             assertEquals(1, result.reportFielding[catcher]!!.passedBalls)
             assertEquals(1, result.fielding[catcher]!!.errors)
             assertEquals(1, result.fielding[start.fieldingPositions.getValue(9)]!!.errors)

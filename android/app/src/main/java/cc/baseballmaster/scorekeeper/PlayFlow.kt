@@ -38,8 +38,9 @@ internal fun PlayEditor(
     val pro = if (initial != null) initial.observation != null || initial.recordingMethod == "situation"
         else game.rules.recordingMethod == "situation"
     var json by rememberSaveable(game.id, game.revision) {
-        mutableStateOf(GameJson.encodeToString(initial ?: Command("play", outcome = Outcome.single,
-            decisions = MatchEngine.suggested(game, Outcome.single))))
+        val start = initial ?: Command("play", outcome = Outcome.single)
+        val moves = start.decisions ?: start.outcome?.let { MatchEngine.suggested(game, it) }
+        mutableStateOf(GameJson.encodeToString(start.copy(decisions = moves)))
     }
     val cmd = remember(json) { GameJson.decodeFromString<Command>(json) }
     var stage by rememberSaveable(game.id, game.revision) {
@@ -54,15 +55,18 @@ internal fun PlayEditor(
     var contactReturnStage by rememberSaveable(game.id, game.revision) { mutableStateOf("entry") }
     var contactFromReview by rememberSaveable(game.id, game.revision) { mutableStateOf(false) }
     var catalogSearch by rememberSaveable(game.id, game.revision) { mutableStateOf("") }
+    var rulingReview by rememberSaveable(game.id, game.revision) { mutableStateOf(false) }
+    fun requiresReview(outcome: Outcome) = initial != null || rulingReview || productRequiresBasicReview(game, outcome)
 
     fun update(transform: (Command) -> Command) {
-        json = GameJson.encodeToString(transform(GameJson.decodeFromString(json)))
+        val previous = GameJson.decodeFromString<Command>(json)
+        json = GameJson.encodeToString(transform(previous).afterDestinationEdit(previous))
         issue = null
     }
     fun finalCommand(value: Command = cmd) = value.copy(
         recordingMethod = if (pro) "situation" else "traditional",
         observation = if (pro) value.observation ?: Observation() else null,
-        timingRunCounts = if (MatchEngine.needsTiming(game, value)) value.timingRunCounts else null,
+        timingRunCounts = value.timingRunCounts.takeIf { MatchEngine.needsTiming(game, value) || value.playRuling?.thirdOut != null },
     )
     fun submit(value: Command = cmd) {
         val command = finalCommand(value)
@@ -88,6 +92,7 @@ internal fun PlayEditor(
         val chosen = cmd.copy(
             outcome = outcome,
             followUps = emptyList(),
+            playRuling = null,
             observation = if (pro) Observation(type = selectedType ?: "unknown") else null,
             fielding = if (!pro && productNeedsDefense(outcome)) Fielding(status = "") else null,
             decisions = MatchEngine.suggested(game, outcome).sortedBy { it.origin }.map { decision ->
@@ -95,14 +100,15 @@ internal fun PlayEditor(
             },
             timingRunCounts = null,
         )
-        update { chosen }
+        val safeSacrifice = !pro && arrival == 1 && outcome in setOf(Outcome.sacrificeBunt, Outcome.sacrificeFly)
+        update { if (safeSacrifice) chosen.withBattingCall("sacrificeError") else chosen }
         stage = when {
             pro -> "contact"
             productNeedsDefense(outcome) -> "defense"
-            productRequiresBasicReview(game, outcome) -> "review"
+            requiresReview(outcome) -> "review"
             else -> "cause"
         }
-        if (!pro && !productNeedsDefense(outcome) && !productRequiresBasicReview(game, outcome)) submit(chosen)
+        if (!pro && !productNeedsDefense(outcome) && !requiresReview(outcome)) submit(chosen)
     }
 
     val observation = cmd.observation ?: Observation()
@@ -116,10 +122,12 @@ internal fun PlayEditor(
     }
     val command = finalCommand()
     val collision = if (stage == "review") runnerBaseConflict(cmd.finalDecisions()) else null
-    val preview = if (stage == "review" && collision == null) runCatching { MatchEngine.apply(game, command) } else null
+    val preview = remember(game, command, stage, collision) {
+        if (stage == "review" && collision == null) runCatching { MatchEngine.apply(game, command) } else null
+    }
     val reviewIssue = if (stage == "review") collision ?: (if (pro) fieldIssue else null)
         ?: productCommandIssue(preview?.exceptionOrNull()) else null
-    val requiresProReview = initial != null || cmd.followUps.isNotEmpty() || game.bases.any { it != null } || cmd.outcome in
+    val requiresProReview = initial != null || rulingReview || cmd.followUps.isNotEmpty() || game.bases.any { it != null } || cmd.outcome in
         listOf(Outcome.error, Outcome.fieldersChoice, Outcome.runnerTagOut, Outcome.infieldFly,
             Outcome.pending, Outcome.pendingOut, Outcome.other)
     val title = when (stage) {
@@ -151,7 +159,7 @@ internal fun PlayEditor(
         backLabel = if (stage == "entry") "取消" else "返回",
         actionLabel = when (stage) {
             "contact" -> if (contactFromReview) "完成修改" else if (requiresProReview) "下一步 · 核对跑者" else "完成本球"
-            "defense" -> if (productRequiresBasicReview(game, cmd.outcome ?: Outcome.other)) "下一步 · 核对跑者" else "确认本球"
+            "defense" -> if (requiresReview(cmd.outcome ?: Outcome.other)) "下一步 · 核对跑者" else "确认本球"
             "review" -> if (initial == null) "确认本球" else "保存本球修改"
             else -> ""
         },
@@ -160,7 +168,7 @@ internal fun PlayEditor(
         onAction = {
             when (stage) {
                 "contact" -> if (fieldIssue != null) issue = fieldIssue else if (contactFromReview || requiresProReview) stage = "review" else submit()
-                "defense" -> if (defenseIssue != null) issue = defenseIssue else if (productRequiresBasicReview(game, cmd.outcome ?: Outcome.other)) stage = "review" else submit()
+                "defense" -> if (defenseIssue != null) issue = defenseIssue else if (requiresReview(cmd.outcome ?: Outcome.other)) stage = "review" else submit()
                 "review" -> submit()
             }
         },
@@ -197,6 +205,10 @@ internal fun PlayEditor(
             }
             "cause" -> {
                 ProductArrivalSummary(arrival)
+                if (game.rules.mode == GameMode.standard && game.bases.none { it != null } && initial == null) {
+                    ProductToggleRow("本球有判罚", "先选击球结果，再核对传球出界或捕手干扰。",
+                        rulingReview, "review-batting-call") { rulingReview = it }
+                }
                 productCauses(game, arrival).forEach { cause ->
                     ProductActionRow(cause.title, cause.detail, tag = "cause-${cause.outcome.name}", enabled = !busy) { choose(cause.outcome) }
                     if (cause.outcome.isHit && arrival > 1) {
@@ -205,6 +217,14 @@ internal fun PlayEditor(
                             update { hit.startFollowUp(arrival) }
                             stage = "review"
                         }
+                    }
+                }
+                if (arrival == 1 && game.rules.mode == GameMode.standard && game.outs < 2 && game.bases.any { it != null }) {
+                    ProductActionRow("牺牲触击后失误上垒", "跑者推进，打者本应出局", tag = "cause-sacrificeBunt",
+                        enabled = !busy) { choose(Outcome.sacrificeBunt) }
+                    if (game.bases.drop(1).any { it != null }) {
+                        ProductActionRow("牺牲高飞后失误上垒", "即使接住，跑者也能得分", tag = "cause-sacrificeFly",
+                            enabled = !busy) { choose(Outcome.sacrificeFly) }
                     }
                 }
                 if (arrival == -1) {
@@ -272,6 +292,12 @@ internal fun PlayEditor(
                     onTypeChosen = { typeChosen = true }, typeSelected = typeChosen) { transform ->
                     update { current -> current.copy(observation = transform(current.observation ?: Observation())) }
                 }
+                if (!requiresProReview && !contactFromReview && game.rules.mode == GameMode.standard) {
+                    ProductAuxiliaryAction("核对本球判罚", "contact-ruling") {
+                        rulingReview = true
+                        if (fieldIssue == null) stage = "review"
+                    }
+                }
                 fieldIssue?.takeUnless { it == productLocationSummary(observation) }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("contact-validation-message")) }
             }
@@ -316,13 +342,18 @@ internal fun PlayEditor(
                     }
                 }
                 ProductRunnerDecisions(game, cmd.decisions.orEmpty(), pro,
-                    sharedFielding = observation.fielding ?: cmd.fielding, showBoard = true, previewDecisions = cmd.finalDecisions()) { transform ->
-                    update { current -> current.copy(decisions = transform(current.decisions.orEmpty()), timingRunCounts = null) }
+                    sharedFielding = observation.fielding ?: cmd.fielding, showBoard = true,
+                    previewDecisions = if (cmd.playRuling?.battingCall != null)
+                        preview?.getOrNull()?.entries?.lastOrNull()?.decisions?.takeIf { it.isNotEmpty() } ?: cmd.finalDecisions()
+                    else cmd.finalDecisions()) { transform ->
+                    update { current -> current.copy(decisions = transform(current.decisions.orEmpty())) }
                 }
-                if (cmd.outcome in listOf(Outcome.single, Outcome.double, Outcome.triple)) {
+                if (cmd.outcome in listOf(Outcome.single, Outcome.double, Outcome.triple) &&
+                    (cmd.playRuling?.battingCall == null || cmd.followUps.isNotEmpty())) {
                     FollowUpEditor(game, cmd) { next -> update { next } }
                 }
-                if (MatchEngine.needsTiming(game, cmd)) ProductTimingChoice(cmd.timingRunCounts) { timing -> update { it.copy(timingRunCounts = timing) } }
+                BattingRulingEditor(game, cmd) { next -> update { next } }
+                RunRulingEditor(game, cmd, preview?.getOrNull()) { next -> update { next } }
                 val reviewedFielding = if (pro) observation.fielding else cmd.fielding
                 if (reviewedFielding != null || pro) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -470,6 +501,7 @@ internal fun ProductRunnerDecisions(
     sharedFielding: Fielding? = null,
     showBoard: Boolean = false,
     previewDecisions: List<Decision> = decisions,
+    destinations: ((Decision) -> Map<String, String>)? = null,
     runnerDefenseEditor: (@Composable (Decision, (RunnerDefenseCredit?) -> Unit) -> Unit)? = null,
     change: ((List<Decision>) -> List<Decision>) -> Unit,
 ) {
@@ -519,7 +551,7 @@ internal fun ProductRunnerDecisions(
                     ((decision.origin + 1).coerceAtLeast(1)..3).forEach { options[it.toString()] = "${it} 垒" }
                     options["4"] = "得分"
                     options["-1"] = "出局"
-                    ProductOptionGrid("最终位置-${decision.origin}", options, decision.destination.toString(),
+                    ProductOptionGrid("最终位置-${decision.origin}", destinations?.invoke(decision) ?: options, decision.destination.toString(),
                         minHeight = if (showBoard) 48.dp else 40.dp) { destination ->
                         modify { current ->
                             val next = destination.toInt()
@@ -606,8 +638,8 @@ internal fun ProductTimingChoice(value: Boolean?, change: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun ProductPlayPreview(before: Game, command: Command, after: Game) {
-    val decisions = command.finalDecisions()
+internal fun ProductPlayPreview(before: Game, command: Command, after: Game) {
+    val decisions = after.entries.lastOrNull()?.decisions?.takeIf { it.isNotEmpty() } ?: command.finalDecisions()
     val outs = minOf(3, before.outs + decisions.count { it.destination == -1 })
     val baseText = if (outs >= 3 || after.bases.none { it != null }) "垒上无人"
         else after.bases.mapIndexedNotNull { index, id -> if (id == null) null else "${index + 1} 垒" }.joinToString("、") + "有人"
@@ -623,6 +655,7 @@ internal fun ProductRunnerEditor(
     dismiss: () -> Unit,
     initial: Command? = null,
     replacePrevious: ((Command) -> Unit)? = null,
+    onFourthBall: (() -> Unit)? = null,
     save: (Command) -> Unit,
 ) {
     var json by rememberSaveable(game.id, game.revision, initial) {
@@ -637,6 +670,7 @@ internal fun ProductRunnerEditor(
     val command = remember(json) { json.takeIf { it.isNotEmpty() }?.let { GameJson.decodeFromString<Command>(it) } }
     var menu by rememberSaveable(game.id, game.revision, initial) { mutableStateOf(initial == null) }
     var attach by rememberSaveable(game.id, game.revision, initial) { mutableStateOf(false) }
+    var extraCalls by rememberSaveable(game.id, game.revision, initial) { mutableStateOf(false) }
     val previous = if (replacePrevious != null && initial == null) game.attachablePitch() else null
     var passedBallCatcher by rememberSaveable(game.id, game.revision, initial) {
         mutableStateOf(if (initial == null) game.fieldingPositions[2] else initial.decisions.orEmpty().firstNotNullOfOrNull {
@@ -645,8 +679,9 @@ internal fun ProductRunnerEditor(
     }
     val options = ScoringOptions.runnerEvents.filterKeys { ScoringOptions.runnerAllowed(game.rules.mode, it) }
     fun update(transform: (Command) -> Command) {
-        val changed = transform(GameJson.decodeFromString(json))
-        if (changed.followUps.isEmpty()) attach = false
+        val previousDraft = GameJson.decodeFromString<Command>(json)
+        val changed = transform(previousDraft).afterDestinationEdit(previousDraft)
+        if (!changed.canRecordRunnerPitch || changed.hasRunnerPitch) attach = false
         json = GameJson.encodeToString(changed)
     }
     val final = command?.let {
@@ -656,16 +691,19 @@ internal fun ProductRunnerEditor(
                 decision.copy(runnerDefense = passedBallCatcher?.takeIf { index == firstAdvance }?.let { id -> RunnerDefenseCredit.PassedBall(id) })
             }
         } else it.decisions
-        it.copy(decisions = moves, timingRunCounts = if (MatchEngine.needsTiming(game, it)) it.timingRunCounts else null)
+        it.copy(decisions = moves, timingRunCounts = if (MatchEngine.needsTiming(game, it) || it.playRuling?.thirdOut != null) it.timingRunCounts else null)
     }
     val collision = if (!menu && final != null) runnerBaseConflict(final.finalDecisions()) else null
-    val needsErrorResponsibility = final?.runnerKind == "defensiveErrorAdvance" && final.runnerErrorResponsibility == null && final.followUps.isEmpty()
+    val needsErrorResponsibility = final?.runnerKind == "defensiveErrorAdvance" && final.runnerErrorResponsibility == null &&
+        final.playRuling?.pitchCase == null && final.followUps.isEmpty()
     val catcherIssue = when {
         final?.runnerKind == "caughtStealing" && final.decisions.orEmpty().none {
             it.destination == -1 || it.runnerDefense is RunnerDefenseCredit.CaughtStealing
         } -> "请选择盗垒出局的跑者，或记录原可阻杀的接球失误。"
         final?.runnerKind == "passedBall" && final.decisions.orEmpty().none(Decision::advancesFromBase) ->
             "请选择因捕逸进垒的跑者。"
+        game.rules.mode == GameMode.standard && final?.runnerKind == "wildPitch" &&
+            final.decisions.orEmpty().none(Decision::advancesFromBase) -> "请选择因暴投进垒的跑者。"
         else -> null
     }
     val preview = remember(game, final, menu) {
@@ -685,7 +723,7 @@ internal fun ProductRunnerEditor(
         actionEnabled = final != null && issue == null, actionTag = "save-runner",
         onAction = {
             if (final != null && issue == null) {
-                if (attach && previous != null && replacePrevious != null && final.followUps.isNotEmpty())
+                if (attach && previous != null && replacePrevious != null && final.canRecordRunnerPitch)
                     replacePrevious(final.copy(pitch = previous, includesPitch = true, wasThrown = true))
                 else save(final)
             }
@@ -695,13 +733,27 @@ internal fun ProductRunnerEditor(
     ) {
         if (menu) {
             Surface(color = ProductAmber.copy(alpha = .10f), shape = RoundedCornerShape(12.dp)) {
-                Text("这里只处理跑者变化；坏球或好球仍用主页面按钮记录。", Modifier.fillMaxWidth().padding(12.dp),
+                Text(if (game.rules.mode == GameMode.standard) "默认单独记录跑垒。需要合记投球时，请在确认前选择。"
+                    else "这里只处理跑者变化，投球仍用主页面按钮记录。", Modifier.fillMaxWidth().padding(12.dp),
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (game.rules.mode == GameMode.standard && game.balls == 3 && onFourthBall != null) {
+                ProductAuxiliaryAction("第四坏球漏接", "runner-fourth-ball", onFourthBall)
             }
             if (game.bases.none { it != null }) {
                 Text("垒上没有跑者", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("有跑者时才能记录跑垒事件。", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
+                if (game.rules.mode == GameMode.standard) {
+                    ProductAuxiliaryAction(if (extraCalls) "收起传杀与夹杀" else "漏球传杀、无意防守或牵制夹杀", "runner-calls") {
+                        extraCalls = !extraCalls
+                    }
+                    if (extraCalls) RunnerCallMenu { code ->
+                        attach = false
+                        json = GameJson.encodeToString(game.runnerCall(code))
+                        menu = false
+                    }
+                }
                 val groups = listOf("进垒" to listOf("stolenBase", "doubleSteal", "delayedSteal", "relayAdvance", "defensiveErrorAdvance"),
                     "投捕失误与判给" to listOf("wildPitch", "passedBall", "uncertainLooseBall", "balk"),
                     "出局" to options.keys.filter { it !in listOf("stolenBase", "doubleSteal", "delayedSteal", "relayAdvance", "defensiveErrorAdvance", "wildPitch", "passedBall", "uncertainLooseBall", "balk") })
@@ -749,33 +801,48 @@ internal fun ProductRunnerEditor(
             }
         } else if (command != null) {
             Text(options[command.runnerKind].orEmpty(), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (game.rules.mode == GameMode.standard) {
+                RunnerCallEditor(game, command) { next -> update { next } }
+            }
+            if (command.runnerKind == "doubleSteal" && game.rules.mode == GameMode.standard &&
+                command.decisions.orEmpty().any { it.destination == -1 }) {
+                Text("一人到垒前被传杀，其他人仅记进垒，不计盗垒。", fontSize = 12.sp)
+            }
             if (command.followUps.isNotEmpty()) {
                 Text(if (command.followUps.first().pickoff) "牵制前跑者留在原垒，实际去向见下方。"
                     else "先核对原本的进垒，再填写下方的后续处理。", fontSize = 12.sp)
             }
             ProductRunnerDecisions(game, command.decisions.orEmpty(), false, showBoard = true, previewDecisions = command.finalDecisions(),
-                runnerDefenseEditor = if (command.runnerKind == "caughtStealing") { decision, change ->
-                    RunnerCaughtStealingPicker(game, decision, busy, change)
+                runnerDefenseEditor = if (command.playRuling?.pitchCase == null && (command.runnerKind == "caughtStealing" ||
+                    command.runnerKind == "doubleSteal" && game.rules.mode == GameMode.standard)) { decision, change ->
+                    if (command.runnerKind == "caughtStealing" || decision.destination == -1) {
+                        RunnerCaughtStealingPicker(game, decision, busy, change)
+                    }
                 } else null) { transform ->
-                update { it.copy(decisions = transform(it.decisions.orEmpty()), timingRunCounts = null) }
+                update { it.copy(decisions = transform(it.decisions.orEmpty())) }
+            }
+            if (game.rules.mode == GameMode.standard && command.runnerKind in setOf("wildPitch", "passedBall") &&
+                command.followUps.isEmpty() && command.decisions.orEmpty().none(Decision::advancesFromBase)) {
+                ProductAuxiliaryAction("无人进垒前已传杀，改记漏球传杀", "switch-loose-ball-out") {
+                    val target = command.decisions.orEmpty().firstOrNull { it.destination == -1 }?.origin
+                    update { game.runnerCall("looseBallOut", target).copy(pitch = it.pitch, includesPitch = it.hasRunnerPitch) }
+                }
             }
             if (command.runnerKind == "passedBall") {
                 RunnerCatcherPicker(game, passedBallCatcher, busy) { passedBallCatcher = it }
             }
-            if (command.runnerKind == "defensiveErrorAdvance" && command.followUps.isEmpty()) {
+            if (command.runnerKind == "defensiveErrorAdvance" && command.followUps.isEmpty() && command.playRuling?.pitchCase == null) {
                 RunnerErrorResponsibilityPicker(game, command.runnerErrorResponsibility, busy) { value ->
                     update { it.copy(runnerErrorResponsibility = value) }
                 }
             }
-            if (command.runnerKind in setOf("defensiveErrorAdvance", "passedBall", "wildPitch", "stolenBase", "delayedSteal", "doubleSteal")) {
+            if (command.playRuling?.pitchCase == null && command.runnerKind in setOf("defensiveErrorAdvance", "passedBall", "wildPitch", "stolenBase", "delayedSteal", "doubleSteal")) {
                 FollowUpEditor(game, command) { next -> update { next } }
             }
-            if (command.followUps.isNotEmpty()) {
-                if (previous != null) ProductToggleRow("补入上一球 · ${previous.title}",
-                    "保留原投球和球数，合为一条记录。关闭时单独保存跑垒。", attach, "attach-previous-pitch") { attach = it }
+            if (game.rules.mode == GameMode.standard) {
+                RunnerPitchChoice(game, command, previous, attach, { attach = it }) { next -> update { next } }
             }
-            if (command.hasRunnerPitch) Text("本球包含投球 · ${command.pitch?.title}", fontSize = 13.sp)
-            if (MatchEngine.needsTiming(game, command)) ProductTimingChoice(command.timingRunCounts) { timing -> update { it.copy(timingRunCounts = timing) } }
+            RunRulingEditor(game, command, preview?.getOrNull()) { next -> update { next } }
             issue?.takeUnless { it == collision }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
             TextButton(dismiss, Modifier.fillMaxWidth().testTag("cancel-runner"), enabled = !busy) { Text("取消本次跑垒", fontSize = 12.sp) }
         }
@@ -797,7 +864,7 @@ private fun productCauses(game: Game, arrival: Int): List<ProductCause> = when (
             if (game.rules.mode != GameMode.slowPitch) add(ProductCause("触击推进跑者", "打者出局，跑者推进", Outcome.sacrificeBunt))
         }
         if (game.bases.count { it != null } >= 2 && game.outs == 0) add(ProductCause("一次出了三人", "这一球形成三杀", Outcome.triplePlay))
-        if (game.bases[2] != null && game.outs < 2) add(ProductCause("接杀后跑者得分", "高飞球接杀，跑者回本垒", Outcome.sacrificeFly))
+        if (productOutcomeUnavailable(game, Outcome.sacrificeFly) == null) add(ProductCause("接杀后跑者得分", "高飞球接杀，跑者回本垒", Outcome.sacrificeFly))
         add(ProductCause("我不确定", "先记出局，赛后再确认", Outcome.pendingOut))
     }
     4 -> listOf(ProductCause("本垒打", "打出围墙或场内跑完全场", Outcome.homeRun),
@@ -814,7 +881,12 @@ internal fun productOutcomeUnavailable(game: Game, outcome: Outcome): String? = 
     Outcome.doublePlay -> if (game.outs >= 2) "已有两出局，不能记录双杀。" else if (game.bases.none { it != null }) "双杀需要垒上有跑者。" else null
     Outcome.triplePlay -> if (game.outs != 0) "三杀需要零出局。" else if (game.bases.count { it != null } < 2) "三杀需要至少两名跑者。" else null
     Outcome.sacrificeBunt -> if (game.rules.mode == GameMode.slowPitch) "慢垒不允许触击。" else if (game.outs >= 2) "牺牲触击需要少于两出局。" else if (game.bases.none { it != null }) "牺牲触击需要垒上有跑者。" else null
-    Outcome.sacrificeFly -> if (game.outs >= 2) "牺牲高飞需要少于两出局。" else if (game.bases[2] == null) "牺牲高飞需要三垒有跑者。" else null
+    Outcome.sacrificeFly -> when {
+        game.outs >= 2 -> "牺牲高飞需要少于两出局。"
+        game.rules.mode == GameMode.standard -> if (game.bases.drop(1).all { it == null }) "牺牲高飞需要二垒或三垒有跑者。" else null
+        game.bases[2] == null -> "牺牲高飞需要三垒有跑者。"
+        else -> null
+    }
     Outcome.infieldFly -> if (game.outs >= 2) "内野高飞必死需要少于两出局。" else if (game.bases[0] == null || game.bases[1] == null) "需一、二垒均有跑者。" else null
     else -> null
 }
@@ -856,7 +928,7 @@ private fun productObservationIssue(game: Game, observation: Observation, outcom
 private fun productCommandIssue(game: Game, command: Command): String? =
     productCommandIssue(runCatching { MatchEngine.apply(game, command) }.exceptionOrNull())
 
-private fun productCommandIssue(failure: Throwable?): String? {
+internal fun productCommandIssue(failure: Throwable?): String? {
     if (failure == null) return null
     val message = failure.message
     return if (message.isNullOrBlank() || message == "Failed requirement.") "请核对本球的跑者去向和守备记录。" else message

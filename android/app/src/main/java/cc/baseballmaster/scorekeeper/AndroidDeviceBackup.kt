@@ -112,7 +112,10 @@ internal object AndroidDeviceBackup {
                         val prior = if (record.command.kind == "pitch" && op.action == record.command.pitch?.name)
                             cc.baseballmaster.core.Command("pitch", pitch = record.command.pitch)
                         else GameJson.decodeFromString<cc.baseballmaster.core.Command>(op.action)
-                        prior.copy(at = prior.at.takeIf { it != 0L } ?: record.command.at) == record.command
+                        val timed = prior.copy(at = prior.at.takeIf { it != 0L } ?: record.command.at)
+                        val submitted = if (record.command.earnedRunVersion == 1 && timed.earnedRunVersion == null)
+                            timed.copy(earnedRunVersion = 1) else timed
+                        record.copy(command = submitted).withExplicitPath() == record.withExplicitPath()
                     }.getOrDefault(false)
                 }
             } ?: true

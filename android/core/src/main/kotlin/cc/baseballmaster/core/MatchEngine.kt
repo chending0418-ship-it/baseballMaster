@@ -33,7 +33,8 @@ object MatchEngine {
         ).also { it.validate() }
     }
 
-    fun apply(input: Game, command: Command, id: String = UUID.randomUUID().toString()): Game {
+    fun apply(input: Game, command: Command, id: String = UUID.randomUUID().toString(),
+              preserveVersion: Boolean = false): Game {
         require(!input.scheduledSetupPending) { "请先完成预告比赛的名单、规则和阵容设置" }
         require(command.kind != "reopen" || !input.requiresLegacyResumeConfirmation || command.flag) {
             "旧比赛缺少结束阶段，请先核对局次、棒次及垒况"
@@ -45,7 +46,8 @@ object MatchEngine {
         ) {
             "重复操作"
         }
-        val cmd = if (command.at == 0L) command.copy(at = System.currentTimeMillis()) else command
+        val timed = if (command.at == 0L) command.copy(at = System.currentTimeMillis()) else command
+        val cmd = if (preserveVersion) timed else timed.withEarnedRunVersion(input)
         val start = input.checkpoint ?: checkpoint(input)
         val base =
             if (cmd.kind == "adjudication" && cmd.adjudication?.previousPlay == "cancel") {
@@ -60,7 +62,7 @@ object MatchEngine {
             input.journal.take(input.cursor) +
                 RecordedCommand(
                     id,
-                    cmd,
+                    if (cmd.kind == "play") cmd.copy(playRuling = result.entries.last().playRuling) else cmd,
                     input.batter.id,
                     input.bases,
                     context = HistoryContext.capture(input),
@@ -164,6 +166,12 @@ object MatchEngine {
         val ds = command.finalDecisions()
         if (game.outs + ds.count { it.destination == -1 } < 3 || ds.none { it.destination == 4 })
             return false
+        if (command.playRuling?.battingCall == "interferenceAward" ||
+            RunAdjudication.noTimePlay(game, command, ds)) return false
+        command.playRuling?.thirdOut?.let { third ->
+            return third !in setOf("force", "beforeFirst", "appealForce") &&
+                ds.any { it.destination == 4 && it.origin > (command.playRuling.appealOrigin ?: -1) }
+        }
         if (command.followUps.any { it.kind == ActionKind.tagOut }) return true
         return when (command.kind) {
             "play",
@@ -189,11 +197,16 @@ object MatchEngine {
         }
     }
 
-    fun suggested(game: Game, outcome: Outcome): List<Decision> {
+    fun suggested(game: Game, outcome: Outcome) = suggested(game.bases, game.batter.id, outcome)
+
+    /** Expand a journal's omitted defaults from the pre-play context, never from today's runners. */
+    fun suggested(record: RecordedCommand, outcome: Outcome) = suggested(record.bases, record.batterID, outcome)
+
+    private fun suggested(bases: List<String?>, batterID: String, outcome: Outcome): List<Decision> {
         val decisions =
             (3 downTo 1)
                 .mapNotNull { base ->
-                    game.bases[base - 1]?.let { id ->
+                    bases[base - 1]?.let { id ->
                         Decision(
                             id,
                             base,
@@ -214,7 +227,7 @@ object MatchEngine {
                 .toMutableList()
         decisions +=
             Decision(
-                game.batter.id,
+                batterID,
                 0,
                 when (outcome) {
                     Outcome.single,
@@ -297,12 +310,23 @@ object MatchEngine {
     }
 }
 
-internal class Session(val g: Game, val c: Command, val id: String, private val validateNewLineupReplacements: Boolean = false) {
+internal class Session(
+    val g: Game, val c: Command, val id: String,
+    private val validateNewLineupReplacements: Boolean = false,
+    private val priorRecords: List<RecordedCommand> = g.journal.take(g.cursor),
+) {
     init {
         g.restorePitcherInningUsage()
     }
 
     private val before = g.situation()
+    // A statistics correction covers only the runs on this play. Runs recovered
+    // for an earlier play and automatic runners are accounted for separately.
+    var recoveredEarnedRuns: Map<String, Int> = emptyMap()
+        private set
+    val automaticRuns = mutableMapOf<String, Int>()
+    private val earnedBefore = g.pitching.mapValues { it.value.earnedRuns }
+    private var adjudicated = c.playRuling
     private val alreadyPlaying = !g.isPregame
     private val ownersBefore = g.runnerPitcherIDs.toMap()
     private val unearnedBefore = g.unearnedRunnerIDs.toSet()
@@ -341,6 +365,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
 
     fun run(): Game {
         c.validateActions(g)
+        c.validateRuling(g)
         if (c.kind == "scheduleSnapshot") return requireNotNull(c.scheduleSnapshot).replay(g,c,id)
         require(c.kind == "lineup" || c.benchAdditions.isEmpty() && !c.matchOnlyProfiles && c.playerUpdates.isNullOrEmpty() && c.lineupReplacements.isNullOrEmpty()) { "球员资料和替补映射只能随阵容保存" }
         require(c.runnerErrorResponsibility == null || c.kind == "runner" && c.runnerKind == "defensiveErrorAdvance") {
@@ -432,33 +457,8 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                 strikeout("K-BUNT")
             }
             "droppedThirdStrike" -> {
-                require(g.rules.mode == GameMode.standard && (g.outs == 2 || g.bases[0] == null)) {
-                    "当前局面不适用三振未接住上垒"
-                }
                 start()
-                val ds = c.decisions ?: error("请核对跑者")
-                validate(ds, true)
-                g.totalPitches++
-                g.appearancePitches++
-                bat(g.strikeoutResponsibleBatterID ?: g.batter.id).apply {
-                    plateAppearances++
-                    atBats++
-                    strikeouts++
-                }
-                pit(g.pitcher.id).apply {
-                    pitches++
-                    strikes++
-                    strikeouts++
-                    battersFaced++
-                }
-                val res = resolve(ds)
-                credit(res, true)
-                decisions = ds
-                notation = "K WP/PB"
-                title = "三振未接住"
-                incomplete = true
-                advance()
-                registerOuts(res.second)
+                droppedThirdStrike()
             }
             "runner" -> {
                 start()
@@ -716,10 +716,13 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             unearnedBefore = unearnedBefore,
             automaticBefore = automaticBefore,
             followUps = c.followUps,
+            playRuling = adjudicated,
+            earnedRunVersion = c.earnedRunVersion,
         )
         if (g.rules.mode != GameMode.coachPitch)
             g.includeMoundAppearance(entry.moundAppearance(c, alreadyPlaying))
         g.entries = g.entries + entry
+        recoveredEarnedRuns = HalfInningRuns.update(g, entry, c, earnedBefore, priorRecords)
         g.validate()
         return g
     }
@@ -792,6 +795,75 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         registerOuts(1)
     }
 
+    private fun creditPitchDefense(fact: PlayRuling, automatic: Boolean = false) {
+        val route = if (automatic) listOf(2) else fact.pitchRoute.orEmpty()
+        val out = automatic || fact.pitchCase in setOf("thirdStrikeOut", "looseBallOut", "rundownBack", "rundownForward")
+        if (out) field(g.fieldingPositions.getValue(route.last())).putouts++
+        if (out || fact.pitchCase == "thirdStrikeCatchError")
+            route.dropLast(1).distinct().forEach { field(g.fieldingPositions.getValue(it)).assists++ }
+        fact.pitchErrorPosition?.let {
+            field(g.fieldingPositions.getValue(it)).errors++
+            if (g.isTop) g.homeErrors++ else g.awayErrors++
+        }
+    }
+
+    private fun List<Decision>.withPassedBall(index: Int): List<Decision> {
+        val catcher = requireNotNull(g.fieldingPositions[2]) { "请核对本球捕手" }
+        require(index in indices) { "请确认因捕逸额外推进的跑者" }
+        return mapIndexed { i, move ->
+            if (i == index) move.copy(runnerDefense = RunnerDefenseCredit.PassedBall(catcher)) else move
+        }
+    }
+
+    private fun droppedThirdStrike() {
+        val fact = c.playRuling
+        val choice = fact?.pitchCase
+        val automatic = g.outs < 2 && g.bases[0] != null
+        require(g.rules.mode == GameMode.standard && (fact != null || !automatic)) { "当前局面不适用三振未接住上垒" }
+        val ds = requireNotNull(c.decisions) { "请核对跑者" }
+        validate(ds, true)
+        g.totalPitches++
+        g.appearancePitches++
+        bat(g.strikeoutResponsibleBatterID ?: g.batter.id).apply {
+            plateAppearances++
+            atBats++
+            strikeouts++
+        }
+        pit(g.pitcher.id).apply {
+            pitches++
+            strikes++
+            strikeouts++
+            battersFaced++
+            if (choice == "thirdStrikeWP") wildPitches++
+        }
+        decisions = if (choice == "thirdStrikePB") ds.withPassedBall(
+            ds.indexOfFirst { if (automatic) it.advancesFromBase else it.origin == 0 }
+        ) else ds
+        if (fact != null) creditPitchDefense(fact, automatic)
+        val unearned = choice == "thirdStrikePB" || fact?.pitchErrorPosition != null
+        var res = resolve(decisions, unearnedBatter = unearned && !automatic)
+        if (choice == "thirdStrikeOut" && g.outs == 2) res = emptyList<String>() to res.second
+        credit(res, !unearned)
+        notation = "K WP/PB"
+        title = "三振未接住"
+        incomplete = fact == null
+        if (fact != null) {
+            notation = when {
+                choice == "thirdStrikeWP" -> "K WP"
+                choice == "thirdStrikePB" -> "K PB"
+                fact.pitchErrorPosition != null -> "K E${fact.pitchErrorPosition}"
+                else -> "K " + (fact.pitchRoute ?: listOf(2)).joinToString("-")
+            }
+            title += " · " + fact.pitchDescription
+            if (automatic && choice != "thirdStrikeAutomatic") title += "，打者直接出局"
+            if (choice == "thirdStrikeOut" && ds.any { it.advancesFromBase }) title += "，其他跑者依野手选择进垒"
+            title += " · " + g.moveSummary(ds, res.first)
+            walkOff()
+        }
+        advance()
+        registerOuts(res.second)
+    }
+
     private fun award(n: String, hbp: Boolean = false) {
         val owner = if (hbp) g.pitcher.id else g.walkResponsiblePitcherID ?: g.pitcher.id
         bat(g.batter.id).apply {
@@ -802,13 +874,23 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             battersFaced++
             if (hbp) hitByPitch++ else walks++
         }
-        val ds = MatchEngine.forced(g)
-        val res = resolve(ds, owner)
-        bat(g.batter.id).runsBattedIn += res.first.size
-        credit(res, true)
-        decisions = ds
+        val forced = MatchEngine.forced(g)
+        val fact = c.playRuling
+        val ds = fact?.walkMoves(forced) ?: forced
+        val extras = ds.indices.filter { ds[it].arrivedAt > forced[it].arrivedAt }
+        val passed = extras.isNotEmpty() && fact?.pitchCase == "fourthBallPB"
+        decisions = if (passed) ds.withPassedBall(extras.first()) else ds
+        if (extras.isNotEmpty() && !passed) pit(g.pitcher.id).wildPitches++
+        val res = resolve(decisions, owner)
+        val forcedScorers = forced.filter { it.destination == 4 }.map { it.playerID }
+        bat(g.batter.id).runsBattedIn += res.first.count { it in forcedScorers }
+        credit(res, true, if (passed) res.first - forcedScorers.toSet() else emptyList())
         notation = n
         title = "${g.batter.name} · ${if(hbp)"触身球" else "保送"}"
+        if (extras.isNotEmpty()) {
+            notation = if (passed) "BB PB" else "BB WP"
+            title += " · " + requireNotNull(fact).pitchDescription + " · " + g.moveSummary(ds, res.first)
+        }
         walkOff()
         advance()
     }
@@ -896,7 +978,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         return scored.take(g.remainingRuns) to out
     }
 
-    private fun credit(res: Pair<List<String>, Int>, earned: Boolean) {
+    private fun credit(res: Pair<List<String>, Int>, earned: Boolean, unearned: List<String> = emptyList()) {
         val scorers = res.first
         // An error that brought a runner home affects this run only. Do not permanently
         // mark a hit runner unearned just because they moved an extra base on an error.
@@ -916,9 +998,11 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         }
         for (pid in scorers) {
             bat(pid).runs++
-            pit(g.runnerPitcherIDs[pid] ?: oldPitcher.id).apply {
+            val owner = g.runnerPitcherIDs[pid] ?: oldPitcher.id
+            if (pid in automaticBefore) automaticRuns[owner] = (automaticRuns[owner] ?: 0) + 1
+            pit(owner).apply {
                 runs++
-                if (earned && pid !in g.unearnedRunnerIDs && pid !in g.automaticRunnerIDs) earnedRuns++
+                if (earned && pid !in unearned && pid !in g.unearnedRunnerIDs && pid !in g.automaticRunnerIDs) earnedRuns++
             }
         }
     }
@@ -934,7 +1018,16 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         c.observation?.validate(g.rules)
         val initial = c.decisions ?: MatchEngine.suggested(g, o)
         validate(initial, true)
-        val ds = if (c.followUps.isEmpty()) initial else c.finalDecisions().also { validate(it, true) }
+        val observed = if (c.followUps.isEmpty()) initial else c.finalDecisions().also { validate(it, true) }
+        val awarded = c.battingMoves(g, observed)
+        if (awarded !== observed) validate(awarded, true)
+        val ruling = RunAdjudication.resolve(g, c, awarded)
+        ruling?.walkOffBases?.let { adjudicated = (c.playRuling ?: PlayRuling()).copy(walkOffBases = it) }
+        val ds = ruling?.decisions ?: awarded
+        val call = c.playRuling?.battingCall
+        val interference = call == "interferenceAward"
+        val credited = if (interference) Outcome.other else ruling?.outcome ?: o
+        val replaced = c.playRuling?.replacesDefense == true
         require(!(g.rules.mode == GameMode.slowPitch && o == Outcome.sacrificeBunt)) { "成人慢垒不适用触击" }
         when (o) {
             Outcome.infieldFly ->
@@ -944,7 +1037,8 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             Outcome.doublePlay -> require(g.outs <= 1 && g.bases.any { it != null }) { "当前局面无法双杀" }
             Outcome.triplePlay ->
                 require(g.outs == 0 && g.bases.count { it != null } >= 2) { "当前局面无法三杀" }
-            Outcome.sacrificeFly -> require(g.outs < 2 && g.bases[2] != null) { "牺牲高飞需三垒有人且不足两出局" }
+            Outcome.sacrificeFly -> require(g.outs < 2 && (g.bases[2] != null ||
+                g.rules.mode == GameMode.standard && g.bases[1] != null)) { "牺牲高飞需二垒或三垒有人且不足两出局" }
             Outcome.sacrificeBunt ->
                 require(g.outs < 2 && g.bases.any { it != null }) { "当前局面无法牺牲触击" }
             else -> Unit
@@ -957,7 +1051,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             )
             require(obs.fielding.status != "noFielding" || o == Outcome.homeRun)
             require(
-                o != Outcome.error ||
+                o != Outcome.error || replaced ||
                     obs.fielding.status == "pending" ||
                     obs.fielding.errorPosition != null
             ) {
@@ -965,7 +1059,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             }
         }
         if (obs?.fielding != null) {
-            val count = ds.count { it.destination == -1 }
+            val count = observed.count { it.destination == -1 }
             require(o != Outcome.doublePlay || count == 2) { "双杀必须确认两个实际出局" }
             require(o != Outcome.triplePlay || count == 3) { "三杀必须确认三个实际出局" }
             require(
@@ -979,7 +1073,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                         Outcome.sacrificeBunt,
                         Outcome.sacrificeFly,
                         Outcome.pendingOut,
-                    ) || ds.any { it.origin == 0 && it.destination == -1 }
+                    ) || call == "sacrificeError" || observed.any { it.origin == 0 && it.destination == -1 }
             ) {
                 "该结果要求打者出局"
             }
@@ -1008,7 +1102,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                 (if (obs?.fielding != null)
                     !(g.outs == 2 && ds.any { it.origin == 0 && it.destination == -1 })
                 else o == Outcome.runnerTagOut)
-        require(!timing || c.timingRunCounts != null) { "请确认得分和第三出局的先后" }
+        require(!timing || ruling != null || c.timingRunCounts != null) { "请确认得分和第三出局的先后" }
         val batter = g.batter.id
         val pitcher = g.pitcher.id
         g.totalPitches++
@@ -1021,28 +1115,35 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             strikes++
         }
         when {
-            o.isHit -> {
+            credited.isHit -> {
                 b.atBats++
                 b.hits++
                 pit(pitcher).hits++
-                if (o == Outcome.double) b.doubles++
-                if (o == Outcome.triple) b.triples++
-                if (o == Outcome.homeRun) b.homeRuns++
+                if (credited == Outcome.double) b.doubles++
+                if (credited == Outcome.triple) b.triples++
+                if (credited == Outcome.homeRun) b.homeRuns++
                 if (g.isTop) g.awayHits++ else g.homeHits++
             }
-            o in listOf(Outcome.sacrificeBunt, Outcome.sacrificeFly) -> b.sacrifices++
-            o != Outcome.other -> b.atBats++
+            credited in listOf(Outcome.sacrificeBunt, Outcome.sacrificeFly) -> b.sacrifices++
+            credited != Outcome.other -> b.atBats++
         }
         for (d in ds) if (d.cause == "error" && d.destination != 0)
             g.unearnedRunnerIDs += d.playerID
-        var res = resolve(ds, unearnedBatter = o == Outcome.error)
-        if (o == Outcome.fieldersChoice && ds.any { it.origin == 0 && it.destination != -1 })
+        if (c.playRuling?.isThrowAward == true) {
+            val beforeAward = initial.filter { it.destination == 4 }.map { it.playerID }
+            g.unearnedRunnerIDs += ds.filter { it.destination == 4 && it.playerID !in beforeAward }.map { it.playerID }
+        }
+        var res = resolve(ds, unearnedBatter = interference || credited == Outcome.error ||
+            call in setOf("sacrificeError", "doublePlayDrop"))
+        if (c.earnedRunVersion == 1 && credited == Outcome.fieldersChoice) HalfInningRuns.transferChoice(g, ds)
+        else if (credited == Outcome.fieldersChoice && ds.any { it.origin == 0 && it.destination != -1 })
             ds.firstOrNull { it.origin > 0 && it.destination == -1 }
                 ?.let { d ->
                     g.runnerPitcherIDs[d.playerID]?.let { g.runnerPitcherIDs[batter] = it }
                     if (d.playerID in g.unearnedRunnerIDs) g.unearnedRunnerIDs += batter
                 }
-        if (
+        if (ruling != null) res = ruling.scorers.take(g.remainingRuns) to res.second
+        else if (!interference && (
             thirds &&
                 ((g.outs == 2 && initial.any { it.origin == 0 && it.destination == -1 }) ||
                     (obs?.fielding == null &&
@@ -1055,17 +1156,18 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                                 Outcome.pendingOut,
                             ))) ||
                 (o == Outcome.runnerTagOut || obs?.fielding != null || timing) && c.timingRunCounts == false
-        )
-            res = emptyList<String>() to res.second
-        if (o !in listOf(Outcome.error, Outcome.pendingOut, Outcome.pending, Outcome.other))
+        )) res = emptyList<String>() to res.second
+        if (interference) b.runsBattedIn += res.first.size
+        else if (call !in setOf("groundDoublePlay", "doublePlayDrop") &&
+            credited !in listOf(Outcome.error, Outcome.pendingOut, Outcome.pending, Outcome.other))
             b.runsBattedIn +=
                 res.first.count { pid ->
                     val move = initial.first { it.playerID == pid }
                     move.destination == 4 && move.cause !in listOf("relay", "error", "award", "pending")
                 }
-        credit(res, o !in listOf(Outcome.error, Outcome.pendingOut, Outcome.pending))
-        val initialOuts = initial.count { it.destination == -1 }
-        val defense =
+        credit(res, !interference && credited !in listOf(Outcome.error, Outcome.pendingOut, Outcome.pending))
+        val initialOuts = if (interference) 0 else initial.count { it.destination == -1 }
+        val defense = c.playRuling?.adjudicatedDefense() ?:
             obs?.fielding?.let { main ->
                 val extra = initial.filter { it.destination == -1 && it.fielding?.status == "recorded" }
                 val mainOuts = (initialOuts - extra.size).coerceAtLeast(0)
@@ -1091,8 +1193,8 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                         (assists + extra.flatMap { it.fielding!!.route.dropLast(1) }).distinct(),
                 )
             } ?: c.fielding
-        defensive(defense, o, initialOuts)
-        if (o == Outcome.error && obs?.fielding != null && defense?.errorPosition == null) {
+        defensive(defense, credited, initialOuts)
+        if (credited == Outcome.error && obs?.fielding != null && defense?.errorPosition == null) {
             if (g.isTop) g.homeErrors++ else g.awayErrors++
         }
         ds.mapNotNull {
@@ -1106,12 +1208,15 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                 defensive(Fielding(errorPosition = it, status = "pending"), Outcome.error, 0)
             }
         decisions = ds
-        outcome = o
-        notation = o.notation
-        title = "${oldBatter.name} · ${o.title}"
+        outcome = credited.takeUnless { interference }
+        notation = if (interference) "CI" else credited.notation
+        title = "${oldBatter.name} · " + if (interference) "捕手干扰，打者上一垒" else credited.title
+        adjudicated?.let { title += " · " + it.battingDescription }
+        if ((adjudicated != null || ruling != null) && c.followUps.isEmpty())
+            title += " · " + g.moveSummary(ds, res.first)
         incomplete =
-            o in listOf(Outcome.other, Outcome.pendingOut, Outcome.pending) ||
-                obs?.fielding?.status == "pending" ||
+            !interference && credited in listOf(Outcome.other, Outcome.pendingOut, Outcome.pending) ||
+                !replaced && obs?.fielding?.status == "pending" ||
                 ds.any { it.cause == "pending" || it.fielding?.status == "pending" }
         followUps(res.first)
         walkOff()
@@ -1200,8 +1305,20 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         val initial = c.decisions ?: MatchEngine.suggestedRunner(g, kind)
         require(initial.isNotEmpty()) { "没有跑者变化" }
         validate(initial, false)
-        val ds = if (c.followUps.isEmpty()) initial else c.finalDecisions().also { validate(it, false) }
-        if (c.followUps.isNotEmpty() && MatchEngine.needsTiming(g, c))
+        if (c.earnedRunVersion == 1) {
+            if (kind == "passedBall" || kind == "wildPitch")
+                require(initial.any { it.advancesFromBase }) { "无人因漏球进垒。若跑者被杀，请选择漏球后传杀" }
+            if (kind == "caughtStealing") require(initial.any { it.destination == -1 || it.runnerDefense != null }) {
+                "请选择被杀跑者，或记录使跑者安全进垒的接球失误"
+            }
+            if (kind == "defensiveErrorAdvance" && c.hasRunnerPitch && c.followUps.isNotEmpty())
+                require(c.followUps.first().route.firstOrNull() == 2) { "投球后的牵制请从捕手记录" }
+        }
+        val observed = if (c.followUps.isEmpty()) initial else c.finalDecisions().also { validate(it, false) }
+        val ruling = RunAdjudication.resolve(g, c, observed)
+        val ds = ruling?.decisions ?: observed
+        val pitchFact = c.playRuling?.takeIf { it.pitchCase != null }
+        if (ruling == null && c.followUps.isNotEmpty() && MatchEngine.needsTiming(g, c))
             require(c.timingRunCounts != null) { "请确认得分与第三出局的先后" }
         val responsibility = c.runnerErrorResponsibility
         val errorFielder = responsibility?.fielderID?.let { id ->
@@ -1210,15 +1327,20 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         var res = resolve(ds)
         val thirds = g.outs + res.second >= 3 && res.first.isNotEmpty()
         require(
-            !(thirds && kind !in advancing && kind != "forceOut" && c.timingRunCounts == null)
+            ruling != null || !(thirds && kind !in advancing && kind != "forceOut" && c.timingRunCounts == null)
         ) {
             "请确认得分与第三出局的先后"
         }
-        if ((kind == "forceOut" && g.outs + res.second >= 3) || c.timingRunCounts == false)
+        if (ruling != null) res = ruling.scorers.take(g.remainingRuns) to res.second
+        else if ((kind == "forceOut" && g.outs + res.second >= 3) || c.timingRunCounts == false)
             res = emptyList<String>() to res.second
-        if (kind in stolen)
-            initial.filter { it.destination != 0 && it.destination != -1 }
+        val caught = initial.filter { it.caughtDuringDoubleSteal == true }
+        if (kind == "doubleSteal" && caught.isNotEmpty())
+            caught.forEach { bat(it.playerID).caughtStealing++ }
+        else if (kind in stolen)
+            initial.filter { it.advancesFromBase && (pitchFact == null || it.origin == pitchFact.pitchOrigin) }
                 .forEach { bat(it.playerID).stolenBases++ }
+        if (pitchFact != null) creditPitchDefense(pitchFact)
         val catcherSummary = runnerDefense(kind, initial)
         if (kind == "caughtStealing")
             ds.filter { it.destination == -1 || it.runnerDefense is RunnerDefenseCredit.CaughtStealing }
@@ -1228,10 +1350,18 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             if (g.isTop) g.homeErrors++ else g.awayErrors++
             errorFielder?.let { field(it.playerID).errors++ }
         }
-        credit(res, responsibility == null && kind !in listOf("passedBall", "uncertainLooseBall"))
+        credit(res, responsibility == null && pitchFact?.pitchCase != "rundownError" &&
+            kind !in listOf("passedBall", "uncertainLooseBall"))
         decisions = ds
-        notation = kind
-        title = ScoringOptions.runnerEvents.getValue(kind)
+        notation = if (pitchFact?.pitchCase == "defensiveIndifference") "FC" else kind
+        title = pitchFact?.pitchDescription ?: ScoringOptions.runnerEvents.getValue(kind)
+        if (c.earnedRunVersion == 1 && kind == "caughtStealing" &&
+            initial.any { it.advancesFromBase && it.runnerDefense is RunnerDefenseCredit.CaughtStealing })
+            title = "盗垒失败（CS）"
+        if (c.playRuling?.thirdOut != null) title += " · " + c.playRuling.battingDescription
+        if (caught.isNotEmpty()) title += " · 盗垒失败，同球其他进垒不计盗垒"
+        if ((pitchFact != null || ruling != null || caught.isNotEmpty()) && c.followUps.isEmpty())
+            title += " · " + g.moveSummary(ds, res.first)
         if (c.hasRunnerPitch) title = "${c.pitch!!.title} · $title"
         if (catcherSummary.isNotEmpty()) title += " · " + catcherSummary.joinToString("；")
         if (errorFielder != null) {
@@ -1241,13 +1371,13 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             title += " · 责任人待确认"
         }
         val catcherPending = when (kind) {
-            "caughtStealing" -> ds.any { it.destination == -1 && it.runnerDefense == null }
+            "caughtStealing" -> pitchFact == null && ds.any { it.destination == -1 && it.runnerDefense == null }
             "passedBall" -> ds.none { it.runnerDefense is RunnerDefenseCredit.PassedBall }
             else -> false
         }
         if (catcherPending) title += " · 守备归属待确认"
         incomplete = catcherPending || kind == "uncertainLooseBall" ||
-            kind == "defensiveErrorAdvance" && errorFielder == null && c.followUps.isEmpty()
+            kind == "defensiveErrorAdvance" && pitchFact == null && errorFielder == null && c.followUps.isEmpty()
         followUps(res.first)
         walkOff()
         registerOuts(res.second)
@@ -1261,14 +1391,15 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         fun catcher(id: String) = fielders[id]?.takeIf { it.position == 2 }
         for (move in moves) when (val credit = move.runnerDefense) {
             null -> Unit
-            RunnerDefenseCredit.NoCatcherAssist -> require(kind == "caughtStealing" && move.destination == -1) {
+            RunnerDefenseCredit.NoCatcherAssist -> require(kind in setOf("caughtStealing", "doubleSteal") && move.destination == -1) {
                 "无捕手助杀只适用于盗垒出局"
             }
             is RunnerDefenseCredit.CaughtStealing -> {
                 val thrower = catcher(credit.catcherID)
                 val receiver = fielders[credit.receiverID]
                 require(
-                    kind == "caughtStealing" && credit.target in (move.origin + 1)..4 &&
+                    (kind == "caughtStealing" || kind == "doubleSteal" && move.destination == -1) &&
+                        credit.target in (move.origin + 1)..4 &&
                         thrower != null && receiver != null && thrower.playerID != receiver.playerID &&
                         (move.destination == -1 || move.destination >= credit.target)
                 ) { "请核对盗垒目标、传球捕手和接球野手" }
@@ -1282,7 +1413,12 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                 }
                 val runner = g.battingTeam.players.first { it.id == move.playerID }
                 val base = listOf("一垒", "二垒", "三垒", "本垒")[credit.target - 1]
-                val result = if (out) "出局" else "接球失误"
+                val result = when {
+                    out -> "出局"
+                    c.earnedRunVersion != 1 -> "接球失误"
+                    else -> "，接球失误（E${receiver.position}），跑者安全" +
+                        if (move.destination == credit.target) "" else if (move.destination == 4) "回本垒" else "到${move.destination}垒"
+                }
                 val receiverPosition = ScoringOptions.positions[receiver.position - 1]
                 summaries += "#${runner.number} ${runner.name} 盗$base$result · 捕手 #${thrower.number} ${thrower.name} 传$receiverPosition #${receiver.number} ${receiver.name}（2–${receiver.position}）"
             }
@@ -1346,7 +1482,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         if (r.battingCredit == "reachedOnError")
             require(r.errorPlayerID in g.fieldingPositions.values) { "请选择场上失误责任人" }
         val batter = g.batter.id
-        var res = resolve(ds)
+        var res = resolve(ds, unearnedBatter = c.earnedRunVersion == 1 && c.awardsFirstForInterference)
         if (r.plateAppearance == "batterOut" && g.outs + res.second >= 3)
             res = emptyList<String>() to res.second
         if (r.plateAppearance != "continueAtBat") {
@@ -1374,8 +1510,21 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         }
         bat(batter).runsBattedIn += min(r.runsBattedIn, res.first.size)
         credit(res, false)
-        pit(g.pitcher.id).earnedRuns +=
-            min(r.earnedRuns, (res.first.size - automatic).coerceAtLeast(0))
+        if (c.earnedRunVersion == 1) {
+            // A total is unambiguous only for one owner, no ER, or all
+            // eligible runs. A split requires the per-pitcher statistics ruling.
+            val owners = res.first.filterNot { it in automaticBefore }
+                .map { g.runnerPitcherIDs[it] ?: oldPitcher.id }
+            require(r.earnedRuns <= owners.size) { "自责分超过有效得分" }
+            require(r.earnedRuns == 0 || r.earnedRuns == owners.size || owners.distinct().size == 1) {
+                "本球涉及多位投手，请先记 0 自责分，再在统计责任中按投手复核"
+            }
+            owners.take(r.earnedRuns).forEach { pit(it).earnedRuns++ }
+        } else {
+            // Preserve the pitcher credited by unversioned adjudications.
+            pit(g.pitcher.id).earnedRuns +=
+                min(r.earnedRuns, (res.first.size - automatic).coerceAtLeast(0))
+        }
         decisions = ds
         notation = outcome?.notation ?: "RULING"
         val status = ScoringOptions.adjudicationBallStatuses.getValue(r.ballStatus)
@@ -1436,7 +1585,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                 validate(ds, true)
                 bat(g.batter.id).plateAppearances++
                 pit(g.pitcher.id).battersFaced++
-                val res = resolve(ds)
+                val res = resolve(ds, unearnedBatter = c.earnedRunVersion == 1 && c.awardsFirstForInterference)
                 credit(res, false)
                 decisions = ds
                 advance()
@@ -1946,7 +2095,10 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         val decision =
             regulation != null && g.inning >= regulation && (!g.isTop || g.homeRuns > g.awayRuns)
         if (decision) {
-            g.pendingDecision = "regulationHalf"
+            // The winning run was already settled before the out. Legacy
+            // operations without a walk-off ruling keep the old decision.
+            if (adjudicated?.walkOffBases == null || g.pendingDecision != "walkOff")
+                g.pendingDecision = "regulationHalf"
             g.halfEndedAwaitingDecision = true
         } else switchHalf()
     }
@@ -1995,6 +2147,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             "walkOff" -> {
                 g.dismissedWalkOffHalf = g.halfKey
                 if (finish) finish("walkOff")
+                else if (g.halfEndedAwaitingDecision) switchHalf()
             }
         }
         notation = "DECISION"

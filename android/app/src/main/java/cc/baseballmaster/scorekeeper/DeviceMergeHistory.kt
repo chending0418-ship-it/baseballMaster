@@ -5,6 +5,7 @@ import cc.baseballmaster.core.CorrectionDraft
 import cc.baseballmaster.core.Game
 import cc.baseballmaster.core.GameJson
 import cc.baseballmaster.core.History
+import cc.baseballmaster.core.MatchEngine
 import cc.baseballmaster.core.RecordedCommand
 import cc.baseballmaster.core.Roster
 
@@ -78,7 +79,19 @@ internal fun Game.verifyOperationSignatures(operations: List<DeviceOperation>) {
         val command = original[op.id.lowercase()] ?: continue // Undo, correction, setup or a removed play.
         val submitted = if (op.action.startsWith("{")) GameJson.decodeFromString<Command>(op.action)
             else Command("pitch", pitch = cc.baseballmaster.core.PitchAction.valueOf(op.action))
-        require(submitted.copy(at = submitted.at.takeIf { it != 0L } ?: command.at) == command)
+        val timed = submitted.copy(at = submitted.at.takeIf { it != 0L } ?: command.at)
+        if (timed == command) continue
+        require(timed.earnedRunVersion == null || timed.earnedRunVersion == 1)
+        require(command.earnedRunVersion == 1)
+        if (timed.copy(earnedRunVersion = 1) == command) continue
+        // A walk-off, a failed double steal or an interference election may have
+        // normalized the submitted choice. Derive it again from its original context.
+        val audit = historyRevisions.firstOrNull { h -> h.previousRecords.any { it.id == op.id } }
+        val records = audit?.previousRecords ?: journal
+        val index = records.indexOfFirst { it.id == op.id }
+        require(index >= 0)
+        val before = replay(requireNotNull(audit?.previousCheckpoint ?: checkpoint), records, index)
+        require(MatchEngine.apply(before.copy(journal = records.take(index)), timed, op.id).journal.last().command == command)
     }
 }
 

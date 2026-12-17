@@ -6,7 +6,7 @@ import cc.baseballmaster.core.*
  * lineup and pitcher identities are compared separately as part of the full checkpoint. */
 private fun opening(checkpoint: String): Game {
     val game = GameJson.decodeFromString<Game>(checkpoint)
-    fun roster(team: Team) = team.copy(players = team.players.map { it.copy(position = 0) }, backupLinks = emptyMap())
+    fun roster(team: Team) = team.copy(players = team.players.map { it.copy(position = 0, chineseName = it.chineseName ?: it.name) }, backupLinks = emptyMap())
     return game.copy(home = roster(game.home), away = roster(game.away))
 }
 
@@ -23,16 +23,29 @@ private fun Game.checkedChain(): Boolean {
     return true
 }
 
+// Swift records the full default path even when Android stored an implicit suggestion.
+// Keep runner identity, order, timing, credits and every other operation field exact.
+internal fun RecordedCommand.withExplicitPath(): RecordedCommand {
+    val outcome = command.outcome ?: return this
+    if (command.kind != "play" || command.decisions != null) return this
+    return copy(command = command.copy(decisions = MatchEngine.suggested(this, outcome)))
+}
+
+private fun List<RecordedCommand>.sameOperations(other: List<RecordedCommand>) =
+    size == other.size && indices.all { i ->
+        this[i] == other[i] || this[i].withExplicitPath() == other[i].withExplicitPath()
+    }
+
 private fun Game.isAncestorOf(other: Game): Boolean {
     val edits = historyRevisions.size
     if (edits > other.historyRevisions.size) return false
     for ((left, right) in historyRevisions.zip(other.historyRevisions)) {
         if (left.id != right.id || left.reason != right.reason || left.at != right.at ||
-            left.previousRecords != right.previousRecords || left.appliedOperationIDs != right.appliedOperationIDs) return false
+            !left.previousRecords.sameOperations(right.previousRecords) || left.appliedOperationIDs != right.appliedOperationIDs) return false
     }
     // Compare the actual operation bodies before the FIRST new edit, including defensive credit.
     val priorToEdit = other.historyRevisions.getOrNull(edits)?.previousRecords ?: other.journal
-    return priorToEdit.size >= journal.size && priorToEdit.take(journal.size) == journal
+    return priorToEdit.size >= journal.size && priorToEdit.take(journal.size).sameOperations(journal)
 }
 
 internal fun compareHistory(local: Game, incoming: Game): MergeStatus {

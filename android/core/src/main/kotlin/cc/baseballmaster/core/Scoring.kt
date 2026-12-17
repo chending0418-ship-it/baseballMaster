@@ -169,6 +169,12 @@ data class Decision(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val runnerDefense: RunnerDefenseCredit? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val scoredBeforeThirdOut: Boolean? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val caughtDuringDoubleSteal: Boolean? = null,
 ) // origin 0=batter, 1..3=base; destination -1=out, 0=hold, 1..3=base, 4=score
 
 val Decision.advancesFromBase: Boolean
@@ -377,11 +383,19 @@ data class Command(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val followUps: List<PlayAction> = emptyList(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val playRuling: PlayRuling? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val earnedRunVersion: Int? = null,
     // An explicitly attached pitch stays with the runner event after removing a later action.
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val includesPitch: Boolean = false,
-)
+) {
+    init { require(earnedRunVersion == null || earnedRunVersion == 1) { "不支持的自责分版本" } }
+}
 
 @Serializable
 data class RecordedCommand(
@@ -438,11 +452,19 @@ data class PitchEntry(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val followUps: List<PlayAction> = emptyList(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val playRuling: PlayRuling? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val earnedRunVersion: Int? = null,
 ) {
+    init { require(earnedRunVersion == null || earnedRunVersion == 1) { "不支持的自责分版本" } }
+
     val requiresHistoryReview: Boolean
         get() = catcherAttributionPending || followUps.any { it.pending }
     val catcherAttributionPending: Boolean
-        get() = kind == "runner" && when (notation) {
+        get() = kind == "runner" && playRuling?.pitchCase != "rundownForward" && when (notation) {
             "caughtStealing", "CS" -> decisions.any { it.destination == -1 && it.runnerDefense == null }
             "passedBall", "PB" -> decisions.none { it.runnerDefense is RunnerDefenseCredit.PassedBall }
             else -> false
@@ -584,13 +606,13 @@ data class Game(
             val caught = mutableMapOf<String, Int>()
             val passed = mutableMapOf<String, Int>()
             for (event in entries) {
-                if (event.kind != "runner") continue
-                if (event.notation in setOf("caughtStealing", "CS")) {
+                if (event.kind == "runner" && event.notation in setOf("caughtStealing", "CS", "doubleSteal")) {
                     for (decision in event.decisions) {
                         val credit = decision.runnerDefense as? RunnerDefenseCredit.CaughtStealing ?: continue
                         caught[credit.catcherID] = (caught[credit.catcherID] ?: 0) + 1
                     }
-                } else if (event.notation in setOf("passedBall", "PB")) {
+                } else if (event.kind == "runner" && event.notation in setOf("passedBall", "PB") ||
+                    event.playRuling?.pitchCase in setOf("fourthBallPB", "thirdStrikePB")) {
                     val credit = event.decisions.firstNotNullOfOrNull {
                         it.runnerDefense as? RunnerDefenseCredit.PassedBall
                     } ?: continue
