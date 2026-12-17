@@ -644,7 +644,13 @@ extension GameStore {
             draft.fieldingIDs = value.fieldingIDs.map(map)
             draft.pitcherID = value.pitcherID.map(map); draft.designatedHitterID = value.dhID.map(map)
             draft.batterAnchorID = value.anchorID.map(map)
-            draft.runners = try value.runners.mapValues { try player(resolve($0.id)) }
+            // A live lineup edit can register a substitute and put them on base
+            // in one command. That player exists only in this draft until saveLineup.
+            draft.runners = try value.runners.mapValues { runner in
+                let id = resolve(runner.id)
+                if value.isHome != game.isTop, let replacement = draft.player(id) { return replacement }
+                return try player(id)
+            }
             draft.automaticRunnerIDs = value.automaticIDs?.map(resolve)
             draft.changes = value.changes
             result = saveLineup(draft)

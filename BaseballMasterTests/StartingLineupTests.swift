@@ -253,3 +253,39 @@ extension StartingLineupTests {
         }
     }
 }
+
+extension StartingLineupTests {
+    func testRegisteringNewPinchRunnerInSameLineupCommandReplaysAfterHandoff() throws {
+        let store = GameStore(persistenceURL: nil)
+        let away = team("客队"), home = team("主队")
+        store.opponentTeams = [away, home]
+        _ = try XCTUnwrap(store.createObservedGame(awayTeam: away, homeTeam: home, rules: rules,
+            awayLineup: slots(away, dhOrder: 4), homeLineup: slots(home, dhOrder: 4), startImmediately: true))
+        let pitcher = store.currentPitcher.id
+        store.recordIntentionalWalk()
+        let original = try XCTUnwrap(store.game.baseRunners[.first])
+        let late = Player(chineseName: "临场代跑", englishName: "", numbers: [99])
+        var draft = store.lineupDraft(forHomeTeam: false)
+        XCTAssertTrue(draft.addBenchPlayer(late))
+        XCTAssertTrue(draft.replace(original.id, with: late.id))
+        XCTAssertTrue(store.saveLineup(draft), store.actionErrorMessage ?? "")
+        XCTAssertEqual(store.game.baseRunners[.first]?.id, late.id)
+        try BackupGameVersion.validateIncoming(XCTUnwrap(store.activeStoredGame))
+        let move = RunnerDecision(player: late, origin: .base(.first), destination: .base(.second))
+        let error = PlayAction(kind: .throwingError, legs: [.init(origin: 1, from: 2, to: 4)],
+                               route: [2, 5], targetBase: 3, errorPosition: 2)
+        XCTAssertTrue(store.recordRunnerEvent(.wildPitch, decisions: [move], followUps: [error], runnerPitch: .ball))
+        XCTAssertTrue(store.recordPitch(.ball))
+        var packet = try XCTUnwrap(store.activeStoredGame)
+        let expected = packet.state.earnedRunHalf
+        packet.state.earnedRunHalf = nil
+        let restored = try BackupGameVersion.restoringHalf(packet)
+        XCTAssertEqual(restored.state.earnedRunHalf, expected)
+        XCTAssertEqual(restored.state.awayTeam.players.filter { $0.id == late.id }.count, 1)
+        XCTAssertEqual(restored.state.batting[late.id]?.runs, 1)
+        XCTAssertEqual(restored.state.pitching[pitcher]?.runs, 1)
+        XCTAssertEqual(restored.state.balls, 2)
+        XCTAssertEqual(restored.state.homeErrors, 1)
+        try BackupGameVersion.validateIncoming(restored)
+    }
+}
