@@ -194,6 +194,8 @@ struct Season: Identifiable, Hashable, Codable {
 }
 
 struct PlayerGameRecord: Identifiable, Equatable, Codable {
+    /// Identity choices confirmed on this device for future backup imports.
+    var backupLinks: [BackupIdentityLink]? = nil
     let id: UUID
     let playerID: UUID
     let seasonID: String
@@ -401,6 +403,8 @@ struct GameDateRevision: Equatable, Codable {
 }
 
 struct StoredGame: Identifiable, Equatable, Codable {
+    /// Identity choices confirmed on this device for future backup imports.
+    var backupLinks: [BackupIdentityLink]? = nil
     var id: UUID
     let createdAt: Date
     var updatedAt: Date

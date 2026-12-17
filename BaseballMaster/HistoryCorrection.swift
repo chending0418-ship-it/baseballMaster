@@ -308,7 +308,7 @@ extension GameStore {
         return worker
     }
 
-    func previewCorrection(_ draft: HistoryCorrectionDraft) -> HistoryCorrectionPreview {
+    func previewCorrection(_ draft: HistoryCorrectionDraft, captureStates: Bool = true) -> HistoryCorrectionPreview {
         var output = HistoryCorrectionPreview(game: game, journal: draft.journal, statesBefore: [:], changes: [])
         guard let stored = correctionStoredGame, stored.id == draft.gameID, (stored.revision ?? 0) == draft.baseRevision else {
             output.conflict = "比赛已变化，请重新打开纠错，避免覆盖新的记分。"; return output
@@ -331,7 +331,7 @@ extension GameStore {
             for index in draft.journal.operations.indices {
                 var op = draft.journal.operations[index]
                 if (op.edited || op.inserted) && op.correctedAt == nil { op.correctedAt = draft.createdAt }
-                output.statesBefore[op.id] = worker.game
+                if captureStates { output.statesBefore[op.id] = worker.game }
                 do {
                     if !op.acceptsNewContext && !op.inserted {
                         guard op.context.inning == worker.game.inning, op.context.isTop == worker.game.isTop else {
@@ -451,7 +451,7 @@ extension GameStore {
         return UUID(uuid: (bytes[0],bytes[1],bytes[2],bytes[3],bytes[4],bytes[5],bytes[6],bytes[7],bytes[8],bytes[9],bytes[10],bytes[11],bytes[12],bytes[13],bytes[14],bytes[15]))
     }
 
-    private func preserveHistoryIdentities(_ op: HistoryOperation, eventOffset: Int, logOffset: Int, previousAppearance: UUID?) {
+    func preserveHistoryIdentities(_ op: HistoryOperation, eventOffset: Int, logOffset: Int, previousAppearance: UUID?) {
         var logs = game.playLog
         var events = game.scoringEvents ?? []
         var eventMap: [UUID: UUID] = [:], logMap: [UUID: UUID] = [:], appearanceMap: [UUID: UUID] = [:]
