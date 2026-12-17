@@ -10,6 +10,6 @@
 
 本版未增加语音、广告追踪或备份托管服务。提交时对照签名包权限、现有 App 隐私回答和现行[中文政策](https://baseballmaster.cc/scorekeeper/privacy.html)、[英文政策](https://baseballmaster.cc/scorekeeper/privacy-en.html)。审核人员不需要真实球员资料、生产球队邀请或签名密钥。
 
-## Build 2 核验
+## Build 3 核验
 
-已核对 3.2.0（2）归档，应用内含 PrivacyInfo.xcprivacy，签名包的 Info.plist 中没有麦克风、语音识别、相机等权限用途字符串。App 隐私页面仍以 App Store Connect 实际填写值为准。
+已核对 3.2.0（3）归档，应用内含 PrivacyInfo.xcprivacy，签名包的 Info.plist 中没有麦克风、语音识别、相机等权限用途字符串。App 隐私页面仍以 App Store Connect 实际填写值为准。

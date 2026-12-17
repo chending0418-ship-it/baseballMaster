@@ -6,7 +6,7 @@
 | --- | --- |
 | 名称 | 棒球比赛记录大师 |
 | 副标题 | 棒球慢垒记分、球队共享与统计 |
-| 版本 | 3.2.0，待 Apple 处理完成后选择 [Build 2](Build2-归档与分发.md) |
+| 版本 | 3.2.0，待 Apple 处理完成后选择 [Build 3](Build3-归档与分发.md) |
 | 宣传文本 | [简体中文](promotional-text-zh-Hans.txt) |
 | 描述 | [简体中文](description-zh-Hans.txt) |
 | 此版本新增内容 | [简体中文](whats-new-zh-Hans.txt) |
