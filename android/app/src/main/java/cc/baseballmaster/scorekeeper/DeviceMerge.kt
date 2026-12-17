@@ -2,10 +2,10 @@ package cc.baseballmaster.scorekeeper
 
 import cc.baseballmaster.core.Game
 import cc.baseballmaster.core.GameJson
-import cc.baseballmaster.core.History
 import cc.baseballmaster.core.MatchDates
-import cc.baseballmaster.core.Roster
 import cc.baseballmaster.core.Team
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -14,55 +14,95 @@ import java.security.MessageDigest
 internal class MergeBlocked(val reason: String) : IllegalStateException(reason)
 
 internal enum class MergeStatus(val label: String) {
-    NEW("新增"), DUPLICATE("重复"), CONTINUATION("可续记"), CONFLICT("待核对"), UNSUPPORTED("暂不兼容"),
+    NEW("新增"), DUPLICATE("重复"), CONTINUATION("可接续"), SAME_DAY("同日双赛"), CONFLICT("待核对"), UNSUPPORTED("暂不兼容"),
 }
 
 internal data class MergeRow(
     val id: String, val title: String, val detail: String, val status: MergeStatus, val reason: String,
+    val personal: Boolean = false,
 )
 
 internal data class DeviceMergePreview(
     val sourceDigest: String, val localDigest: String, val rows: List<MergeRow>,
     val teamCount: Int, val playerCount: Int, val seasons: List<Int>, val unfinished: Int,
+    val formatLabel: String = "Android 本机备份",
+    val identities: List<MergeIdentity> = emptyList(),
+    val choices: Map<String, String> = emptyMap(),
 ) {
+    val confirmations get() = rows.filter { it.status.needsConfirmation }.map { it.id }.toSet()
     val additions get() = rows.filter { it.status == MergeStatus.NEW }.map { it.id }.toSet()
+    fun gameIDs(selected: Set<String>) = rows.filter { !it.personal && it.id in selected }.mapTo(hashSetOf()) { it.id }
+
+    fun selectionLabel(selected: Set<String>): String {
+        val updates = rows.count { it.status == MergeStatus.CONTINUATION && it.id in selected }
+        val personal = rows.count { it.personal && it.id in selected }
+        val games = selected.size - updates - personal
+        return listOfNotNull(
+            if (games > 0 || selected.isEmpty()) "新增 $games 场" else null,
+            if (updates > 0) "接续 $updates 场" else null,
+            if (personal > 0) "新增 $personal 条个人记录" else null,
+        ).joinToString(" · ")
+    }
 }
 
-internal fun DeviceGame.readGame() = GameRepository.decode(GameEntity(id, payload, revision, updatedAt, payloadVersion))
-private fun Game.scoreLine() = "${inning}局${if (isTop) "上" else "下"} · ${awayRuns}∶${homeRuns}"
-private fun Game.records() = journal + historyRevisions.flatMap { it.previousRecords }
-private fun Game.sharedOrLinked() = appleSourceID != null || historySourceID != null ||
-    publishedScheduleTeamID != null || sharedRosterOrigin != null || postgameSharingChoice?.teamID != null ||
-    home.source != "local" || away.source != "local" || records().any { it.command.scheduleSnapshot != null }
+internal val MergeStatus.needsConfirmation get() = this == MergeStatus.CONTINUATION || this == MergeStatus.SAME_DAY
+internal val MergeStatus.selectable get() = this == MergeStatus.NEW || needsConfirmation
 
-// A strict common history prefix is evidence for a review suggestion only. No existing row
-// is ever updated by this importer, including when the source is a proven continuation.
-private fun Game.continues(prior: Game): Boolean {
-    if (checkpoint == null || checkpoint != prior.checkpoint || historyRevisions != prior.historyRevisions ||
-        cursor != journal.size || prior.cursor != prior.journal.size || cursor <= prior.cursor ||
-        journal.take(prior.cursor) != prior.journal) return false
-    val before = History.stateBefore(this, History.draft(this), prior.cursor)
-    return before.situation() == prior.situation() && before.batting == prior.batting &&
-        before.pitching == prior.pitching && before.fielding == prior.fielding && before.entries == prior.entries
+internal fun DeviceGame.readGame() = GameRepository.decode(GameEntity(id, payload, revision, updatedAt, payloadVersion))
+private fun Game.scoreLine() = "${inning}局${if (isTop) "上" else "下"} · ${awayRuns}∶${homeRuns} · " +
+    "${balls}坏${strikes}好${outs}出局 · ${totalPitches}球 · 更正 ${historyRevisions.size} 次"
+private fun Game.records() = journal + historyRevisions.flatMap { it.previousRecords }
+internal fun Game.sharedOrLinked() = appleSourceID != null || historySourceID != null ||
+    publishedScheduleTeamID != null || sharedRosterOrigin != null || postgameSharingChoice?.teamID != null ||
+    postgameSharingChoice?.teamName != null || home.source != "local" || away.source != "local" || records().any { it.command.scheduleSnapshot != null }
+
+internal fun DeviceMergePreview.protect(
+    local: DeviceSnapshot, activeGameID: String?, writers: List<String>,
+): DeviceMergePreview {
+    require(rows.distinctBy { it.id.lowercase() }.size == rows.size)
+    val drafts = local.drafts.mapTo(hashSetOf()) { it.gameID.lowercase() }
+    val bound = writers.mapTo(hashSetOf()) { it.lowercase() }
+    return copy(rows = rows.map { row ->
+        val reason = when {
+            !row.status.selectable || row.personal -> null
+            row.id.equals(activeGameID, true) -> "请先退出本机正在打开的比赛，再重新预览"
+            row.id.lowercase() in drafts -> "请先处理本机纠错草稿，再重新预览"
+            row.id.lowercase() in bound -> "本机已有球队赛程岗位，保留原记录"
+            else -> null
+        }
+        if (reason == null) row else row.copy(status = MergeStatus.CONFLICT, reason = reason)
+    })
 }
 
 internal fun ByteArray.mergeDigest(): String =
     MessageDigest.getInstance("SHA-256").digest(this).joinToString("") { "%02x".format(it) }
 
+private fun Game.sameDayKey() = MatchDates.localPlayedAt(this)?.let {
+    it.toLocalDate() to setOf(home.id.lowercase(), away.id.lowercase())
+}
+
 /** Group by stable identity. Names, dates and scores may raise a warning but never establish identity. */
-internal class DeviceMerge(private val local: DeviceSnapshot, private val source: DeviceSnapshot) {
-    private val teams = source.teams.associate { it.id to GameJson.decodeFromString<Team>(it.payload) }
+internal class DeviceMerge(
+    private val local: DeviceSnapshot, private val source: DeviceSnapshot,
+    private val choices: Map<String, String> = emptyMap(),
+) {
+    private val original = source.games.associate { it.id to it.readGame() }
+    private val requiredTeams = original.values.flatMap { listOf(it.home.id, it.away.id) }.toSet()
+    private val teams = source.teams.filter { it.id in requiredTeams }.associate { it.id to GameJson.decodeFromString<Team>(it.payload) }
+    private val identities = MergeIdentities(local, teams.values.toList(), choices)
     private val existingTeams = local.teams.map { GameJson.decodeFromString<Team>(it.payload) }
     private val existing = local.games.map { it.readGame() }
-    private val incoming = source.games.map { it.readGame() }
+    private val incoming = original.values.map(identities::resolveGame)
     private val existingIDs = existing.associateBy { it.id.lowercase() }
+    private val sameDay = (existing + incoming).groupBy { it.sameDayKey() }
     private val incomingOperations = source.operations.groupBy { it.gameID }
+    private val localOperations = local.operations.groupBy { it.gameID }
     private val operationOwners = mutableMapOf<String, MutableSet<String>>()
     private val playerOwners = mutableMapOf<String, MutableSet<String>>()
 
     init {
         fun owner(map: MutableMap<String, MutableSet<String>>, id: String, value: String) {
-            map.getOrPut(id.lowercase()) { mutableSetOf() }.add(value)
+            map.getOrPut(id.lowercase()) { mutableSetOf() }.add(value.lowercase())
         }
         for (snapshot in listOf(local, source)) {
             require(snapshot.teams.distinctBy { it.id.lowercase() }.size == snapshot.teams.size &&
@@ -73,7 +113,7 @@ internal class DeviceMerge(private val local: DeviceSnapshot, private val source
             snapshot.operations.forEach { owner(operationOwners, it.id, it.gameID) }
         }
         fun register(team: Team) = team.players.forEach { owner(playerOwners, it.id, team.id) }
-        (existingTeams + teams.values).forEach(::register)
+        (existingTeams + teams.values.mapNotNull(identities::resolved)).forEach(::register)
         for (game in existing + incoming) {
             register(game.home)
             register(game.away)
@@ -82,15 +122,13 @@ internal class DeviceMerge(private val local: DeviceSnapshot, private val source
     }
 
     private fun teamConflict(side: Team): String? {
-        val team = teams[side.id] ?: return "缺少关联球队，保留原备份"
-        if (team.source != "local" || team.id.isBlank() || team.isOpponent != side.isOpponent ||
-            team.players.distinctBy { it.id.lowercase() }.size != team.players.size ||
-            (team.players + side.players).any { it.id.isBlank() || playerOwners.getValue(it.id.lowercase()).size != 1 })
-            return "球队或球员身份需要核对"
-        val saved = existingTeams.firstOrNull { it.id.equals(team.id, true) }
-        if (saved != null && saved != team) return "本机已有同编号的不同名单"
-        if (saved == null && existingTeams.any { it.name.trim().equals(team.name.trim(), true) })
-            return "同名球队编号不同，需先核对球队和球员"
+        val sourceTeam = teams[side.id] ?: return "缺少关联球队，保留原备份"
+        val team = identities.resolved(sourceTeam) ?: return "请先核对球队和球员身份"
+        if (sourceTeam.source != "local" || team.source != "local" || team.id.isBlank() || team.isOpponent != side.isOpponent ||
+            sourceTeam.players.distinctBy { it.id.lowercase() }.size != sourceTeam.players.size ||
+            (sourceTeam.players + side.players).any {
+                it.id.isBlank() || playerOwners[identities.mapped(it.id).lowercase()].orEmpty().any { owner -> !owner.equals(team.id, true) }
+            }) return "球队或球员身份需要核对"
         return null
     }
 
@@ -99,64 +137,89 @@ internal class DeviceMerge(private val local: DeviceSnapshot, private val source
         val title = "${game.away.name} vs ${game.home.name}"
         val detail = "${MatchDates.label(game)} · ${game.scoreLine()}"
         fun row(status: MergeStatus, reason: String) = MergeRow(game.id, title, detail, status, reason)
-        if (saved == game) return row(MergeStatus.DUPLICATE, "本机已有相同比赛")
         if (game.sharedOrLinked() || game.practice || game.incompletePrefix || game.id.isBlank())
             return row(MergeStatus.UNSUPPORTED, "共享、来源关联、练习或记录不完整的比赛不合并")
-        if (saved != null) {
-            val localLabel = "本机 ${saved.scoreLine()}"
-            if (saved.id == game.id && !saved.sharedOrLinked() && saved.id !in local.drafts.map { it.gameID }) {
-                if (runCatching { saved.continues(game) }.getOrDefault(false))
-                    return row(MergeStatus.DUPLICATE, "传入的是旧进度，$localLabel")
-                if (runCatching { game.continues(saved) }.getOrDefault(false))
-                    return row(MergeStatus.CONTINUATION, "有后续记录，须另行确认。$localLabel")
-            }
-            return row(MergeStatus.CONFLICT, "同一比赛的内容不同，$localLabel")
-        }
+        val raw = original.getValue(game.id)
+        val hasDraft = source.drafts.any { it.gameID == game.id }
+        if (hasDraft && (saved != null || raw != game))
+            return row(MergeStatus.CONFLICT, "传入比赛有纠错草稿，请在原设备处理后再试")
+        if (saved == game) return row(MergeStatus.DUPLICATE, "本机已有相同比赛")
         if (existing.any { it.historySourceID.equals(game.id, true) })
             return row(MergeStatus.CONFLICT, "本机已有关联的历史比赛")
-        for (side in listOf(game.home, game.away)) {
+        for (side in listOf(raw.home, raw.away)) {
             teamConflict(side)?.let { return row(MergeStatus.CONFLICT, it) }
         }
-        val time = game.playedAt ?: game.scheduledAt
-        if (time != null && (existing + incoming).any { other ->
-                other.id != game.id && (other.playedAt ?: other.scheduledAt) == time &&
-                    setOf(other.home.id, other.away.id) == setOf(game.home.id, game.away.id)
-            }) return row(MergeStatus.CONFLICT, "相同球队和比赛时间，需确认是否为两场")
-        val ids = game.records().map { it.id } + incomingOperations[game.id].orEmpty().map { it.id }
+        val operations = incomingOperations[game.id].orEmpty()
+        val ids = game.records().map { it.id } + operations.map { it.id }
         if (ids.any { operationOwners.getValue(it.lowercase()).size != 1 })
             return row(MergeStatus.CONFLICT, "与另一场比赛共用操作编号")
         if (runCatching {
-                (game.home.players + game.away.players).forEach(Roster::validate)
-                require(game.cursor in 0..game.journal.size && game.correctionBoundary in 0..game.cursor)
-                require(game.home.id.lowercase() != game.away.id.lowercase())
-                require(game.journal.distinctBy { it.id.lowercase() }.size == game.journal.size)
-                require(game.journal.all { it.id.isNotBlank() })
-                require(game.ourTeamID == null || game.ourTeamID in setOf(game.home.id, game.away.id))
-                if (!game.scheduledSetupPending) {
-                    val replay = History.stateBefore(game, History.draft(game), game.cursor)
-                    require(!replay.sharedOrLinked() && replay.situation() == game.situation() &&
-                        replay.entries == game.entries && replay.totalPitches == game.totalPitches &&
-                        replay.homeErrors == game.homeErrors && replay.awayErrors == game.awayErrors &&
-                        replay.homeHits == game.homeHits && replay.awayHits == game.awayHits &&
-                        replay.homeRunsByInning == game.homeRunsByInning && replay.awayRunsByInning == game.awayRunsByInning &&
-                        replay.batting == game.batting && replay.pitching == game.pitching && replay.fielding == game.fielding)
-                }
-            }.isFailure) return row(MergeStatus.UNSUPPORTED, "本场阵容、逐球重放或统计校验未通过")
+                raw.verifyOperationSignatures(operations)
+                game.verifyNativeHistory()
+            }.isFailure)
+            return row(if (saved == null) MergeStatus.UNSUPPORTED else MergeStatus.CONFLICT,
+                "阵容、逐球重放或更正校验未通过" + (saved?.let { "。本机 ${it.scoreLine()}" } ?: ""))
+        if (saved != null) {
+            val localLabel = "本机 ${saved.scoreLine()}"
+            if (saved.id == game.id && !saved.sharedOrLinked() && !saved.practice && !saved.incompletePrefix &&
+                runCatching { saved.verifyNativeHistory() }.isSuccess) {
+                val old = localOperations[saved.id].orEmpty()
+                val signatures = operations.map(identities::resolveOperation)
+                if (saved.extendsNativeHistory(game) && old.toSet().containsAll(signatures))
+                    return row(MergeStatus.DUPLICATE, "传入的是旧进度，$localLabel")
+                if (game.extendsNativeHistory(saved) && signatures.toSet().containsAll(old))
+                    return row(MergeStatus.CONTINUATION, "$localLabel。已核对开局、逐球和更正历史")
+            }
+            return row(MergeStatus.CONFLICT, "同场历史不一致，$localLabel")
+        }
+        val other = game.sameDayKey()?.let { key ->
+            sameDay[key]?.firstOrNull { !it.id.equals(game.id, true) }
+        }
+        if (other != null)
+            return row(MergeStatus.SAME_DAY, "同日还有一场 ${MatchDates.label(other)} · ${other.scoreLine()}，请确认是否另加")
         return row(MergeStatus.NEW, "只新增本场和缺少的关联资料")
     }
 
+    private val rows by lazy { incoming.map(::classify) }
+
     fun preview(sourceDigest: String, localDigest: String) = DeviceMergePreview(
-        sourceDigest, localDigest, incoming.map(::classify), teams.size,
+        sourceDigest, localDigest, rows, teams.size,
         teams.values.sumOf { it.players.size }, incoming.mapNotNull(MatchDates::year).distinct().sorted(),
-        incoming.count { !it.isFinal && !it.isScheduled },
+        incoming.count { !it.isFinal && !it.isScheduled }, identities = identities.issues, choices = choices.toMap(),
     )
 
-    fun additions(selected: Set<String>): DeviceSnapshot {
-        val required = incoming.filter { it.id in selected }.flatMap { listOf(it.home.id, it.away.id) }.toSet()
-        val existingTeamIDs = existingTeams.map { it.id }.toSet()
-        return DeviceSnapshot(null, source.teams.filter { it.id in required && it.id !in existingTeamIDs },
-            source.games.filter { it.id in selected }, source.operations.filter { it.gameID in selected },
-            source.drafts.filter { it.gameID in selected })
+    fun selectedGames(selected: Set<String>) = incoming.filter { it.id in selected }
+
+    /** Called inside the repository's Room transaction, after rechecking the user's exact preview. */
+    suspend fun commit(db: LocalDatabase, selected: Set<String>) {
+        val games = selectedGames(selected)
+        check(games.size == selected.size && rows.none { it.id in selected && !it.status.selectable })
+        val required = games.flatMap { listOf(it.home.id, it.away.id) }.toSet()
+        val savedTeams = existingTeams.map { it.id }.toSet()
+        fun Team.entity() = TeamEntity(id, name, GameJson.encodeToString(this), isOpponent)
+        val dao = db.dao()
+        for (team in teams.values.mapNotNull(identities::resolved).distinctBy { it.id }) {
+            if (team.id in required && team.id !in savedTeams) dao.insertTeam(team.entity())
+        }
+        for (team in identities.linkedTeams) {
+            if (team.id in required) dao.updateTeam(team.entity())
+        }
+        val payloads = source.games.associateBy { it.id }
+        for (game in games) {
+            currentCoroutineContext().ensureActive()
+            val sourceRow = payloads.getValue(game.id)
+            val payload = if (game == original[game.id]) sourceRow.payload else GameJson.encodeToString(game)
+            val row = GameEntity(game.id, payload, game.revision, sourceRow.updatedAt, sourceRow.payloadVersion)
+            if (game.id.lowercase() in existingIDs) dao.updateGame(row) else dao.insertGame(row)
+        }
+        val known = local.operations.mapTo(hashSetOf()) { it.id }
+        for (raw in source.operations) if (raw.gameID in selected && raw.id !in known) {
+            val op = identities.resolveOperation(raw)
+            currentCoroutineContext().ensureActive()
+            dao.insertOperation(OperationEntity(op.id, op.gameID, op.action, op.baseRevision, op.createdAt))
+        }
+        for (draft in source.drafts) if (draft.gameID in selected)
+            dao.insertCorrectionDraft(CorrectionDraftEntity(draft.gameID, draft.payload, draft.updatedAt))
     }
 }
 

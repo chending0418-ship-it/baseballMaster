@@ -45,6 +45,10 @@ data class Team(
     var shortName: String = name,
     var archived: Boolean = false,
     var source: String = "local",
+    /** Only locally confirmed identity choices are authoritative during a merge. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val backupLinks: Map<String, String> = emptyMap(),
 )
 
 @Serializable

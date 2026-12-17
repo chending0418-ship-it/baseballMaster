@@ -7,6 +7,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import cc.baseballmaster.core.*
 import java.util.UUID
 import java.util.Base64
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.ByteArrayOutputStream
@@ -88,6 +90,7 @@ private suspend fun readPayload(part: suspend (Int) -> ByteArray): String {
 
 @Dao
 interface LocalDao {
+    @Query("SELECT gameID FROM schedule_writers") suspend fun writerGameIDs(): List<String>
     @Query("SELECT * FROM schedule_writers WHERE gameID = :id") suspend fun writer(id: String): ScheduleWriterEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveWriter(row: ScheduleWriterEntity)
     @Query("DELETE FROM schedule_writers WHERE gameID = :id") suspend fun deleteWriter(id: String)
@@ -106,6 +109,8 @@ interface LocalDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertAppleBackup(source: AppleBackupEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertAppleGameSource(source: AppleGameSourceEntity)
     @Update suspend fun updateAppleBackup(source: AppleBackupEntity)
+    @Query("DELETE FROM apple_backups WHERE id = :id AND NOT EXISTS (SELECT 1 FROM apple_game_sources WHERE backupID = :id)")
+    suspend fun deleteUnusedAppleBackup(id: String)
 
     @Query("SELECT * FROM teams ORDER BY name") fun teams(): Flow<List<TeamEntity>>
 
@@ -264,6 +269,10 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
                 return@withTransaction AppleImportReceipt(existing.id, existing.gameCount, true, plan.currentTeamID)
             }
             val savedGames = db.dao().allGames()
+            val newRecords = bytes.personalIDs()
+            if (newRecords.isNotEmpty()) require(db.dao().allAppleBackups().none { prior ->
+                prior.current.personalIDs().any { it in newRecords }
+            }) { "个人记录已存在，请使用合并导入逐条核对" }
             val oldGameIDs = savedGames.map { it.id.lowercase(java.util.Locale.ROOT) }.toSet()
             require(games.none { it.id in oldGameIDs }) { "本机已存在同编号比赛，整批未导入" }
             val oldOperations = (savedGames.flatMap { originalRecords(decode(it)) }.map { it.id } + db.dao().allOperations().map { it.id }).map { it.lowercase(java.util.Locale.ROOT) }.toSet()
@@ -357,43 +366,74 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             teamArchives = db.dao().allTeamArchives().map { DeviceTeamArchive(it.id, Base64.getEncoder().encodeToString(it.original)) },
         )
 
-    internal suspend fun previewDeviceMerge(bytes: ByteArray, currentTeamID: String?): DeviceMergePreview {
-        val source = AndroidDeviceBackup.decode(bytes)
-        val local = db.withTransaction { deviceSnapshot(currentTeamID) }
-        return DeviceMerge(local, source).preview(bytes.mergeDigest(), AndroidDeviceBackup.encode(local).mergeDigest())
+    internal suspend fun previewDeviceMerge(
+        bytes: ByteArray, currentTeamID: String?, activeGameID: String? = null,
+        choices: Map<String, String> = emptyMap(),
+    ): DeviceMergePreview {
+        val (local, writers) = db.withTransaction { deviceSnapshot(currentTeamID) to db.dao().writerGameIDs() }
+        val apple = AppleMerge.open(bytes, local, choices)
+        val sourceDigest = bytes.mergeDigest()
+        val localDigest = AndroidDeviceBackup.encode(local).mergeDigest()
+        val plan = apple?.preview(sourceDigest, localDigest)
+            ?: DeviceMerge(local, AndroidDeviceBackup.decode(bytes), choices).preview(sourceDigest, localDigest)
+        return plan.protect(local, activeGameID, writers)
     }
 
     internal suspend fun mergeDeviceBackup(
         bytes: ByteArray, currentTeamID: String?, preview: DeviceMergePreview,
         selected: Set<String>, recoveryRoot: java.io.File,
+        confirmed: Set<String> = emptySet(), activeGameID: () -> String? = { null },
         protectBroadcasts: suspend (Set<String>) -> Unit = {},
     ): Int {
         val sourceDigest = bytes.mergeDigest()
-        require(sourceDigest == preview.sourceDigest) { "文件已变化，请重新预览" }
-        val source = AndroidDeviceBackup.decode(bytes)
+        if (sourceDigest != preview.sourceDigest) throw MergeBlocked("文件已变化，请重新预览。")
         val ids = selected.toSet()
+        val keys = preview.gameIDs(ids).mapTo(hashSetOf()) { it.lowercase() }
+        fun checkActivity() {
+            if (activeGameID()?.lowercase()?.let(keys::contains) == true) throw MergeBlocked("请先退出所选比赛，再重新预览。")
+        }
         return db.withTransaction {
+            checkActivity()
             val local = deviceSnapshot(currentTeamID)
             val backup = AndroidDeviceBackup.encode(local)
             val localDigest = backup.mergeDigest()
             if (localDigest != preview.localDigest) throw MergeBlocked("本机资料已变化，请重新预览。")
-            val merge = DeviceMerge(local, source)
-            val fresh = merge.preview(sourceDigest, localDigest)
-            require(fresh == preview && ids.isNotEmpty() && fresh.additions.containsAll(ids)) {
-                "只能选择预览中确认新增的比赛，请重新预览"
-            }
-            val batch = merge.additions(ids)
-            // A successful import must leave a valid, exportable library within the size limit.
-            AndroidDeviceBackup.encode(local.copy(teams = local.teams + batch.teams,
-                games = local.games + batch.games, operations = local.operations + batch.operations,
-                drafts = local.drafts + batch.drafts))
-            if (batch.games.any { publishedSchedule(it.readGame()) })
+            val apple = AppleMerge.open(bytes, local, preview.choices)
+            val native = if (apple == null) DeviceMerge(local, AndroidDeviceBackup.decode(bytes), preview.choices) else null
+            val fresh = (apple?.preview(sourceDigest, localDigest) ?: requireNotNull(native).preview(sourceDigest, localDigest))
+                .protect(local, activeGameID(), db.dao().writerGameIDs())
+            if (fresh != preview || ids.isEmpty() || !(fresh.additions + fresh.confirmations).containsAll(ids) ||
+                confirmed != (ids intersect fresh.confirmations))
+                throw MergeBlocked("请重新预览并逐场确认接续或同日双赛。")
+            val before = local.games.filter { it.id.lowercase() in keys }.map { it.readGame() }
+            if (before.any { publishedSchedule(it) } || native?.selectedGames(ids).orEmpty().any { publishedSchedule(it) })
                 throw MergeBlocked("所选比赛已有球队赛程关联，请核对后再导入。")
+            currentCoroutineContext().ensureActive()
             MergeRecovery.save(recoveryRoot, backup)
-            insertLocalRows(batch)
+            currentCoroutineContext().ensureActive()
+            checkActivity()
+            val relinked = apple?.commit(db, ids).orEmpty()
+            if (native != null) native.commit(db, ids)
+
+            // Verify the actual transaction result, including source links, before making it visible.
+            val result = deviceSnapshot(currentTeamID)
+            AndroidDeviceBackup.encode(result)
+            val changed = result.games.filter { it.id.lowercase() in keys }
+            check(changed.size == keys.size && changed.map { it.id.lowercase() }.toSet() == keys)
+            val retained = local.games.filterNot { it.id.lowercase() in keys }.map { row ->
+                val digest = relinked[row.id] ?: return@map row
+                row.copy(payload = GameJson.encodeToString(row.readGame().copy(appleSourceID = digest)))
+            }
+            check(result.games.filterNot { it.id.lowercase() in keys }.toSet() == retained.toSet())
+            if (changed.any { publishedSchedule(it.readGame()) })
+                throw MergeBlocked("所选比赛已有球队赛程关联，请核对后再导入。")
             beforeCommit()
-            protectBroadcasts(ids)
-            batch.games.size
+            currentCoroutineContext().ensureActive()
+            checkActivity()
+            if (changed.isNotEmpty()) protectBroadcasts(changed.mapTo(hashSetOf()) { it.id })
+            currentCoroutineContext().ensureActive()
+            checkActivity()
+            ids.size
         }
     }
 
@@ -636,9 +676,13 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
     }
 
     suspend fun updateRoster(team: Team, expected: Team? = null) = db.withTransaction {
-        require(db.dao().allAppleBackups().none { source -> AppleSourceBackup.prepare(source.current).teams().any { it.id == team.id } }) { "iOS 导入球队的名单编辑尚未支持，原始备份及名单未修改" }
         val original = db.dao().team(team.id) ?: error("球队不存在")
         val prior = GameJson.decodeFromString<Team>(original.payload)
+        // A matched local roster can differ from its historical source. Do not lock that
+        // roster or let a normal edit overwrite previously confirmed identity links.
+        require(prior.backupLinks.isNotEmpty() || db.dao().allAppleBackups().none { source ->
+            AppleSourceBackup.prepare(source.current).teams().any { it == prior }
+        }) { "iOS 导入球队的名单编辑尚未支持，原始备份及名单未修改" }
         require(expected == null || prior == expected) { "名单已更新，请重新核对批量追加预览" }
         require(prior.source == "local") { "共享球队请通过授权同步入口管理" }
         require(
@@ -661,7 +705,7 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             }
         db.dao()
             .updateTeam(
-                TeamEntity(team.id, team.name, GameJson.encodeToString(team), team.isOpponent)
+                TeamEntity(team.id, team.name, GameJson.encodeToString(team.copy(backupLinks = prior.backupLinks)), team.isOpponent)
             )
         beforeCommit()
     }
@@ -747,6 +791,10 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             baseRevision,
             operationID,
             GameJson.encodeToString(CorrectionRequest(index, replacement, reason, acceptContext)),
+            appleEdit = { _, backup ->
+                require(replacement != null && !acceptContext) { "iOS 来源只支持原位改判，不能删除原始操作或调整上下文" }
+                backup.correct(gameID, index, replacement, reason, operationID, System.currentTimeMillis())
+            },
         ) {
             MatchEngine.correct(it, index, replacement, reason, acceptContext)
         }
@@ -785,6 +833,19 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             operationID,
             GameJson.encodeToString(draft),
             clearDraft = true,
+            appleEdit = { game, backup ->
+                val base = History.draft(game)
+                require(draft.checkpoint == base.checkpoint && draft.addedHomePlayers.isEmpty() &&
+                    draft.addedAwayPlayers.isEmpty() && draft.records.size == base.records.size) { "iOS 来源仅支持更正已有记录" }
+                val index = base.records.indices.singleOrNull { draft.records[it] != base.records[it] }
+                    ?: throw IllegalArgumentException("请每次只更正一条 iOS 逐球记录")
+                val edited = draft.records[index]
+                val prior = base.records[index]
+                require(edited.copy(command = prior.command, edited = prior.edited) == prior && edited.command != prior.command) {
+                    "本次修改不能无损写回，请只更正原操作"
+                }
+                backup.correct(game.id, index, edited.command, draft.reason, operationID, System.currentTimeMillis())
+            },
         ) {
             History.commit(it, draft)
         }
@@ -796,6 +857,7 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
         signature: String,
         clearDraft: Boolean = false,
         appleCommand: Command? = null,
+        appleEdit: ((Game, AppleSourceBackup) -> AppleSourceBackup)? = null,
         reduce: suspend (Game) -> Game,
     ): Game = db.withTransaction {
         require(operationID.isNotBlank())
@@ -825,13 +887,16 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
         val marker = stored.appleSourceID
         require((imported == null && marker == null) || imported != null && marker == imported.backupID) { "比赛来源映射缺失或不一致，已停止写入" }
         val next = if (imported == null) reduce(MatchEngine.upgradeLegacy(decode(current))) else {
-            require(appleCommand != null) { "这场 iOS 导入比赛的此项历史操作尚不能无损转换，原记录未修改" }
-            require(appleCommand.benchAdditions.isEmpty() && appleCommand.playerUpdates.isNullOrEmpty() && appleCommand.lineupReplacements.isNullOrEmpty()) { "这场 iOS 导入比赛的球员资料更正／阵容替补尚未支持无损转换，原记录与名单未修改" }
+            require(appleCommand != null || appleEdit != null) { "这场 iOS 导入比赛的此项历史操作尚不能无损转换，原记录未修改" }
+            require(appleCommand == null || appleCommand.benchAdditions.isEmpty() && appleCommand.playerUpdates.isNullOrEmpty() &&
+                (appleCommand.kind == "lineup" || appleCommand.lineupReplacements.isNullOrEmpty())) { "iOS 来源可使用现有替补，不能同步更改球员资料" }
             val source = db.dao().appleBackup(imported.backupID) ?: error("比赛来源缺失，原资料未修改")
             val backup = verifyAppleSource(source)
             val priorGame = backup.games(source.id).single { it.id == gameID }
             require(GameJson.encodeToJsonElement(priorGame) == GameJson.parseToJsonElement(current.payload)) { "比赛与来源备份不一致，已停止写入" }
-            val updated = backup.appendCommand(gameID, appleCommand.copy(at = appleCommand.at.takeIf { it > 0 } ?: System.currentTimeMillis()), operationID)
+            val updated = appleEdit?.invoke(priorGame, backup) ?: requireNotNull(appleCommand).let {
+                backup.appendCommand(gameID, it.copy(at = it.at.takeIf { at -> at > 0 } ?: System.currentTimeMillis()), operationID)
+            }
             db.dao().updateAppleBackup(source.copy(current = updated.export()))
             updated.games(source.id).single { it.id == gameID }
         }

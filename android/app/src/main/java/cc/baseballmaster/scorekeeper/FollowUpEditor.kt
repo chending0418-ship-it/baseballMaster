@@ -43,7 +43,6 @@ private fun Command.withPickoff(): Command {
 /** Each row edits one action, including every runner who advanced on it. */
 @Composable
 internal fun FollowUpEditor(game: Game, command: Command, change: (Command) -> Unit) {
-    if (game.appleSourceID != null) return
     val pickoff = command.runnerKind == "defensiveErrorAdvance"
     val moves = command.decisions.orEmpty()
     if (command.followUps.isEmpty() && pickoff) {

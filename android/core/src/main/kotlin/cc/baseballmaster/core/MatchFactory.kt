@@ -2,7 +2,8 @@ package cc.baseballmaster.core
 
 object MatchFactory {
     fun schedule(id: String, home: Team, away: Team, rules: Rules, at: Long, ourTeamID: String? = null, scheduleVenue: String? = null): Game =
-        Game(id, home, away, rules, scheduledAt = at, scheduleVenue = scheduleVenue?.let(::normalizeScheduleVenue)?.ifEmpty { null }, isScheduled = true,
+        Game(id, home.copy(backupLinks = emptyMap()), away.copy(backupLinks = emptyMap()), rules,
+            scheduledAt = at, scheduleVenue = scheduleVenue?.let(::normalizeScheduleVenue)?.ifEmpty { null }, isScheduled = true,
             scheduledSetupPending = true, ourTeamID = ourTeamID, createdAt = System.currentTimeMillis())
             .also { it.validate() }
 
@@ -37,8 +38,8 @@ object MatchFactory {
         }
         return Game(
                 id,
-                home,
-                away,
+                home.copy(backupLinks = emptyMap()),
+                away.copy(backupLinks = emptyMap()),
                 rules,
                 homeOrder = order(homeIDs),
                 awayOrder = order(awayIDs),

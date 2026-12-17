@@ -1,5 +1,9 @@
 package cc.baseballmaster.scorekeeper
 
+import android.content.ContentResolver
+import android.net.Uri
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +29,21 @@ import java.util.Date
 import java.text.DateFormat
 import kotlinx.coroutines.CancellationException
 
+private suspend fun ContentResolver.readBackup(uri: Uri): ByteArray = withContext(Dispatchers.IO) {
+    (openInputStream(uri) ?: error("无法打开文件")).use { input ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val n = input.read(buffer)
+            if (n < 0) break
+            require(output.size() + n <= 100_000_000) { "备份超过 100 MB" }
+            output.write(buffer, 0, n)
+        }
+        output.toByteArray()
+    }
+}
+
 @Composable
 internal fun DeviceBackupControls(model: ScorekeeperViewModel) {
     val context = LocalContext.current
@@ -32,7 +51,7 @@ internal fun DeviceBackupControls(model: ScorekeeperViewModel) {
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<ByteArray?>(null) }
     var merging by rememberSaveable { mutableStateOf(false) }
-    var preview by remember { mutableStateOf<Pair<ByteArray, DeviceMergePreview>?>(null) }
+    var preview by remember { mutableStateOf<Pair<Uri, DeviceMergePreview>?>(null) }
     var copies by remember { mutableStateOf<List<File>>(emptyList()) }
     var copyName by rememberSaveable { mutableStateOf<String?>(null) }
     var showCopies by remember { mutableStateOf(false) }
@@ -61,18 +80,15 @@ internal fun DeviceBackupControls(model: ScorekeeperViewModel) {
         if (uri != null) scope.launch {
             busy = true
             try {
-                val bytes = withContext(Dispatchers.IO) {
-                    (context.contentResolver.openInputStream(uri) ?: error("无法打开文件")).use { input ->
-                        val output = ByteArrayOutputStream(); val buffer = ByteArray(8192)
-                        while (true) { val n = input.read(buffer); if (n < 0) break; require(output.size() + n <= 100_000_000) { "备份超过 100 MB" }; output.write(buffer, 0, n) }
-                        output.toByteArray().also { if (!merging) AndroidDeviceBackup.decode(it) }
-                    }
+                val bytes = context.contentResolver.readBackup(uri)
+                if (merging) preview = uri to model.previewDeviceMerge(bytes) else {
+                    withContext(Dispatchers.IO) { AndroidDeviceBackup.decode(bytes) }
+                    pending = bytes
                 }
-                if (merging) preview = bytes to model.previewDeviceMerge(bytes) else pending = bytes
             } catch (e: CancellationException) { throw e }
             catch (e: MergeBlocked) { message = e.reason }
             catch (e: Exception) {
-                message = if (merging) "无法预览，请选择完整的 .bmandroid 本机备份并核对现有资料。原有资料未修改。"
+                message = if (merging) "无法预览，请选择完整的 .bmandroid 或 .bmbackup 备份并核对现有资料。原有资料未修改。"
                     else "备份无法恢复：${e.message ?: "文件格式不受支持"}。原有资料未修改。"
             } finally { busy = false }
         }
@@ -99,19 +115,35 @@ internal fun DeviceBackupControls(model: ScorekeeperViewModel) {
             }
         }
     }
-    Text(if (busy) "正在处理本机资料…" else "合并导入支持 .bmandroid，仅新增选中的比赛。恢复本机仅适用于空库。")
-    preview?.let { (bytes, plan) ->
-        DeviceMergeDialog(plan, dismiss = { preview = null }) { selected ->
+    Text(if (busy) "正在处理本机资料…" else "合并导入支持 .bmandroid 和 .bmbackup，可选择新增或接续比赛。恢复本机仅适用于空库。")
+    preview?.let { (uri, plan) ->
+        DeviceMergeDialog(plan, busy, dismiss = { preview = null }, resolve = { choices ->
+            busy = true
+            scope.launch {
+                try {
+                    val next = model.previewDeviceMerge(context.contentResolver.readBackup(uri), choices)
+                    if (next.sourceDigest != plan.sourceDigest || next.localDigest != plan.localDigest)
+                        throw MergeBlocked("文件或本机资料已变化，请重新预览。")
+                    preview = uri to next
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    preview = null
+                    message = (e as? MergeBlocked)?.reason ?: "无法核对资料，请重新选择备份并预览。"
+                } finally { busy = false }
+            }
+        }) { selected, confirmed ->
             preview = null
             busy = true
             scope.launch {
                 try {
-                    val count = model.mergeDeviceBackup(bytes, plan, selected)
-                    message = "已新增 $count 场。原有比赛未修改，可另存合并前副本。"
+                    // The document provider can replace a file in place while the dialog is open.
+                    val bytes = context.contentResolver.readBackup(uri)
+                    model.mergeDeviceBackup(bytes, plan, selected, confirmed)
+                    message = "已${plan.selectionLabel(selected)}。可另存合并前副本。"
                 } catch (e: CancellationException) { throw e }
                 catch (e: MergeBlocked) { message = e.reason }
                 catch (e: Exception) {
-                    message = "导入未完成，原有资料已保留。请核对本机资料和剩余空间，重新预览。"
+                    message = "导入未完成，原有资料已保留。请核对文件、本机资料和剩余空间，重新预览。"
                 } finally { busy = false }
             }
         }

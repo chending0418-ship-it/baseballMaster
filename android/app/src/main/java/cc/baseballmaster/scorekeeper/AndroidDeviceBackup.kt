@@ -78,9 +78,11 @@ internal object AndroidDeviceBackup {
         require(games.filterValues { it.appleSourceID != null }.keys == links.keys && links.all { (gameID, sourceID) -> games[gameID]?.appleSourceID == sourceID }) { "比赛的来源标记或映射缺失" }
         require(links.values.all { it in sourceIDs } && links.keys.all { it in games }) { "比赛来源缺失" }
         val originalOperationOwners = mutableMapOf<String, String>()
+        val personal = mutableSetOf<String>()
         snapshot.appleBackups.forEach { source ->
             val original = Base64.getDecoder().decode(source.original); val current = Base64.getDecoder().decode(source.current)
             val old = AppleSourceBackup.prepare(original)
+            require(original.personalIDs().all(personal::add)) { "来源中有重复的个人记录编号" }
             require(old.digest == source.id) { "原始来源校验失败" }
             old.games(source.id).forEach { game ->
                 (game.journal + game.historyRevisions.flatMap { it.previousRecords }).map { it.id.lowercase(java.util.Locale.ROOT) }.distinct().forEach { id ->
@@ -92,10 +94,29 @@ internal object AndroidDeviceBackup {
             val imported = next.games(source.id)
             require(links.filterValues { it == source.id }.keys == imported.map { it.id }.toSet()) { "来源比赛映射不完整" }
             imported.forEach { game -> require(GameJson.encodeToJsonElement(game) == GameJson.encodeToJsonElement(games.getValue(game.id))) { "比赛与原始来源不一致" } }
-            next.teams().forEach { team -> require(teams.any { GameJson.encodeToJsonElement(it) == GameJson.encodeToJsonElement(team) }) { "来源球队名单不一致" } }
+            // The source snapshot keeps the lineup at game time. The current roster can have
+            // new numbers or retired players. Unselected source teams need no local row.
+            val participants = imported.flatMap { listOf(it.home.id, it.away.id) }.toSet()
+            next.teams().filter { it.id in participants }.forEach { team ->
+                require(teams.any { it.id == team.id && it.isOpponent == team.isOpponent && it.source == "local" }) {
+                    "来源球队身份不一致"
+                }
+            }
         }
         require(snapshot.drafts.none { it.gameID in links }) { "来源比赛包含尚不支持的纠错草稿" }
-        require(snapshot.operations.none { it.id.lowercase(java.util.Locale.ROOT) in originalOperationOwners }) { "本机操作编号与原始来源历史冲突" }
+        require(snapshot.operations.all { op ->
+            originalOperationOwners[op.id.lowercase(java.util.Locale.ROOT)]?.let { owner ->
+                val source = games.getValue(owner)
+                owner == op.gameID && (source.journal + source.historyRevisions.flatMap { it.previousRecords }).any { record ->
+                    record.id.equals(op.id, true) && runCatching {
+                        val prior = if (record.command.kind == "pitch" && op.action == record.command.pitch?.name)
+                            cc.baseballmaster.core.Command("pitch", pitch = record.command.pitch)
+                        else GameJson.decodeFromString<cc.baseballmaster.core.Command>(op.action)
+                        prior.copy(at = prior.at.takeIf { it != 0L } ?: record.command.at) == record.command
+                    }.getOrDefault(false)
+                }
+            } ?: true
+        }) { "本机操作编号与原始来源历史冲突" }
         snapshot.operations.forEach { require(it.gameID in games && it.baseRevision >= 0 && it.id.isNotBlank() && it.action.isNotEmpty()) { "操作记录无效" } }
         snapshot.drafts.forEach { draft ->
             val game = games[draft.gameID] ?: error("纠错草稿比赛不存在")

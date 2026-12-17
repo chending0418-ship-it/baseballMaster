@@ -883,10 +883,6 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
     }
     fun start(eventID: String, openEditor: Boolean = false) {
         if (preparing) return
-        if (game.appleSourceID != null) {
-            issue = "这场 iOS 来源比赛暂不支持历史纠错"
-            return
-        }
         preparing = true
         issue = null
         scope.launch {
@@ -1110,6 +1106,7 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
                         )
                         Text(
                             if (game.practice) "练习草稿仅保留在本次练习"
+                            else if (game.appleSourceID != null) "本次可更正一条 iOS 记录，保存前仅在当前页面保留"
                             else if (model.historyDraftSaved) "草稿已保存在本机" else "正在保存草稿…",
                             Modifier.testTag("history-draft-status"),
                             fontSize = 12.sp,

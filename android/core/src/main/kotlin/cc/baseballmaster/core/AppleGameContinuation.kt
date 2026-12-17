@@ -5,15 +5,9 @@ import java.security.MessageDigest
 import java.util.Base64
 import kotlinx.serialization.json.*
 
-/**
- * Lossless append-only writer for the app's explicitly limited iOS continuation subset.
- *
- * Only local, ongoing standard games with supported pitch/single/no-out error journals are editable.
- * Supported correction journals must share the original checkpoint; audit/review flags remain intact.
- * Existing events/logs/appearances/checkpoint stay opaque and immutable AFTER replay verification;
- * newly appended supported pitches are genuinely replayed and encoded, not a copy-only import.
- * Substitutions, game-ending/decision terminal pitches, legacy histories and unknown selected-game fields
- * are rejected. Unedited snapshot records outside the selected game are preserved.
+/** Validate a v7 source against its opening, including the journals preceding corrections.
+ * Writes keep native operation/event identities and the original envelope. Only standard,
+ * running games without unresolved decisions can receive new pitches.
  */
 internal class AppleGameContinuation private constructor(
     private val original: ByteArray,
@@ -266,6 +260,19 @@ internal class AppleGameContinuation private constructor(
             }
             require(game.rules.mode == GameMode.standard && !game.isFinal && game.pendingDecision == null && !game.halfEndedAwaitingDecision) { "比赛不能在此导入比赛续记" }
             val state = stored.objectValue("state")
+            for (home in listOf(true, false)) {
+                val side = if (home) "home" else "away"
+                val order = requireNotNull(if (home) game.homeOrder else game.awayOrder)
+                val positions = requireNotNull(if (home) game.homePositions else game.awayPositions)
+                val dh = if (home) game.homeDesignatedHitterID else game.awayDesignatedHitterID
+                Participation.validate(game.rules, order, positions, dh)
+                require(state.optional("${side}DesignatedHitterID")?.let(::uuid) == dh) { "DH 与重放不符" }
+                val team = if (home) game.home else game.away
+                val exited = game.exitedPlayers.intersect(team.players.map { it.id }.toSet())
+                require(state.optional("${side}ExitedPlayerIDs")?.jsonArray.orEmpty().map(::uuid).toSet() == exited) { "退场球员与重放不符" }
+            }
+            require(state.optional("walkResponsiblePitcherID")?.let(::uuid) == game.walkResponsiblePitcherID &&
+                state.optional("strikeoutResponsibleBatterID")?.let(::uuid) == game.strikeoutResponsibleBatterID) { "投打责任与重放不符" }
             verifyCurrentAppearance(state, game)
             require(game.clockHasStarted && game.clockRunningSince != null) { "重放时钟未启动，不能导入比赛续记" }
             require((state.optional("plateAppearancePitchCount")?.jsonPrimitive?.int ?: 0) == game.appearancePitches) { "原始打席投球数不一致" }
@@ -295,7 +302,7 @@ internal class AppleGameContinuation private constructor(
         }
 
         private fun supportedSource(stored: JsonObject) {
-            stored.only(setOf("id", "createdAt", "updatedAt", "scheduledAt", "startedAt", "playedAt", "playedTimeZoneID", "dateRevisions", "seasonID", "ourTeamID", "opponentTeamID", "isHome", "isSpectator", "rules", "lineup", "secondaryLineup", "status", "state", "openingPitchRecorded", "revision", "postgameUploadTeamID", "postgameTargetConfigured"))
+            stored.only(setOf("id", "createdAt", "updatedAt", "scheduledAt", "startedAt", "playedAt", "playedTimeZoneID", "dateRevisions", "seasonID", "ourTeamID", "opponentTeamID", "isHome", "isSpectator", "rules", "lineup", "secondaryLineup", "status", "state", "openingPitchRecorded", "revision", "postgameUploadTeamID", "postgameTargetConfigured", "backupLinks", "scheduleVenue"))
             stored.checkBooleans("isHome", "isSpectator", "openingPitchRecorded")
             require(stored.getValue("status").jsonPrimitive.int == 0 && stored.optional("isSpectator")?.jsonPrimitive?.boolean != true && stored.optional("openingPitchRecorded")?.jsonPrimitive?.boolean == true) { "仅支持已开始的本机普通比赛" }
             require(stored.optional("dateRevisions")?.jsonArray.isNullOrEmpty()) { "日期更正尚未支持导入比赛续记" }
@@ -322,8 +329,7 @@ internal class AppleGameContinuation private constructor(
                 state.arrayValue("scoringEvents").none { it.jsonObject.getValue("needsReview").jsonPrimitive.boolean }) ||
                 state.optional("statisticsIncomplete")?.jsonPrimitive?.boolean == true) { "待复核标记与比赛状态不一致" }
             require(state.optional("pendingDecision") == null && state.optional("halfEndedAwaitingDecision")?.jsonPrimitive?.boolean != true) { "比赛有未处理确认" }
-            require(state.optional("homeDesignatedHitterID") == null && state.optional("awayDesignatedHitterID") == null && state.optional("walkResponsiblePitcherID") == null && state.optional("strikeoutResponsibleBatterID") == null) { "特殊阵容／统计责任暂不支持" }
-            require(listOf("automaticRunnerIDs", "homeExitedPlayerIDs", "awayExitedPlayerIDs").all { state.optional(it)?.jsonArray.isNullOrEmpty() }) { "特殊跑者或换人暂不支持" }
+            require(state.optional("automaticRunnerIDs")?.jsonArray.isNullOrEmpty()) { "自动跑者暂不支持" }
             val journal = state.objectValue("historyJournal"); journal.only(setOf("version", "checkpoint", "operations", "legacyPrefix"))
             require(!journal.getValue("legacyPrefix").jsonPrimitive.boolean) { "旧版历史前缀不能导入比赛续记" }
             val checkpoint = AppleWireJson.parse(Base64.getDecoder().decode(journal.string("checkpoint"))).jsonObject
@@ -336,18 +342,29 @@ internal class AppleGameContinuation private constructor(
             val opponent = state.objectValue(if (ownHome) "awayTeam" else "homeTeam").id("id")
             require(stored.id("ourTeamID") == own && stored.id("opponentTeamID") == opponent) { "本队／对手身份与主客场不一致" }
             for (side in listOf("home", "away")) {
-                require(state.getValue("${side}Team") == checkpoint.getValue("${side}Team") &&
-                    state.getValue("${side}BattingOrderIDs") == checkpoint.getValue("${side}BattingOrderIDs") &&
-                    state.getValue("${side}FieldingPlayerIDs") == checkpoint.getValue("${side}FieldingPlayerIDs")) { "来源含尚未支持的名单或阵容变化" }
+                val initial = checkpoint.objectValue("${side}Team")
+                val current = state.objectValue("${side}Team")
+                require(initial - "players" == current - "players" &&
+                    initial.arrayValue("players").map { it.jsonObject - "primaryPosition" } ==
+                    current.arrayValue("players").map { it.jsonObject - "primaryPosition" }) { "来源含尚未支持的名单变化" }
             }
             fun checkLineup(key: String, home: Boolean) {
                 stored.optional(key)?.jsonArray?.let { assignments ->
                     val rows = assignments.map { it.jsonObject }.sortedBy { it.getValue("battingOrder").jsonPrimitive.int }
                     rows.forEachIndexed { index, row ->
-                        row.only(setOf("playerID", "battingOrder", "position"))
+                        row.only(setOf("playerID", "battingOrder", "position", "designatedHitterID"))
                         require(row.getValue("battingOrder").jsonPrimitive.int == index + 1) { "初始打序不连续" }
                     }
-                    require(rows.map { it.id("playerID") } == checkpoint.arrayValue(if (home) "homeBattingOrderIDs" else "awayBattingOrderIDs").map(::uuid)) { "初始阵容与检查点不一致" }
+                    // Swift stores P in this slot and the batter separately on the same row.
+                    val order = rows.map { row ->
+                        row.optional("designatedHitterID")?.let { dh ->
+                            require(row.getValue("position").jsonPrimitive.int == 1 &&
+                                row.id("playerID") == checkpoint.id(if (home) "activeHomePitcherID" else "activeAwayPitcherID") &&
+                                uuid(dh) == checkpoint.id(if (home) "homeDesignatedHitterID" else "awayDesignatedHitterID")) { "初始投手和 DH 与检查点不一致" }
+                            uuid(dh)
+                        } ?: row.id("playerID")
+                    }
+                    require(order == checkpoint.arrayValue(if (home) "homeBattingOrderIDs" else "awayBattingOrderIDs").map(::uuid)) { "初始阵容与检查点不一致" }
                 }
             }
             checkLineup("lineup", ownHome); checkLineup("secondaryLineup", !ownHome)
@@ -361,30 +378,43 @@ internal class AppleGameContinuation private constructor(
             val eventsByID = events.associateBy { it.jsonObject.id("id") }
             operations.forEach { operation ->
                 val ownedLogs = operation.arrayValue("logIDs").map(::uuid)
-                require(operation.arrayValue("eventIDs").all { eventsByID.getValue(uuid(it)).jsonObject.optional("logEntryID")?.let(::uuid) in ownedLogs }) { "事件日志归属不一致" }
+                val owned = operation.arrayValue("eventIDs").map { eventsByID.getValue(uuid(it)).jsonObject }
+                require(owned.all { it.optional("logEntryID")?.let(::uuid) in ownedLogs }) { "事件日志归属不一致" }
+                for (key in listOf("followUps", "runnerPitch")) {
+                    val detail = operation.optional(key)?.takeUnless { it is JsonArray && it.isEmpty() }
+                    val actual = owned.mapNotNull { event -> event.optional(key)?.takeUnless { it is JsonArray && it.isEmpty() } }
+                    require(actual == listOfNotNull(detail)) { "同球事件与历史操作不一致" }
+                }
             }
             state.id("currentPlateAppearanceID")
         }
 
         private fun checkSupportedOperation(operation: JsonObject) {
-            operation.only(setOf("id", "command", "context", "timestamp", "title", "eventIDs", "logIDs", "nextAppearanceID", "inserted", "edited", "acceptsNewContext", "errors", "correctedAt"))
+            operation.only(setOf("id", "command", "context", "timestamp", "title", "eventIDs", "logIDs", "nextAppearanceID", "inserted", "edited", "acceptsNewContext", "errors", "correctedAt", "followUps", "runnerPitch", "battedBall", "statisticsRuling"))
             operation.checkBooleans("inserted", "edited", "acceptsNewContext")
             require(!operation.getValue("acceptsNewContext").jsonPrimitive.boolean && operation.arrayValue("errors").isEmpty()) { "重新指定上下文或补记失误暂不支持导入比赛续记" }
             val command = operation.objectValue("command"); require(command.size == 1)
             when (command.keys.single()) {
                 "pitch" -> { val body = command.objectValue("pitch"); body.only(setOf("_0")); require(body.string("_0") in PitchAction.entries.map { it.title }) }
-                "play" -> {
-                    val body = command.objectValue("play"); body.only(setOf("_0", "_1", "_2", "_3")); require(body.string("_0") in Outcome.entries.map { it.title }) { "来源击球结果尚未支持重放" }
-                    body.optional("_3")?.jsonPrimitive?.let { require(!it.isString && it.booleanOrNull != null) { "来源第三出局得分确认无效" } }
-                    body.optional("_1")?.jsonObject?.let { defense ->
-                        defense.only(setOf("id", "title", "notation", "routePositions", "assistPositions", "putoutPositions", "errorPosition"))
-                        // Empty route with one assigned error is the supported no-out error play.
-                        require(body.string("_0") == Outcome.error.title &&
-                            listOf("routePositions", "assistPositions", "putoutPositions").all { defense.arrayValue(it).isEmpty() } &&
-                            defense.getValue("errorPosition").jsonPrimitive.let { !it.isString && it.intOrNull in 1..9 }) { "此守备操作尚未支持导入比赛续记" }
+                "pitcher", "batter" -> command.values.single().jsonObject.let { it.only(setOf("_0")); it.id("_0") }
+                "lineup" -> {
+                    val body = command.objectValue("lineup")
+                    body.only(setOf("_0"))
+                    val lineup = body.objectValue("_0")
+                    lineup.only(setOf("isHome", "players", "battingIDs", "fieldingIDs", "anchorID", "dhID", "pitcherID", "runners", "automaticIDs", "changes"))
+                    lineup.arrayValue("players").forEach { checkPlayer(it.jsonObject) }
+                }
+                "play", "runner" -> {
+                    val play = "play" in command
+                    val body = command.values.single().jsonObject
+                    body.only(if (play) setOf("_0", "_1", "_2", "_3") else setOf("_0", "_1", "_2", "responsibility"))
+                    if (play) {
+                        require(body.string("_0") in Outcome.entries.map { it.title }) { "来源击球结果尚未支持重放" }
+                        body.optional("_1")?.jsonObject?.only(setOf("id", "title", "notation", "routePositions", "assistPositions", "putoutPositions", "errorPosition"))
                     }
-                    body.arrayValue("_2").forEach { raw ->
-                        val decision = raw.jsonObject; decision.only(setOf("id", "player", "origin", "destination")); checkPlayer(decision.objectValue("player"))
+                    body.optional(if (play) "_3" else "_2")?.jsonPrimitive?.let { require(!it.isString && it.booleanOrNull != null) { "来源第三出局得分确认无效" } }
+                    body.arrayValue(if (play) "_2" else "_1").forEach { raw ->
+                        val decision = raw.jsonObject; decision.only(setOf("id", "player", "origin", "destination", "defense")); checkPlayer(decision.objectValue("player"))
                         require(decision.id("id") == decision.objectValue("player").id("id"))
                         for ((key, choices) in listOf("origin" to setOf("batter", "base"), "destination" to setOf("hold", "out", "score", "base"))) {
                             val variant = decision.objectValue(key); require(variant.size == 1 && variant.keys.single() in choices)
@@ -403,7 +433,7 @@ internal class AppleGameContinuation private constructor(
             value.only(setOf("scheduledInnings", "fieldersCount", "timeLimitMinutes", "timeWarningMinutes", "pitchLimit", "pitchWarningRemaining", "pitcherInningsLimit", "usesDesignatedHitter", "allowsTwoWayPlayer", "mode", "halfInningRunLimit", "coachPitchLimit", "initialBalls", "initialStrikes", "twoStrikeFoulPolicy", "competitionFormat", "inningsLimit", "rulesVersion", "recordingMethod"))
             value.checkBooleans("usesDesignatedHitter", "allowsTwoWayPlayer")
             value.optional("rulesVersion")?.let { require(it.jsonPrimitive.let { p -> !p.isString && p.intOrNull in 1..2 }) { "规则版本不受支持" } }
-            require(value.optional("mode")?.jsonPrimitive?.content in setOf(null, "standard") && value.getValue("fieldersCount").jsonPrimitive.int == 9 && value.optional("competitionFormat")?.jsonPrimitive?.content in setOf(null, "innings") && value.optional("usesDesignatedHitter")?.jsonPrimitive?.boolean != true && value.optional("allowsTwoWayPlayer")?.jsonPrimitive?.boolean != true) { "导入比赛续记暂不支持特殊比赛规则" }
+            require(value.optional("mode")?.jsonPrimitive?.content in setOf(null, "standard") && value.getValue("fieldersCount").jsonPrimitive.int == 9 && value.optional("competitionFormat")?.jsonPrimitive?.content in setOf(null, "innings") && value.optional("allowsTwoWayPlayer")?.jsonPrimitive?.boolean != true) { "导入比赛续记暂不支持特殊比赛规则" }
         }
 
         private fun checkStateShape(state: JsonObject) {
@@ -416,13 +446,14 @@ internal class AppleGameContinuation private constructor(
             for (key in listOf("homeTeam", "awayTeam")) state.objectValue(key).let { team -> team.only(setOf("id", "name", "shortName", "city", "players", "isDemo")); team.checkBooleans("isDemo"); team.arrayValue("players").forEach { checkPlayer(it.jsonObject) } }
             state.arrayValue("baseRunners").chunked(2).forEach { checkPlayer(it[1].jsonObject) }
             for ((key, sample) in listOf("batting" to GameJson.encodeToJsonElement(BattingLine()).jsonObject, "pitching" to GameJson.encodeToJsonElement(PitchingLine()).jsonObject, "fielding" to GameJson.encodeToJsonElement(FieldingLine()).jsonObject)) state.arrayValue(key).chunked(2).forEach { it[1].jsonObject.only(sample.keys) }
-            state.arrayValue("playLog").forEach { it.jsonObject.only(setOf("id", "inning", "isTop", "text", "timestamp", "isIncomplete")); it.jsonObject.checkBooleans("isIncomplete") }
+            // Events, logs and appearance records are retained as source JSON. Validate the
+            // fields we interpret without discarding opaque presentation or review metadata.
+            state.arrayValue("playLog").forEach { it.jsonObject.checkBooleans("isIncomplete") }
             state.optional("scoringEvents")?.jsonArray?.forEach { raw ->
                 val event = raw.jsonObject
-                event.only(setOf("id", "logEntryID", "inning", "isTop", "timestamp", "category", "title", "notation", "primaryPlayerID", "secondaryPlayerID", "plateAppearanceBatterID", "plateAppearanceID", "effectiveScorerIDs", "runnerMovements", "needsReview", "ballStatus", "resolvedOutcome", "automaticRunnerRuns", "beforeSituation", "afterSituation", "reviewedAt", "reviewNote", "defensiveRoute"))
                 event.checkBooleans("needsReview")
                 event.optional("effectiveScorerIDs")?.jsonArray?.forEach(::uuid)
-                event.arrayValue("runnerMovements").forEach { it.jsonObject.only(setOf("playerID", "origin", "destination")) }
+                event.arrayValue("runnerMovements").forEach { it.jsonObject.only(setOf("playerID", "origin", "destination", "defense")) }
                 for (key in listOf("beforeSituation", "afterSituation")) event.optional(key)?.jsonObject?.let { snapshot ->
                     snapshot.only(setOf("inning", "isTop", "balls", "strikes", "outs", "homeRunsByInning", "awayRunsByInning", "homeBatterIndex", "awayBatterIndex", "baseRunners", "activeHomePitcherID", "activeAwayPitcherID", "homeBattingOrderIDs", "awayBattingOrderIDs", "runnerPitcherIDs", "unearnedRunnerIDs", "extraFoulUsed"))
                     snapshot.checkBooleans("isTop", "extraFoulUsed")
@@ -433,7 +464,6 @@ internal class AppleGameContinuation private constructor(
                     }
                 }
             }
-            state.optional("plateAppearances")?.jsonArray?.forEach { it.jsonObject.only(setOf("id", "inning", "isTop", "batterIDs", "completed", "interrupted", "previousSegmentID")) }
         }
         private fun JsonObject.checkBooleans(vararg keys: String) {
             keys.forEach { key -> optional(key)?.jsonPrimitive?.let { require(!it.isString && it.booleanOrNull != null) { "$key 不是布尔值" } } }
@@ -467,9 +497,8 @@ internal class AppleGameContinuation private constructor(
             }
         }
         private fun verifySourceContexts(stored: JsonObject, game: Game, rawJournal: JsonObject = stored.objectValue("state").objectValue("historyJournal")) {
-            val state = stored.objectValue("state")
-            val positions = (state.objectValue("homeTeam").arrayValue("players") + state.objectValue("awayTeam").arrayValue("players"))
-                .associate { it.jsonObject.id("id") to it.jsonObject.getValue("primaryPosition").jsonPrimitive.int }
+            val initial = GameJson.decodeFromString<Game>(requireNotNull(game.checkpoint))
+            val positions = (initial.home.players + initial.away.players).associate { it.id to it.position }.toMutableMap()
             // AppleReplayPrototype restores its original records after a non-strict replay. Those
             // contexts are not independent evidence. Re-run strictly and compare normalized output.
             val checked = History.run(game, game.journal, game.journal.size, strict = true)
@@ -484,6 +513,9 @@ internal class AppleGameContinuation private constructor(
                 val sourcePositions = context.arrayValue("positions").chunked(2).associate { uuid(it[0]) to it[1].jsonPrimitive.int }
                 val runners = context.arrayValue("runners").chunked(2).associate { it[0].jsonPrimitive.int to uuid(it[1]) }
                 val expectedRunners = record.bases.mapIndexedNotNull { index, id -> id?.let { index + 1 to it } }.toMap()
+                // A substitute inherits the fielding position at the time of entry. The final
+                // roster is not evidence for positions before that substitution.
+                (actual.homePositions.entries + actual.awayPositions.entries).forEach { (position, id) -> positions[id] = position }
                 require(sourcePositions == positions && runners == expectedRunners) { "原操作守位或垒况与重放不一致" }
             }
         }
@@ -501,7 +533,7 @@ internal class AppleGameContinuation private constructor(
             put("runners", buildJsonArray { state.arrayValue("baseRunners").chunked(2).forEach { (base, player) -> add(base); add(player.jsonObject.getValue("id")) } })
         }
         private fun coreState(game: Game): JsonObject = GameJson.encodeToJsonElement(game).jsonObject.let { value -> JsonObject(value.filterKeys { it !in setOf("revision", "updatedAt", "entries", "journal", "cursor", "checkpoint") }) }
-        private fun sourceIDs(snapshot: JsonObject): Set<String> {
+        internal fun sourceIDs(snapshot: JsonObject): Set<String> {
             val ids = mutableSetOf<String>()
             val pattern = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
             fun scan(value: JsonElement) {

@@ -23,6 +23,15 @@ class AppleSourceBackup private constructor(
     }
     fun teams(): List<Team> = rosters.map { GameJson.decodeFromString(GameJson.encodeToString(it)) }
 
+    /** Throws before the import UI offers editing for a source we cannot faithfully replay. */
+    fun requireContinuable(gameID: String) {
+        try {
+            AppleGameContinuation.create(bytes, gameID)
+        } catch (failure: Exception) {
+            throw IllegalArgumentException(failure.message ?: "来源历史无法完整重放，请只读核对", failure)
+        }
+    }
+
     fun appendPitch(gameID: String, action: PitchAction, operationID: String, atMillis: Long): AppleSourceBackup {
         require(projected.any { it.id == appleUUID(gameID) }) { "来源中没有这场比赛" }
         val next = AppleGameContinuation.create(bytes, gameID).appendPitch(action, operationID, atMillis).exportBackup()
@@ -35,9 +44,16 @@ class AppleSourceBackup private constructor(
             require(command == Command("pitch", pitch = command.pitch, at = command.at)) { "来源投球含尚未支持的附加资料" }
             return appendPitch(gameID, requireNotNull(command.pitch), operationID, command.at)
         }
+        if (command.kind in setOf("pitcher", "batter", "lineup", "runner") ||
+            command.kind == "play" && (command.needsPlaySnapshot || command.observation != null || command.fielding != null)) {
+            return AppleJournalEdit(bytes, inspection.snapshot, gameID, operationID, command.at).append(command)
+        }
         if (command.kind == "play") return prepare(ApplePlayAppend.append(bytes, gameID, command, operationID))
         return prepare(AppleLifecycleAppend.append(bytes, gameID, command, operationID))
     }
+
+    fun correct(gameID: String, index: Int, command: Command, reason: String, operationID: String, atMillis: Long): AppleSourceBackup =
+        AppleJournalEdit(bytes, inspection.snapshot, gameID, operationID, atMillis).correct(index, command, reason)
 
     companion object {
         fun prepare(input: ByteArray): AppleSourceBackup {
@@ -45,8 +61,17 @@ class AppleSourceBackup private constructor(
             val inspection = AppleBackupEnvelope.inspect(bytes)
             val snapshot = inspection.snapshot
             require(snapshot.keys.all { it in setOf("teams", "opponentTeams", "currentTeamID", "seasons", "playerGameRecords", "games", "archivedTeams") }) { "备份含尚不支持的数据类别，未导入任何资料" }
-            require(snapshot.getValue("playerGameRecords").jsonArray.isEmpty()) { "此备份包含旧式个人比赛记录，暂不能完整导入，原文件未修改" }
             val rosters = AppleRosterBackup.decode(inspection)
+            val members = rosters.flatMap { it.players }.map { it.id }.toSet()
+            val seasons = snapshot.getValue("seasons").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }.toSet()
+            val personal = snapshot.getValue("playerGameRecords").jsonArray
+            personal.forEach { raw ->
+                val row = raw.jsonObject
+                require(appleUUID(row.getValue("playerID").jsonPrimitive.content) in members &&
+                    row.getValue("seasonID").jsonPrimitive.content in seasons) { "个人记录缺少球员或赛季，原文件未修改" }
+                require(row.getValue("date").jsonPrimitive.doubleOrNull?.isFinite() == true &&
+                    row.getValue("opponent").jsonPrimitive.isString && row.getValue("result").jsonPrimitive.isString) { "个人记录资料不完整" }
+            }
             val teams = rosters.map { it.id }.toSet()
             val ownTeams = rosters.filter { !it.isOpponent }.map { it.id }.toSet()
             val games = snapshot.getValue("games").jsonArray.map { raw ->
@@ -75,7 +100,7 @@ class AppleSourceBackup private constructor(
             games.forEach { game -> (game.journal + game.historyRevisions.flatMap { it.previousRecords }).map { it.id.lowercase(java.util.Locale.ROOT) }.distinct().forEach { id ->
                 require(originalOwners.put(id, game.id) == null) { "不同比赛的原始操作编号重复，整批未导入" }
             } }
-            require(games.isNotEmpty()) { "备份中没有比赛，请使用仅导入名单" }
+            require(games.isNotEmpty() || personal.isNotEmpty()) { "备份中没有比赛或个人记录，请使用仅导入名单" }
             return AppleSourceBackup(bytes, inspection, games, rosters)
         }
         /** A restored source cannot rewrite old history under the same game identities. */
@@ -90,29 +115,34 @@ class AppleSourceBackup private constructor(
             var additions = 0
             var expected = old
             oldGames.zip(newGames).forEach { (before, after) ->
-                require(JsonObject(before - "state" - "revision" - "updatedAt" - "status" - "openingPitchRecorded" - "startedAt") == JsonObject(after - "state" - "revision" - "updatedAt" - "status" - "openingPitchRecorded" - "startedAt")) { "来源比赛资料被改写" }
-                val oldState = before.getValue("state").jsonObject; val newState = after.getValue("state").jsonObject
-                val mutable = setOf("extraFoulUsed", "inning", "isTop", "automaticRunnerIDs", "balls", "strikes", "plateAppearancePitchCount", "pitching", "playLog", "scoringEvents", "historyJournal", "batting", "fielding", "homeHits", "awayHits", "homeErrors", "awayErrors", "homeBatterIndex", "awayBatterIndex", "outs", "baseRunners", "runnerPitcherIDs", "unearnedRunnerIDs", "plateAppearances", "currentPlateAppearanceID", "homeRunsByInning", "awayRunsByInning", "isFinal", "endedAt", "endReason", "canResumePrecisely", "pendingDecision", "dismissedWalkOffHalf", "clockElapsedSeconds", "clockRunningSince", "clockDisplayMode")
-                require(oldState.filterKeys { it !in mutable } == newState.filterKeys { it !in mutable }) { "来源局面或纠错审计被改写" }
-                val oldJournal = oldState.getValue("historyJournal").jsonObject; val newJournal = newState.getValue("historyJournal").jsonObject
-                require(JsonObject(oldJournal - "operations") == JsonObject(newJournal - "operations")) { "来源检查点被改写" }
-                val oldOps = oldJournal.getValue("operations").jsonArray; val newOps = newJournal.getValue("operations").jsonArray
-                require(newOps.take(oldOps.size) == oldOps.toList() && newOps.size >= oldOps.size) { "来源操作被改写或删除" }
-                val added = newOps.size - oldOps.size; additions += added
-                require(additions <= 10_000) { "来源续记过多，暂不能安全恢复" }
-                newOps.drop(oldOps.size).forEach { raw ->
-                    val operation = raw.jsonObject
-                    val operationID = appleUUID(operation.getValue("id").jsonPrimitive.content)
-                    val selected = next.projected.single { it.id == appleUUID(before.getValue("id").jsonPrimitive.content) }
-                    val command = selected.journal.single { it.id == operationID }.command
-                    // Reconstruct through the same independent, raw-preserving writer.
-                    // The final whole-snapshot comparison also verifies command bodies,
-                    // timestamps, status, old audit bytes and every other match.
-                    expected = expected.appendCommand(selected.id, command, operationID)
-                }
+                if (before == after) return@forEach
                 val id = appleUUID(before.getValue("id").jsonPrimitive.content)
-                require(next.projected.single { it.id == id }.revision == old.projected.single { it.id == id }.revision + added) { "来源修订与续记数量不一致" }
-                for (key in listOf("playLog", "scoringEvents")) require(newState.getValue(key).jsonArray.take(oldState.getValue(key).jsonArray.size) == oldState.getValue(key).jsonArray.toList()) { "来源逐球历史被改写" }
+                val target = next.projected.single { it.id == id }
+                var prior = old.projected.single { it.id == id }
+                val revisions = target.historyRevisions
+                require(revisions.take(prior.historyRevisions.size) == prior.historyRevisions) { "来源原有更正记录被改写" }
+                // Reconstruct each intermediate journal in chronological order. The next correction
+                // stores the full journal that existed just before it, including intervening appends.
+                fun extend(records: List<RecordedCommand>) {
+                    require(records.take(prior.journal.size) == prior.journal) { "来源操作被改写或删除" }
+                    for (record in records.drop(prior.journal.size)) {
+                        require(++additions <= 10_000) { "来源续记过多，暂不能安全恢复" }
+                        expected = expected.appendCommand(id, record.command, record.id)
+                    }
+                    prior = expected.projected.single { it.id == id }
+                }
+                for (i in prior.historyRevisions.size until revisions.size) {
+                    val edit = revisions[i]
+                    extend(edit.previousRecords)
+                    val applied = (revisions.getOrNull(i + 1)?.previousRecords ?: target.journal).take(prior.journal.size)
+                    require(applied.map { it.id } == prior.journal.map { it.id }) { "更正改变了来源操作身份" }
+                    val index = applied.indices.singleOrNull { applied[it].command != prior.journal[it].command }
+                    require(index != null && ++additions <= 10_000) { "更正与原始操作不符" }
+                    expected = expected.correct(id, index, applied[index].command, edit.reason, edit.id, edit.at)
+                    prior = expected.projected.single { it.id == id }
+                }
+                extend(target.journal)
+                require(target.revision == prior.revision) { "来源修订与续记数量不一致" }
             }
             require(additions > 0) { "未续记的来源文件被重新编码或改写" }
             require(expected.inspection.snapshot == next.inspection.snapshot) { "来源续记与独立转换结果不一致" }

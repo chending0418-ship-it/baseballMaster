@@ -46,8 +46,10 @@ internal class AndroidLive(context: Context,private val local: GameRepository,pr
     fun close(id: String) {scope.launch {mutex.withLock {execute {coordinator.close(id)}};requestSync()}}
     fun retry(id: String) {scope.launch {mutex.withLock {execute {coordinator.retry(id)}};requestSync()}}
     // Merging must never reuse a surviving credential, or close another game's broadcast.
-    internal suspend fun checkMergeBindings(ids: Set<String>) = mutex.withLock {
+    // Acquire the live lock before Room, in the same order as synchronize().
+    internal suspend fun <T> withMergeBindings(ids: Set<String>, block: suspend () -> T): T = mutex.withLock {
         checkNoLiveBinding(coordinator.bindings(), ids)
+        block()
     }
 
     suspend fun prepareForRestore() = withContext(Dispatchers.IO) {coordinator.prepareForRestore()}

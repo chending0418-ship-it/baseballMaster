@@ -82,7 +82,6 @@ internal fun Command.validateActions(game: Game) {
     if (hasRunnerPitch) require(wasThrown && runnerKind in setOf("defensiveErrorAdvance", "passedBall",
         "wildPitch", "stolenBase", "delayedSteal", "doubleSteal")) { "该跑垒类型不能补入投球" }
     if (followUps.isEmpty()) return
-    require(game.appleSourceID == null) { "当前 iOS 来源暂不支持写回同球连续动作，原记录未修改" }
     val initial = requireNotNull(decisions) { "请先确认最初的跑者去向" }
     require(initial.all { it.origin in 0..3 }) { "请核对起始垒位" }
     val pickoff = runnerKind == "defensiveErrorAdvance"

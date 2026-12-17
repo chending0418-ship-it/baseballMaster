@@ -199,7 +199,7 @@ internal fun PlayEditor(
                 ProductArrivalSummary(arrival)
                 productCauses(game, arrival).forEach { cause ->
                     ProductActionRow(cause.title, cause.detail, tag = "cause-${cause.outcome.name}", enabled = !busy) { choose(cause.outcome) }
-                    if (cause.outcome.isHit && game.appleSourceID == null && arrival > 1) {
+                    if (cause.outcome.isHit && arrival > 1) {
                         ProductActionRow("安打后继续进垒", "保留安打，另记失误、借传或触杀", tag = "cause-hit-follow-up", enabled = !busy) {
                             val hit = Command("play", outcome = Outcome.single, decisions = MatchEngine.suggested(game, Outcome.single))
                             update { hit.startFollowUp(arrival) }
@@ -207,7 +207,7 @@ internal fun PlayEditor(
                         }
                     }
                 }
-                if (arrival == -1 && game.appleSourceID == null) {
+                if (arrival == -1) {
                     ProductActionRow("安打后抢垒出局", "保留安打，补记触杀路线", tag = "cause-hit-out", enabled = !busy) {
                         update { Command("play", outcome = Outcome.single, decisions = MatchEngine.suggested(game, Outcome.single)).startFollowUp(-1) }
                         stage = "review"
@@ -261,7 +261,7 @@ internal fun PlayEditor(
                 ProductAuxiliaryAction("结果待确认", "process-pending-outcome") { choose(Outcome.other) }
             }
             "contact" -> {
-                if (!requiresProReview && !contactFromReview && game.appleSourceID == null &&
+                if (!requiresProReview && !contactFromReview &&
                     cmd.outcome in listOf(Outcome.single, Outcome.double, Outcome.triple)) {
                     ProductAuxiliaryAction("安打后继续进垒或出局", "contact-follow-up") {
                         update { it.startFollowUp() }
