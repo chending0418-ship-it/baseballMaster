@@ -11,6 +11,9 @@ tasks.test { systemProperty("parity.fixtures", rootProject.file("../contracts/fi
 
 // Generated wire files are validation artifacts, never reference-fixture replacements.
 tasks.test {
+    providers.environmentVariable("BM_IOS_FIXTURES").orNull?.takeIf { it.isNotBlank() }?.let {
+        inputs.dir(file(it))
+    }
     systemProperty("wire.output", rootProject.file("../output/validation/android/an04-wire-exchange/kotlin").absolutePath)
     outputs.dir(rootProject.file("../output/validation/android/an04-wire-exchange/kotlin"))
     exclude("**/AppleSwiftWireReturnTest.class")

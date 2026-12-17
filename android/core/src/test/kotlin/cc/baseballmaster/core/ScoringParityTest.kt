@@ -7,6 +7,8 @@ import org.junit.Test
 
 /** Expected values are exported by a real XCTest run of the iOS GameStore. */
 class ScoringParityTest {
+    // These frozen iOS fixtures predate the half-inning reconstruction.
+    // Replaying their unversioned commands must reproduce the recorded ruling.
     @Test
     fun historyCorrectionsAndInterruptionMatchIOS() {
         val fixtures =
@@ -71,7 +73,7 @@ class ScoringParityTest {
                                 game,
                                 GameJson.decodeFromJsonElement<Command>(command)
                                     .copy(at = (index + 1) * 1000L),
-                                "$index",
+                                "$index", preserveVersion = true,
                             )
                     }
                 val actual =
@@ -176,7 +178,7 @@ class ScoringParityTest {
                 val step = e.jsonObject
                 var c = GameJson.decodeFromJsonElement<Command>(step.getValue("command"))
                 if (c.kind in listOf("runner", "violation")) c = c.copy(decisions = null)
-                game = MatchEngine.apply(game, c.copy(at = (i + 1) * 1000L), "${file.name}-$i")
+                game = MatchEngine.apply(game, c.copy(at = (i + 1) * 1000L), "${file.name}-$i", preserveVersion = true)
                 for ((key, value) in step.getValue("expected").jsonObject) assertEquals(
                     "${file.name}: $i ${c.kind}: $key",
                     value,
@@ -205,7 +207,7 @@ class ScoringParityTest {
                 var c = GameJson.decodeFromJsonElement<Command>(step.getValue("command"))
                 if (c.kind == "review") c = c.copy(eventID = game.entries[c.position!!].id)
                 game =
-                    MatchEngine.apply(game, c.copy(at = (index + 1) * 1000L), "${file.name}-$index")
+                    MatchEngine.apply(game, c.copy(at = (index + 1) * 1000L), "${file.name}-$index", preserveVersion = true)
                 for ((key, value) in step.getValue("expected").jsonObject) assertEquals(
                     "${file.name}: $index ${c.kind}: $key",
                     value,
@@ -249,7 +251,7 @@ class ScoringParityTest {
                                 MatchEngine.apply(
                                     game,
                                     command.copy(at = 1000L * (index + 1)),
-                                    "${file.name}-$index",
+                                    "${file.name}-$index", preserveVersion = true,
                                 )
                         }
                     check(

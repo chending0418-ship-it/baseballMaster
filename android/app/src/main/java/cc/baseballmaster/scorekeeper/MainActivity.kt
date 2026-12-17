@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
 
 class ScorekeeperViewModel(application: Application, private val saved: SavedStateHandle) :
     AndroidViewModel(application) {
-    private val database = LocalDatabase.open(application)
+    private val database = LocalDatabase.forApplication(application)
     private val repository: GameRepository = GameRepository(database, publishedSchedule = { game ->
         !game.practice && (game.scheduledAt != null || game.isScheduled) && sharing.state().schedulePublications.values.any {
             it.local && it.sourceID.equals(game.id, true)
@@ -589,6 +589,33 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         done()
     }
 
+    internal suspend fun previewDeviceMerge(bytes: ByteArray, choices: Map<String, String> = emptyMap()) = withContext(Dispatchers.IO) {
+        check(!recoveryRequired && !loading && skippedTeams + skippedGames == 0) { "请先核对本机资料" }
+        TeamArchiveRoomStore.checkLegacyForMerge(repository, getApplication())
+        repository.previewDeviceMerge(bytes, currentTeamID, openedGameID, choices)
+    }
+
+    internal suspend fun mergeDeviceBackup(
+        bytes: ByteArray, preview: DeviceMergePreview, selected: Set<String>, confirmed: Set<String>,
+    ) =
+        withContext(Dispatchers.IO) {
+            check(!recoveryRequired && !loading && skippedTeams + skippedGames == 0) { "请先核对本机资料" }
+            TeamArchiveRoomStore.checkLegacyForMerge(repository, getApplication())
+            fun checkContext() {
+                if (selected.any { it.equals(historyDraft?.gameID, true) || it.equals(scoringTaskSource?.id, true) })
+                    throw MergeBlocked("请先退出所选比赛并处理纠错草稿，再重新预览。")
+            }
+            checkContext()
+            live.withMergeBindings(preview.gameIDs(selected)) {
+                repository.mergeDeviceBackup(bytes, currentTeamID, preview, selected, getApplication<Application>().noBackupFilesDir,
+                    confirmed = confirmed, activeGameID = { openedGameID },
+                    protectBroadcasts = {
+                        checkContext()
+                        fixedBroadcast.protectMergedGames(it)
+                    })
+            }
+        }
+
     internal suspend fun deviceBackupBytes(): ByteArray = withContext(Dispatchers.IO) {
         repository.migrateLegacyTeamArchives(getApplication())
         repository.exportDeviceBackup(currentTeamID)
@@ -770,6 +797,8 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         historyDraft = draft
         historyDraftLoadedFor = game.id
         historyDraftSaved = false
+        // Apple drafts are kept in this session. The committed edit and source bytes are saved atomically.
+        if (game.appleSourceID != null) return
         viewModelScope.launch {
             try {
                 historyMutex.withLock { if (!game.practice) repository.saveCorrectionDraft(draft) }
@@ -835,10 +864,6 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         open(created.id)
         done()
         if (publishSchedule) updateTeamSchedule(created, requireNotNull(created.scheduledAt), created.scheduleVenue.orEmpty())
-    }
-
-    override fun onCleared() {
-        database.close()
     }
 }
 

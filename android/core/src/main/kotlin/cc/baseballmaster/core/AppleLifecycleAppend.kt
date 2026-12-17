@@ -48,6 +48,7 @@ internal object AppleLifecycleAppend {
     fun append(bytes: ByteArray, gameID: String, command: Command, operationID: String): ByteArray {
         val id = appleUUID(operationID)
         require(command.at > 0 && command == when(command.kind) {
+            "decision" -> Command("decision",flag=command.flag,at=command.at)
             "finish" -> Command("finish",text=command.text,at=command.at)
             "suspend" -> { require(command.text in setOf("", "suspended")); Command("suspend",text=command.text,at=command.at) }
             "note" -> Command("note",text=command.text,at=command.at)
@@ -92,17 +93,30 @@ internal object AppleLifecycleAppend {
         require(listOf(id,eventID.lowercase(),logID.lowercase()).distinct().size==3 &&
             listOf(id,eventID.lowercase(),logID.lowercase()).none {it in occupied}) { "来源操作编号重复，原文件未修改" }
         require(command.kind!="reopen" || state.optional("canResumePrecisely")?.jsonPrimitive?.boolean==true) { "旧比赛恢复阶段需独立核对" }
-        require(!game.halfEndedAwaitingDecision || command.kind!="reopen") { "此恢复会换边，须使用完整局面写入" }
+        if (game.halfEndedAwaitingDecision && command.kind == "reopen")
+            require(game.endReason == "walkOff") { "此恢复会换边，须使用完整局面写入" }
         if(command.kind=="clock") {
             require(command.text in setOf("start","resume","pause")) { "时钟显示切换尚未支持来源写入" }
             require(command.text!="pause" || game.clockRunningSince!=null) { "比赛计时已经暂停" }
             require(game.clockRunningSince!=null || (state.optional("clockElapsedSeconds")?.jsonPrimitive?.content?.toBigDecimal() ?: BigDecimal.ZERO)>BigDecimal.ZERO) { "首次开赛须使用完整开赛写入" }
         }
+        require(command.kind != "decision" || game.pendingDecision == "walkOff" &&
+            state.optional("pendingDecision") == JsonPrimitive("walkOff")) { "再见分确认与原始局面不符" }
         val next=MatchEngine.apply(game,command,id)
-        var updated=state
+        var updated=JsonObject(state - "earnedRunHalf")
         fun setState(key:String,value:JsonElement) {updated=JsonObject(updated+(key to value))}
         fun remove(vararg keys:String) {updated=JsonObject(updated-keys.toSet())}
         val (title,notation,category)=when(command.kind) {
+            "decision" -> {
+                remove("pendingDecision")
+                setState("dismissedWalkOffHalf", JsonPrimitive(game.halfKey))
+                if (command.flag) {
+                    setState("isFinal",JsonPrimitive(true)); setState("endedAt",date(command.at))
+                    setState("endReason",JsonPrimitive(reasons.getValue("walkOff")))
+                    setState("canResumePrecisely",JsonPrimitive(true))
+                }
+                Triple(if (command.flag) "再见分确认，比赛结束" else "继续比赛", if (command.flag) "END" else "DECISION", "game")
+            }
             "finish" -> {
                 val reason=reasons[command.text] ?: throw IllegalArgumentException("结束原因尚未支持")
                 setState("isFinal",JsonPrimitive(true));setState("endedAt",date(command.at));setState("endReason",JsonPrimitive(reason))
@@ -119,10 +133,33 @@ internal object AppleLifecycleAppend {
             else -> if(command.text=="pause") Triple("比赛计时暂停","PAUSE","clock")
                 else Triple("比赛计时继续","RESUME","clock")
         }
+        if (next.isTop != game.isTop || next.inning != game.inning) {
+            require(game.halfEndedAwaitingDecision && command.kind in setOf("decision", "reopen") &&
+                !next.isFinal && !next.halfEndedAwaitingDecision && next.pendingDecision == null)
+            val projection = AppleExportPrototype.state(next)
+            for (key in listOf("inning", "isTop", "outs", "balls", "strikes", "homeRunsByInning", "awayRunsByInning",
+                "baseRunners", "automaticRunnerIDs", "runnerPitcherIDs", "unearnedRunnerIDs", "plateAppearancePitchCount",
+                "extraFoulUsed")) setState(key, projection.getValue(key))
+            remove("halfEndedAwaitingDecision", "runnerPitcherIDs", "unearnedRunnerIDs", "walkResponsiblePitcherID", "strikeoutResponsibleBatterID")
+            val prior = state.getValue("currentPlateAppearanceID")
+            val appearanceID = stable(id, "nextAppearance")
+            require(appearanceID.lowercase() !in occupied)
+            val appearances = state.getValue("plateAppearances").jsonArray.map { raw ->
+                val row = raw.jsonObject
+                if (row["id"] == prior) JsonObject(row + ("interrupted" to JsonPrimitive(true))) else row
+            }
+            val appearance = buildJsonObject {
+                put("id", appearanceID); put("inning", next.inning); put("isTop", next.isTop)
+                put("batterIDs", JsonArray(listOf(JsonPrimitive(next.batter.id.uppercase()))))
+                put("completed", false); put("interrupted", false)
+            }
+            setState("plateAppearances", JsonArray(appearances + appearance))
+            setState("currentPlateAppearanceID", JsonPrimitive(appearanceID))
+        }
         if(command.kind!="note") {
             // Source Date/TimeInterval values can carry fractions of a millisecond.
             // Freeze using their decimal wire values, not the millisecond UI projection.
-            val freezes=command.kind in setOf("finish","suspend") || command.kind=="clock" && command.text=="pause"
+            val freezes=command.kind in setOf("finish","suspend") || command.kind=="decision" && command.flag || command.kind=="clock" && command.text=="pause"
             if(freezes) state.optional("clockRunningSince")?.let {running ->
                 val accumulated=(state.optional("clockElapsedSeconds")?.jsonPrimitive?.content?.toBigDecimal() ?: BigDecimal.ZERO).max(BigDecimal.ZERO)
                 val elapsed=(date(command.at).content.toBigDecimal()-running.jsonPrimitive.content.toBigDecimal()).max(BigDecimal.ZERO)
@@ -142,7 +179,7 @@ internal object AppleLifecycleAppend {
             put("id",id.uppercase());put("command",AppleHistoryCommandCodec.encodeForJournal(command,game,next,emptyList()))
             put("context",context(state));put("timestamp",date(command.at));put("title",title)
             put("eventIDs",JsonArray(listOf(JsonPrimitive(eventID))));put("logIDs",JsonArray(listOf(JsonPrimitive(logID))))
-            state.optional("currentPlateAppearanceID")?.let {put("nextAppearanceID",it)}
+            updated.optional("currentPlateAppearanceID")?.let {put("nextAppearanceID",it)}
             put("inserted",false);put("edited",false);put("acceptsNewContext",false);put("errors",JsonArray(emptyList()))
         }
         setState("playLog",JsonArray(state.getValue("playLog").jsonArray+log))
