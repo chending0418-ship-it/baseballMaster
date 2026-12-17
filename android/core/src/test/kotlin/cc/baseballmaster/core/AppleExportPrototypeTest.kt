@@ -8,7 +8,7 @@ import org.junit.Test
 class AppleExportPrototypeTest {
     /** Historical decoder fixtures stay immutable. Compare every previous wire field while
      * separately checking the new pitch-count and deterministic appearance identity fields. */
-    private fun assertPreviousWireFieldsUnchanged(oldBytes: ByteArray, bytes: ByteArray, pitches: Int) {
+    private fun assertPreviousWireFieldsUnchanged(oldBytes: ByteArray, bytes: ByteArray, pitches: Int, legacy: Boolean = false) {
         val old = AppleBackupEnvelope.inspect(oldBytes).snapshot
         val actual = AppleBackupEnvelope.inspect(bytes).snapshot
         val game = actual.getValue("games").jsonArray.single().jsonObject
@@ -23,7 +23,9 @@ class AppleExportPrototypeTest {
         assertTrue(checkpoint.getValue("currentPlateAppearanceID") in appearanceIDs)
         val operations = history.getValue("operations").jsonArray.map { raw ->
             assertTrue(raw.jsonObject.getValue("nextAppearanceID") in appearanceIDs)
-            JsonObject(raw.jsonObject - "nextAppearanceID")
+            val scoring = raw.jsonObject.getValue("command").jsonObject.keys.single() in setOf("play", "runner", "pitch")
+            if (legacy) assertFalse("earnedRunVersion" in raw.jsonObject) else if (scoring) assertEquals(JsonPrimitive(1), raw.jsonObject.getValue("earnedRunVersion"))
+            JsonObject(raw.jsonObject - "nextAppearanceID" - "earnedRunVersion")
         }
         val normalizedHistory = JsonObject(history + mapOf("checkpoint" to oldHistory.getValue("checkpoint"), "operations" to JsonArray(operations)))
         val normalizedState = JsonObject(state - "plateAppearancePitchCount" + ("historyJournal" to normalizedHistory))
@@ -38,7 +40,7 @@ class AppleExportPrototypeTest {
         val game = AppleReplayPrototype.replay(source.getValue("storedGame").jsonObject)
         val bytes = AppleExportPrototype.encode(game)
         val fixture = File(root, "ios-android-runner-detail-prototype.bmbackup")
-        assertPreviousWireFieldsUnchanged(fixture.readBytes(), bytes, game.appearancePitches)
+        assertPreviousWireFieldsUnchanged(fixture.readBytes(), bytes, game.appearancePitches, legacy = true)
     }
     @Test fun producesComplexSyntheticGameForIOSVerification() {
         fun team(prefix: String, name: String, opponent: Boolean): Team = Team("$prefix-0000-0000-0000-000000000000", name,

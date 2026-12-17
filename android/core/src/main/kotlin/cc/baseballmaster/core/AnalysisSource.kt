@@ -48,12 +48,17 @@ data class AnalysisSituation internal constructor(
     val pending: Boolean,
 ) {
     val importance: Int get() {
+        if (pending) return -1
         val homeRun = if (kind == "HR") 7 else 0
         val before = beforeScore ?: return homeRun
         val after = afterScore ?: return homeRun
         val leadChanged = (before[0] - before[1]).compareTo(0) != (after[0] - after[1]).compareTo(0)
         val scored = (after.sum() - before.sum()).coerceAtLeast(0)
-        return (if (leadChanged) 12 else 0) + scored * 5 + homeRun + (if (kind in setOf("DP", "TP")) 5 else 0)
+        val scoringPositionOut = scored == 0 && ((this.before?.getOrNull(3) ?: 0) and 6) != 0 &&
+            kotlin.math.abs(before[0] - before[1]) <= 2 &&
+            kind in setOf("K", "K-BUNT", "GO", "FO", "LO", "FF", "IF", "DP", "TP", "CS", "TAG")
+        return (if (leadChanged) 12 else 0) + scored * 5 + homeRun +
+            (if (scoringPositionOut) 6 else 0) + (if (kind in setOf("DP", "TP")) 5 else 0)
     }
 }
 
@@ -77,13 +82,14 @@ class AnalysisSource private constructor(
     val metrics: List<Pair<String, String>>,
     val names: Map<String, String>,
     val teamNames: List<String>,
+    val postgame: PostgameTarget? = null,
 ) {
     val id: String = UUID.randomUUID().toString()
 
     fun display(text: String): String = analysisSpacing(aliasPattern.replace(text) { names[it.value] ?: "球员" })
 
     companion object {
-        fun single(game: Game): AnalysisSource {
+        fun single(game: Game, target: PostgameTarget = PostgameTarget(game.id)): AnalysisSource {
             require(game.isFinal && !game.practice && !game.isScheduled) { "只能分析已结束的比赛。" }
             val aliases = linkedMapOf<String, String>()
             val labels = linkedMapOf<String, String>()
@@ -111,8 +117,19 @@ class AnalysisSource private constructor(
                 listOf("比分（客 / 主）" to "${game.awayRuns} / ${game.homeRuns}",
                     "安打 H（客 / 主）" to "${game.awayHits} / ${game.homeHits}",
                     "失误 E（客 / 主）" to "${game.awayErrors} / ${game.homeErrors}"),
-                labels, listOf(game.away.shortName, game.home.shortName),
+                labels, listOf(game.away.shortName, game.home.shortName), target,
             )
+        }
+
+        fun saved(snapshot: PostgameSnapshot, target: PostgameTarget): AnalysisSource {
+            val input = snapshot.input
+            val totals = input.games.singleOrNull()?.totals
+            if (input.scope != AnalysisScope.single || totals == null || totals.size != 6 || snapshot.teamNames.size != 2 ||
+                input.players.any { it.batting.size != 11 || it.id !in snapshot.names }) throw AnalysisInvalidReport()
+            val (away, home) = snapshot.teamNames
+            return AnalysisSource(input, analysisSpacing("$away ${totals[0]}–${totals[3]} $home"), snapshot.subtitle,
+                listOf("比分（客 / 主）" to "${totals[0]} / ${totals[3]}", "安打 H（客 / 主）" to "${totals[1]} / ${totals[4]}",
+                    "失误 E（客 / 主）" to "${totals[2]} / ${totals[5]}"), snapshot.names, snapshot.teamNames, target)
         }
 
         fun season(team: Team, year: Int, summary: SeasonStatistics, filtered: Boolean): AnalysisSource {

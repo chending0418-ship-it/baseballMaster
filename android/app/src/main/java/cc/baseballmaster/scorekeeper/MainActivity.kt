@@ -69,6 +69,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cc.baseballmaster.core.*
 import kotlin.math.*
@@ -87,15 +88,41 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val screenModel get() = ViewModelProvider(this)[ScorekeeperViewModel::class.java]
+    private var unlocked = false
+    private var started = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        receiveServiceIntent(intent)
-        setContent { BaseballTheme(screenModel.appAppearance) { PortraitViewport("portrait-app") { AndroidLaunchContainer(screenModel) {ScorekeeperApp(screenModel)} } } }
+        prepareLocalData()
     }
-    override fun onNewIntent(intent: Intent) {super.onNewIntent(intent);setIntent(intent);receiveServiceIntent(intent)}
-    override fun onStart() {super.onStart();screenModel.setLiveForeground(true)}
-    override fun onStop() {screenModel.setLiveForeground(false);super.onStop()}
+
+    private fun prepareLocalData() {
+        setContent { BaseballTheme { Surface(Modifier.fillMaxSize()) {
+            Box(contentAlignment = Alignment.Center) { Text("正在检查并保护本机资料…") }
+        } } }
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { RecoveryArchive.prepare(application) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                setContent { BaseballTheme { RecoveryBlocked { prepareLocalData() } } }
+                return@launch
+            }
+            unlocked = true
+            receiveServiceIntent(intent)
+            if (started) screenModel.setLiveForeground(true)
+            setContent { BaseballTheme(screenModel.appAppearance) { PortraitViewport("portrait-app") { AndroidLaunchContainer(screenModel) {ScorekeeperApp(screenModel)} } } }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (unlocked) receiveServiceIntent(intent)
+    }
+    override fun onStart() {super.onStart(); started = true; if (unlocked) screenModel.setLiveForeground(true)}
+    override fun onStop() {started = false; if (unlocked) screenModel.setLiveForeground(false); super.onStop()}
     private fun receiveServiceIntent(source: Intent) {
         val value=source.dataString;source.data=null
         if(source.action==Intent.ACTION_VIEW && value!=null) screenModel.receiveTeamLink(value)
@@ -104,8 +131,27 @@ class MainActivity : ComponentActivity() {
 
 class ScorekeeperViewModel(application: Application, private val saved: SavedStateHandle) :
     AndroidViewModel(application) {
-    private val database = LocalDatabase.open(application)
-    private val repository = GameRepository(database)
+    private val database = LocalDatabase.forApplication(application)
+    private val repository: GameRepository = GameRepository(database, publishedSchedule = { game ->
+        !game.practice && (game.scheduledAt != null || game.isScheduled) && sharing.state().schedulePublications.values.any {
+            it.local && it.sourceID.equals(game.id, true)
+        } || scheduleNotice(game) != null
+    }, writerIdentity = { sharing.session.snapshot() })
+    internal val scheduleWriter by lazy { ScheduleWriter(database,sharing.session) }
+    internal var recordingSchedule by mutableStateOf<TeamScheduleNotice?>(null)
+    internal var lineupReview by mutableStateOf<ScheduleLineupReview?>(null)
+    internal var scheduleSyncIssue by mutableStateOf<String?>(null)
+    internal suspend fun enterWriter(notice: TeamScheduleNotice) {
+        val game = withContext(Dispatchers.IO) { scheduleWriter.enter(notice) }
+        val ready = withContext(Dispatchers.IO) { sharing.session.scoringDetail(notice,false) }
+        if (!ready.access.openingConfirmed && (ready.access.lineup == null || ready.access.openingReady)) {
+            withContext(Dispatchers.IO) { scheduleWriter.confirm(notice) }
+        } else if (!ready.access.openingConfirmed) return
+        lineupReview = null
+        recordingSchedule = notice
+        scheduleSyncIssue = null
+        open(game.id)
+    }
     internal val live by lazy {AndroidLive(application,repository,viewModelScope) {recoveryRequired || loading}}
     /** Recording task snapshots contain the full journal and must never enter the Activity Bundle. */
     internal var scoringTaskSource by mutableStateOf<Game?>(null)
@@ -136,7 +182,9 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
     internal var analysisPreparation by mutableStateOf<Deferred<AnalysisSource>?>(null)
         private set
 
-    internal fun openGameAnalysis(game: Game) = prepareAnalysis { AnalysisSource.single(game) }
+    internal fun openGameAnalysis(game: Game) = prepareAnalysis {
+        AnalysisSource.single(game, sharing.session.snapshot().postgameTarget(game))
+    }
 
     internal fun openSeasonAnalysis(team: Team, year: Int, statistics: SeasonStatistics, filtered: Boolean) =
         prepareAnalysis { AnalysisSource.season(team, year, statistics, filtered) }
@@ -166,6 +214,8 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
 
     internal fun schedulePublication(game: Game) = scheduleFeed.publications[game.id.lowercase()]
     internal fun scheduleNotice(game: Game) = latestLocalScheduleNotice(game, scheduleFeed)
+    internal fun isSharedSchedule(game: Game) = game.publishedScheduleTeamID != null ||
+        schedulePublication(game) != null || scheduleNotice(game) != null
     internal fun scheduleIssue(key: String) = scheduleProblem?.takeIf { it.first == key }?.second
     internal fun canManageRemoteSchedule(notice: TeamScheduleNotice) =
         scheduleFeed.memberships.any { it.id.equals(notice.teamID, true) && it.role == TeamRole.admin }
@@ -392,6 +442,10 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
     var loading by mutableStateOf(true)
         private set
 
+    internal var skippedTeams by mutableStateOf(0)
+        private set
+    internal var skippedGames by mutableStateOf(0)
+        private set
     var recoveryRequired by mutableStateOf(false)
         private set
 
@@ -455,24 +509,42 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
             try {incomingTeamLink=sharing.state().incomingLinks.firstOrNull()}
             catch(_: Exception) {error="共享链接暂时无法读取，本机比赛仍可使用；请保留原链接与本机资料。"}
         }}
+        observeLocalData()
+        // Credential creation is isolated from scoring and never contacts a service.
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { CredentialVault(application).secret() } }
+        }
+    }
+
+    internal fun retryReading() {
+        if (loading || !recoveryRequired) return
+        loading = true
+        observeLocalData()
+    }
+
+    private fun observeLocalData() {
         viewModelScope.launch {
             val snapshots = GameSnapshotDecoder()
             combine(repository.teams, repository.games) { teams, games ->
-                    teams.map { GameJson.decodeFromString<Team>(it.payload) } to snapshots.decode(games)
+                    snapshots.snapshot(teams, games)
                 }
                 .flowOn(Dispatchers.Default)
                 .catch {
                     recoveryRequired = true
                     loading = false
                     live.requestSync()
-                    error = "本机资料暂时无法读取，原始数据已保留。请保留此设备上的资料并联系支持。"
+
                 }
-                .collect { (newTeams, newGames) ->
+                .collect { (newTeams, newGames, badTeams, badGames) ->
+                    skippedTeams = badTeams
+                    skippedGames = badGames
+                    recoveryRequired = false
+                    if (openedGameID != null && practiceGame == null && newGames.none { it.id == openedGameID }) open(null)
                     rosters = newTeams
                     teams = newTeams.filter {
                         !it.isOpponent && !it.archived && it.source == "local"
                     }
-                    if (teams.none { it.id == currentTeamID })
+                    if (badTeams == 0 && teams.none { it.id == currentTeamID })
                         rememberCurrentTeam(teams.firstOrNull()?.id)
                     games = newGames.map { next ->
                         games.firstOrNull { it.id == next.id && it.revision > next.revision }
@@ -482,13 +554,10 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
                     live.requestSync()
                 }
         }
-        // Credential creation is isolated from scoring and never contacts a service.
-        viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { CredentialVault(application).secret() } }
-        }
     }
 
     fun open(id: String?) {
+        if (id == null || recordingSchedule?.id?.equals(id,true) == false) recordingSchedule = null
         openedGameID = id
         saved["openedGameID"] = id
     }
@@ -519,6 +588,33 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         repository.createTeam(name, roster, opponent)
         done()
     }
+
+    internal suspend fun previewDeviceMerge(bytes: ByteArray, choices: Map<String, String> = emptyMap()) = withContext(Dispatchers.IO) {
+        check(!recoveryRequired && !loading && skippedTeams + skippedGames == 0) { "请先核对本机资料" }
+        TeamArchiveRoomStore.checkLegacyForMerge(repository, getApplication())
+        repository.previewDeviceMerge(bytes, currentTeamID, openedGameID, choices)
+    }
+
+    internal suspend fun mergeDeviceBackup(
+        bytes: ByteArray, preview: DeviceMergePreview, selected: Set<String>, confirmed: Set<String>,
+    ) =
+        withContext(Dispatchers.IO) {
+            check(!recoveryRequired && !loading && skippedTeams + skippedGames == 0) { "请先核对本机资料" }
+            TeamArchiveRoomStore.checkLegacyForMerge(repository, getApplication())
+            fun checkContext() {
+                if (selected.any { it.equals(historyDraft?.gameID, true) || it.equals(scoringTaskSource?.id, true) })
+                    throw MergeBlocked("请先退出所选比赛并处理纠错草稿，再重新预览。")
+            }
+            checkContext()
+            live.withMergeBindings(preview.gameIDs(selected)) {
+                repository.mergeDeviceBackup(bytes, currentTeamID, preview, selected, getApplication<Application>().noBackupFilesDir,
+                    confirmed = confirmed, activeGameID = { openedGameID },
+                    protectBroadcasts = {
+                        checkContext()
+                        fixedBroadcast.protectMergedGames(it)
+                    })
+            }
+        }
 
     internal suspend fun deviceBackupBytes(): ByteArray = withContext(Dispatchers.IO) {
         repository.migrateLegacyTeamArchives(getApplication())
@@ -701,6 +797,8 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         historyDraft = draft
         historyDraftLoadedFor = game.id
         historyDraftSaved = false
+        // Apple drafts are kept in this session. The committed edit and source bytes are saved atomically.
+        if (game.appleSourceID != null) return
         viewModelScope.launch {
             try {
                 historyMutex.withLock { if (!game.practice) repository.saveCorrectionDraft(draft) }
@@ -766,10 +864,6 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         open(created.id)
         done()
         if (publishSchedule) updateTeamSchedule(created, requireNotNull(created.scheduledAt), created.scheduleVenue.orEmpty())
-    }
-
-    override fun onCleared() {
-        database.close()
     }
 }
 
@@ -880,18 +974,17 @@ fun ScorekeeperApp(model: ScorekeeperViewModel = viewModel()) {
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
-            if (game == null) ProductBottomNavigation(tab) { tab = it }
+            if (game == null && !model.recoveryRequired) Column {
+                RecoveryNotice(model.skippedTeams, model.skippedGames)
+                ProductBottomNavigation(tab) { tab = it }
+            }
         },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
             if (model.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else if (model.recoveryRequired)
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("资料需要恢复", style = MaterialTheme.typography.headlineMedium)
-                    Text(model.error ?: "原始数据已保留，请联系支持。")
-                }
+            else if (model.recoveryRequired) RecoveryBlocked(model::retryReading)
             else if (game != null) {
-                if (game.scheduledSetupPending || game.isScheduled && (
+                if (!game.isFinal && model.isSharedSchedule(game) && model.recordingSchedule?.id?.equals(game.id,true) != true || game.scheduledSetupPending || game.isScheduled && (
                         !game.scheduleVenue.isNullOrBlank() || model.schedulePublication(game) != null || model.scheduleNotice(game) != null ||
                             model.scheduleFeed.teamFor(game.ourTeamID) != null
                     )) PendingScheduleScreen(game, model) { opponent -> createOpponent = opponent; createTeam = true }
@@ -1094,7 +1187,7 @@ private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame
     val feed = model.scheduleFeed
     var scheduleExpiry by remember { mutableLongStateOf(0L) }
     val scheduled = remember(games, feed, scheduleExpiry) { upcomingSchedules(games, feed, System.currentTimeMillis()) }
-    val nextExpiry = scheduled.firstOrNull { it is UpcomingSchedule.Member }?.startsAt
+    val nextExpiry = scheduled.firstOrNull { it is UpcomingSchedule.Member && it.startsAt >= System.currentTimeMillis() }?.startsAt
     LaunchedEffect(nextExpiry) {
         if (nextExpiry != null) {
             var wait = nextExpiry - System.currentTimeMillis()
@@ -1108,9 +1201,9 @@ private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame
     var managedScheduleKey by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedSchedule = scheduled.filterIsInstance<UpcomingSchedule.Member>()
         .firstOrNull { it.notice.key == managedScheduleKey }?.notice
-    val adminSchedule = selectedSchedule?.takeIf(model::canManageRemoteSchedule)
-    LaunchedEffect(managedScheduleKey, adminSchedule, model.scheduleRefreshing) {
-        if (managedScheduleKey != null && adminSchedule == null && !model.scheduleRefreshing) managedScheduleKey = null
+    val viewedSchedule = selectedSchedule
+    LaunchedEffect(managedScheduleKey, viewedSchedule, model.scheduleRefreshing) {
+        if (managedScheduleKey != null && viewedSchedule == null && !model.scheduleRefreshing) managedScheduleKey = null
     }
     val teamRecord = remember(games, team?.id) { HomeSummary.record(games, team?.id).label }
     val update = model.advertisedUpdate
@@ -1165,9 +1258,7 @@ private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame
                     is UpcomingSchedule.Local -> HomeGameRow(entry.game, model, entry.publication, entry.notice)
                     is UpcomingSchedule.Member -> TeamScheduleNoticeRow(
                         entry.notice,
-                        onManage = if (model.canManageRemoteSchedule(entry.notice)) {
-                            { managedScheduleKey = entry.notice.key }
-                        } else null,
+                        onManage = { managedScheduleKey = entry.notice.key },
                     )
                 }
             }
@@ -1197,7 +1288,7 @@ private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame
         }
         else items(completed, key = { "match-${it.id}" }) { HomeGameRow(it, model) }
     }
-    if (adminSchedule != null) RemoteTeamScheduleScreen(adminSchedule, model) { managedScheduleKey = null }
+    if (viewedSchedule != null) RemoteTeamScheduleScreen(viewedSchedule, model) { managedScheduleKey = null }
 }
 
 @Composable
@@ -1549,6 +1640,29 @@ private fun TeamDialog(busy: Boolean, opponent: Boolean, dismiss: () -> Unit, sa
 
 @Composable
 private fun GameScreen(game: Game, model: ScorekeeperViewModel) {
+    val writer = model.recordingSchedule
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(writer?.key, lifecycle, game.revision) {
+        if (writer != null) lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                try {
+                    withContext(Dispatchers.IO) { model.scheduleWriter.sync(writer) }
+                    model.scheduleSyncIssue = null
+                    model.lineupReview = null
+                    if (game.isFinal) break
+                } catch(e: Exception) {
+                    if (e is CancellationException) throw e
+                    model.lineupReview = e as? ScheduleLineupReview
+                    model.scheduleSyncIssue = e.localizedMessage ?: "局面已保存在本机，等待联网同步"
+                    if (withContext(Dispatchers.IO) { model.scheduleWriter.cached(game.id) } == null) {
+                        model.recordingSchedule = null
+                        break
+                    }
+                }
+                delay(1800)
+            }
+        }
+    }
     val wide = LocalWorkbenchWide.current
     var openedOnResults by rememberSaveable(game.id) { mutableStateOf(game.isFinal && !game.practice) }
     LaunchedEffect(game.isFinal) { if (!game.isFinal) openedOnResults = false }
@@ -1569,6 +1683,33 @@ private fun GameScreen(game: Game, model: ScorekeeperViewModel) {
         confirmButton = { TextButton({ val action = PitchAction.valueOf(openingPitch!!); openingPitch = null; model.pitch(action) },
             modifier = Modifier.testTag("confirm-opening-pitch")) { Text("确认开赛") } },
         dismissButton = { TextButton({ openingPitch = null; requestedPanel = "lineup" }) { Text("继续设置阵容") } })
+    val review = model.lineupReview
+    val scope = rememberCoroutineScope()
+    if (writer != null && review != null) {
+        fun resolve(accept: Boolean) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { model.scheduleWriter.sync(writer,
+                        accept=review.proposalID.takeIf { accept }, reject=review.proposalID.takeUnless { accept }) }
+                    model.scheduleSyncIssue = null
+                } catch(e: Exception) {
+                    if (e is CancellationException) throw e
+                    model.scheduleSyncIssue = e.localizedMessage
+                }
+                model.lineupReview = null
+            }
+        }
+        AlertDialog(onDismissRequest={},title={ Text("核对换人时点") },text={ Text(review.message.orEmpty()) },
+            confirmButton={ TextButton({ resolve(true) }) { Text("从当前局面生效") } },
+            dismissButton={ TextButton({ resolve(false) }) { Text("退回重选") } })
+    }
+    if (writer != null && review == null && model.scheduleSyncIssue != null) {
+        var dismissed by remember { mutableStateOf<String?>(null) }
+        val message = model.scheduleSyncIssue
+        if (message != dismissed) AlertDialog(onDismissRequest={ dismissed=message },title={ Text("局面同步") },
+            text={ Text(message.orEmpty()) }, confirmButton={ TextButton({ dismissed=message }) { Text("继续记录") } },
+            dismissButton={ TextButton({ model.recordingSchedule=null }) { Text("查看赛程岗位") } })
+    }
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         ScoringPanels(game, model, requestedPanel, { requestedPanel = "" },
             initialPanel = if (openedOnResults) "results" else "",

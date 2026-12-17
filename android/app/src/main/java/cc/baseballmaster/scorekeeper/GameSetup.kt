@@ -164,6 +164,16 @@ internal fun NewGameDialog(
             }
         }
     }
+    val dhRosterIssue = if (!basicSchedule && rules?.dhEnabled == true && !rules.twoWayEnabled) {
+        fun Team.activeCount() = players.count { !it.archived }
+        if (recordType == "spectator") {
+            StartingDhLineup.rosterIssue(spectatorHome?.activeCount(), spectatorAway?.activeCount())
+        } else {
+            val ours = own?.activeCount()
+            val theirs = previous?.activeCount() ?: roster.takeIf { it.isNotBlank() }?.lineSequence()?.count { it.isNotBlank() }
+            if (ownHome) StartingDhLineup.rosterIssue(ours, theirs) else StartingDhLineup.rosterIssue(theirs, ours)
+        }
+    } else null
     val ready = (if(recordType == "spectator") spectatorAway != null && spectatorHome != null && spectatorAway.id != spectatorHome.id
          else own != null && (previous != null || opponentName.isNotBlank() && (basicSchedule || roster.isNotBlank()))) &&
         (basicSchedule || rules != null) &&
@@ -213,7 +223,7 @@ internal fun NewGameDialog(
     ProductPage(
         title = if(initialSchedule == null) "新比赛" else "赛前设置",
         busy = busy || sourceBusy,
-        actionEnabled = ready,
+        actionEnabled = ready && dhRosterIssue == null,
         actionTag = if (canPublishNow) "publish-team-schedule" else "start-game",
         actionLabel = when {
             canPublishNow -> "发布到球队赛程"
@@ -223,7 +233,9 @@ internal fun NewGameDialog(
         onBack = dismiss,
         modal = false,
         onAction = { submit(canPublishNow) },
-        actionSummary = if (canPublishNow) {
+        actionSummary = if (dhRosterIssue != null) {
+            { Text(dhRosterIssue, Modifier.testTag("setup-dh-roster-issue"), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        } else if (canPublishNow) {
             {
                 OutlinedButton({ submit(false) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("start-game"),
                     enabled = ready && !busy && !sourceBusy, shape = MaterialTheme.shapes.medium) {
@@ -633,12 +645,11 @@ internal fun PendingScheduleScreen(game: Game, model: ScorekeeperViewModel, quic
         title = "比赛安排",
         busy = model.busy || model.scheduleSubmitting,
         onBack = { model.open(null) },
-        actionLabel = if (game.scheduledSetupPending) "赛前设置" else "进入比赛",
+        actionLabel = if (model.isSharedSchedule(game)) "" else if (game.scheduledSetupPending) "赛前设置" else "进入比赛",
         actionTag = if (game.scheduledSetupPending) "configure-pending-schedule" else "activate-scheduled",
         onAction = { if (game.scheduledSetupPending) configuring = true else model.command(Command("activate")) },
         modal = true,
     ) {
-        val publication = model.schedulePublication(game)
         val notice = model.scheduleNotice(game)
         CardBlock {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -661,7 +672,7 @@ internal fun PendingScheduleScreen(game: Game, model: ScorekeeperViewModel, quic
             Text(if(game.isObservation) "观赛记录 · 不计本队战绩" else "本队比赛", fontSize = 13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TeamScheduleControls(game, model)
-        if (game.scheduledSetupPending) {
+        if (game.scheduledSetupPending && !model.isSharedSchedule(game)) {
             Text("双方队伍和时间已保存，开赛前可继续配置名单、规则和阵容。",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             ProductActionRow("管理球队和名单","核对参赛球队的实际球员",tag="pending-manage-rosters",enabled=!model.busy && !model.scheduleSubmitting) {
                 managingOpponent = game.isObservation
@@ -669,7 +680,7 @@ internal fun PendingScheduleScreen(game: Game, model: ScorekeeperViewModel, quic
                 managing = true
             }
         }
-        if (publication == null && notice == null) ProductActionRow("修改预告时间", tag = "pending-edit-time",
+        if (!model.isSharedSchedule(game)) ProductActionRow("修改预告时间", tag = "pending-edit-time",
             enabled = !model.busy && !model.scheduleSubmitting) { dateRevision = game.revision; editingTime = true }
     }
     if(managing) FormPage("管理球队和名单", model.busy, true, "close-scheduled-rosters", "完成", { managing = false }, { managing = false }) {

@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cc.baseballmaster.core.PostgameTarget
 import cc.baseballmaster.core.AnalysisAuthorizationRequired
 import cc.baseballmaster.core.AnalysisInvalidReport
 import cc.baseballmaster.core.AnalysisScopeLimit
@@ -70,17 +72,47 @@ internal fun analysisMessage(error: Exception): String = when (error) {
 }
 
 @Composable
-internal fun AnalysisScreen(source: AnalysisSource, sharing: AndroidTeamSharing, close: () -> Unit) {
+internal fun AnalysisScreen(source: AnalysisSource?, sharing: AndroidTeamSharing, close: () -> Unit,
+    target: PostgameTarget? = source?.postgame, matchTitle: String = source?.title.orEmpty()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val title = source.input.scope.title
-    var requestID by rememberSaveable(source.id) { mutableStateOf(UUID.randomUUID().toString()) }
-    var generating by remember(source.id) { mutableStateOf(false) }
-    var issue by rememberSaveable(source.id) { mutableStateOf<String?>(null) }
-    var pdfPath by rememberSaveable(source.id) { mutableStateOf<String?>(null) }
-    var text by rememberSaveable(source.id) { mutableStateOf<String?>(null) }
+    val title = source?.input?.scope?.title ?: "比赛分析"
+    val screenID = source?.id ?: target?.path
+    var requestID by rememberSaveable(screenID) { mutableStateOf(UUID.randomUUID().toString()) }
+    var generating by remember(screenID) { mutableStateOf(target != null) }
+    var reading by remember(screenID) { mutableStateOf(target != null) }
+    var issue by rememberSaveable(screenID) { mutableStateOf<String?>(null) }
+    var pdfPath by remember(screenID) { mutableStateOf<String?>(null) }
+    var text by remember(screenID) { mutableStateOf<String?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var exportNotice by remember { mutableStateOf<String?>(null) }
+
+    suspend fun load(create: Boolean) {
+        generating = true
+        reading = !create
+        issue = null
+        try {
+            val document = if (target != null) sharing.session.savedAnalysis(target, source, create) else {
+                val local = requireNotNull(source)
+                AnalysisDocument(local, sharing.session.generateAnalysis(local.input, requestID))
+            }
+            if (document != null) {
+                val file = withContext(Dispatchers.IO) { document.write(context) }
+                text = document.plainText()
+                pdfPath = file.path
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            if (failure is AnalysisProviderFailure || failure is TeamServiceFault &&
+                failure.code in setOf("analysis_expired", "analysis_conflict")) requestID = UUID.randomUUID().toString()
+            issue = analysisMessage(failure)
+        } finally {
+            generating = false
+        }
+    }
+
+    LaunchedEffect(screenID) { if (target != null) load(false) }
 
     fun export(action: suspend () -> Unit) {
         if (exporting) return
@@ -120,45 +152,28 @@ internal fun AnalysisScreen(source: AnalysisSource, sharing: AndroidTeamSharing,
     } else {
         ProductPage(title, onBack = close, backLabel = "关闭", backTag = "close-game-analysis", modal = true) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(source.title, Modifier.testTag("game-analysis-source"), style = MaterialTheme.typography.titleMedium,
+                Text(matchTitle, Modifier.testTag("game-analysis-source"), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
-                Text(source.subtitle, Modifier.testTag("game-analysis-scope"), style = MaterialTheme.typography.bodyMedium,
+                Text(source?.subtitle ?: "已结束", Modifier.testTag("game-analysis-scope"), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (generating) {
                 Row(Modifier.testTag("game-analysis-progress"), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text("正在分析比赛…")
+                    Text(if (reading) "正在打开报告…" else "正在分析比赛…")
                 }
             } else {
-                Text("点击生成后，比赛统计、关键局面和球员代号会经球队服务器发送给第三方 AI 服务 V-API。球员姓名留在本机。",
+                val disclosure = when {
+                    target == null -> "球员姓名留在本机。"
+                    target.teamID != null -> "球队服务器保存本场报告，有权查看比赛的球队成员可阅读同一份报告。"
+                    else -> "服务器会为本设备保存报告及展示用的队名和球员姓名。"
+                }
+                Text(disclosure + "生成时，第三方 AI 服务 V-API 只接收比赛统计、关键局面和球员代号。",
                     Modifier.testTag("game-analysis-privacy"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 issue?.let { Text(it, Modifier.testTag("game-analysis-error"), color = MaterialTheme.colorScheme.error) }
-                PrimaryProductButton(if (issue == null) "生成比赛分析" else "重新生成", "generate-game-analysis") {
-                    if (!generating) {
-                        generating = true
-                        issue = null
-                        scope.launch {
-                            try {
-                                val report = sharing.session.generateAnalysis(source.input, requestID)
-                                val document = AnalysisDocument(source, report)
-                                val file = withContext(Dispatchers.IO) { document.write(context) }
-                                text = document.plainText()
-                                pdfPath = file.path
-                            } catch (cancel: CancellationException) {
-                                throw cancel
-                            } catch (failure: Exception) {
-                                if (failure is AnalysisProviderFailure ||
-                                    failure is TeamServiceFault && failure.code in setOf("analysis_expired", "analysis_conflict")) {
-                                    requestID = UUID.randomUUID().toString()
-                                }
-                                issue = analysisMessage(failure)
-                            } finally {
-                                generating = false
-                            }
-                        }
-                    }
+                PrimaryProductButton(if (issue == null) "生成比赛分析" else "重试", "generate-game-analysis") {
+                    if (!generating) scope.launch { load(true) }
                 }
             }
         }

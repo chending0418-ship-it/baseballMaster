@@ -21,6 +21,7 @@ import { inflateSync, gzipSync } from 'node:zlib';
 import { isIP } from 'node:net';
 import { createAdminHandler } from './admin.mjs';
 import { LaunchScreenService, LaunchScreenError } from './launch-screen.mjs';
+import { installPostgameReports, postgameReport } from './postgame-reports.mjs';
 import { createGameAnalysis, gameAnalysisMaxBytes } from './game-analysis.mjs';
 
 export const BASE = '/api/v3';
@@ -102,6 +103,7 @@ export class CollaborationStore {
     this.schedules = new TeamSchedules(this, requireValue);
     this.scheduleScoring = new ScheduleScoring(this, requireValue);
     this.games = new GameService(this, requireValue);
+    installPostgameReports(this.db);
     this.security = new TeamSecurity(this, requireValue);
     this.roster = new RosterService(this, requireValue);
     this.imports = new HistoryImportService(this, requireValue);
@@ -383,7 +385,7 @@ export function createCollaborationServer(options = {}) {
       }
       if(path===BASE+'/capabilities' && req.method==='GET') return reply(200,{protocol:PROTOCOL,matchFormat:2,minimumAppVersion:'3.0',
         capabilities:['schedule-scoring','team-schedules','bulkRosterImport','batted-ball-observation','writer-format-guard','team-roles','match-revisions','writer-handoff','historical-access','device-pairing','management-recovery','roster-years','history-import','player-links','conflict-review','team-lifecycle','portable-archive','credential-rotation','recovery-review',
-          ...(gameAnalysis.available ? ['game-analysis'] : [])]});
+          'postgame-reports', ...(gameAnalysis.available ? ['game-analysis'] : [])]});
       requireValue(store.db.prepare("SELECT value FROM metadata WHERE key='restoreQuarantine'").get()?.value !== '1',503,'recovery_review','服务正在核对恢复资料，请稍后重试；本机记录会保留。');
       const now = store.now();
       // Only a configured local reverse proxy may supply the client address.
@@ -401,7 +403,7 @@ export function createCollaborationServer(options = {}) {
       let body = {};
       if (req.method !== 'GET') {
         requireValue((req.headers['content-type'] ?? '').split(';')[0] === 'application/json', 415, 'content_type', '需要 JSON 资料。');
-        const maxBytes = path === analysisPath ? gameAnalysisMaxBytes : 18 * 1024 * 1024;
+        const maxBytes = path === analysisPath || path.startsWith(analysisPath + '/') ? gameAnalysisMaxBytes : 18 * 1024 * 1024;
         let bytes = 0; const chunks = [];
         for await (const chunk of req) {
           bytes += chunk.length; requireValue(bytes <= maxBytes, 413, 'too_large', '资料超过大小限制。'); chunks.push(chunk);
@@ -447,6 +449,15 @@ export function createCollaborationServer(options = {}) {
       if (path === analysisPath && req.method === 'POST') {
         requireValue(uuid(body.requestID) && Object.keys(body).every(key => ['requestID', 'input'].includes(key)));
         return reply(202, gameAnalysis.start(deviceID, body.requestID.toLowerCase(), body.input));
+      }
+      const savedMatch = /^\/api\/v3\/game-analysis\/(matches|private|draft)\/([a-fA-F0-9-]+)(?:\/([a-fA-F0-9-]+))?$/.exec(path);
+      if (savedMatch && ['POST','GET'].includes(req.method)) {
+        const [,scope,a,b] = savedMatch;
+        const shared = scope === 'matches';
+        requireValue(uuid(a) && (shared ? uuid(b) : !b));
+        const result = postgameReport(store, gameAnalysis, requireValue, deviceID, scope, shared ? a.toLowerCase() : null,
+          (shared ? b : a).toLowerCase(), req.method === 'POST', body);
+        return reply(result.state === 'pending' ? 202 : 200, result);
       }
       if (path.startsWith(analysisPath + '/') && req.method === 'GET') {
         const id = path.slice(analysisPath.length + 1);

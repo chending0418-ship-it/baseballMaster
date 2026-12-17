@@ -1,0 +1,15 @@
+Baseball Scorekeeper 3.2.0 (棒球比赛记录大师)
+Bundle ID com.jasonchen.baseballmaster
+
+The interface is in Simplified Chinese. No sign-in is required for local scorekeeping, practice or backup. Basic and Pro are included recording modes. There are no subscriptions or in-app purchases.
+
+Open 我的 (Profile) → 练习一局 (Practice an Inning) → 基础版 (Basic) → 开始练习一局. Tap 击球进入场内 (Ball in play) and 确认开赛 if prompted. Choose 到一垒, then 一垒安打后因失误继续进垒. Select 右外野手 (right fielder) for the error and 三垒 (third base) for the runner. Tap 确认跑者结果. The scoring log retains both the single and the extra advance. In Pro mode you can mark the contact location and defensive sequence on the field. Practice is temporary and excluded from official statistics.
+
+When setting up a baseball game, enable the designated hitter rule, leave 允许投手兼任 DH (two-way player) off, then tap 下一步：设置阵容 (Set Lineups). The pitcher and the designated hitter can be selected separately.
+
+For file migration, first create a regular local game with fictitious teams outside practice. Use 我的 → 本地数据 → 备份与恢复 (Backup and Restore) → 导出完整备份 (Export Full Backup). Save the backup in Files. Select 合并导入 (Merge Import) and choose the same file to review duplicates without replacing local data. An Android device is optional. No server or login is required for this test. The exported file is not encrypted. Use synthetic data only.
+
+Team sharing, text broadcasts and postgame reports are optional online features. Players can be entered manually. To test a broadcast, start a single-game text broadcast in a regular game and open the shared link in a browser. 本场技术统计 shows individual players' statistics. To test a report, open a finished game's 比赛分析 page, review the disclosure and choose 生成比赛分析. The analysis provider receives game statistics, situations and player codes. The team service stores the report and the names used to display it. Only authorized members can view a shared team's saved report.
+
+Support https://baseballmaster.cc/scorekeeper/support-en.html
+Privacy https://baseballmaster.cc/scorekeeper/privacy-en.html

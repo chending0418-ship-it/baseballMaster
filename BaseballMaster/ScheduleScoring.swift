@@ -317,6 +317,9 @@ extension GameStore {
         if status.access.active && status.access.hasCheckpoint != true && local?.status != .ongoing && !initial.pregame {
             throw TeamServiceError.message("本机缺少完整逐球历史，请回原记录设备继续。")
         }
+        if initial.pregame, let issue = openingDHMessage(initial.state, rules: initial.rules) {
+            throw TeamServiceError.message(issue)
+        }
         try await scoringWrite(key,"start",ScheduleWrite(epoch:status.access.epoch))
         status = try await scoringStatus(key)
         guard status.access.holdsDevice, !status.access.closed, let field = status.frame else {
@@ -326,7 +329,7 @@ extension GameStore {
             struct Checkpoint: Decodable { let game: StoredGame }
             guard let client = teamSharing.service as? TeamServiceClient else { throw TeamServiceError.message("请核对球队服务。") }
             let download: Checkpoint = try await client.request("GET",path:key.path + "/checkpoint",body:Optional<String>.none)
-            var saved = download.game
+            var saved = try BackupGameVersion.restoringHalf(download.game)
             guard saved.id == key.game, saved.status == .ongoing, saved.state.homeTeam.id == field.state.homeTeam.id,
                   saved.state.awayTeam.id == field.state.awayTeam.id else { throw TeamServiceError.message("交接档案与本场不符。") }
             if let local, local.status == .ongoing, local.scheduleReceivedEpoch != status.access.epoch {
@@ -357,6 +360,7 @@ extension GameStore {
         }
         guard field.pregame else { throw TeamServiceError.message("需要先恢复本场完整记录。") }
         let g = field.state
+        if let issue = openingDHMessage(g, rules: field.rules) { throw TeamServiceError.message(issue) }
         guard !g.homeBattingOrderIDs.isEmpty, !g.awayBattingOrderIDs.isEmpty,
               !g.homeTeam.players.isEmpty, !g.awayTeam.players.isEmpty else { throw TeamServiceError.message("请先完成双方先发。") }
         let own = field.isHome ? g.homeTeam : g.awayTeam, other = field.isHome ? g.awayTeam : g.homeTeam

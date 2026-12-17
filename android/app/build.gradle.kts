@@ -12,8 +12,8 @@ android {
         applicationId = "cc.baseballmaster.scorekeeper.preview"
         minSdk = 31
         targetSdk = 37
-        versionCode = providers.gradleProperty("previewVersionCode").orElse("31").get().toInt()
-        versionName = "0.8.5"
+        versionCode = providers.gradleProperty("previewVersionCode").orElse("38").get().toInt()
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
@@ -28,6 +28,10 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../contracts/fixtures/android-parity/backup"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../contracts/fixtures/android-parity/team-archive"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../BaseballMaster/Assets.xcassets/AppIcon.appiconset"))
+    // Synthetic interoperability inputs are optional, and only go into the instrumentation APK.
+    providers.environmentVariable("BM_IOS_FIXTURES").orNull?.takeIf { it.isNotBlank() }?.let {
+        sourceSets.getByName("androidTest").assets.srcDir(file(it))
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -58,6 +62,11 @@ dependencies {
 
 // Pure file-store verification does not need an emulator or Android runtime.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    providers.environmentVariable("BM_IOS_FIXTURES").orNull?.takeIf { it.isNotBlank() }?.let {
+        inputs.dir(file(it))
+        // Regenerate return files when an exchange is requested, even after an ordinary test run.
+        outputs.upToDateWhen { false }
+    }
     maxHeapSize = "2g"
     systemProperty("apple.source.output", rootProject.file("../output/validation/android/an04-source-roundtrip/kotlin").absolutePath)
     outputs.dir(rootProject.file("../output/validation/android/an04-source-roundtrip/kotlin"))

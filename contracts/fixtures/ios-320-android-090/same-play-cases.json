@@ -1,0 +1,1358 @@
+{
+    "source": "Android 0.9.0 synthetic cases, Kotlin only",
+    "home": {
+        "id": "29a0796c-29a9-3967-b75e-18085eb9be28",
+        "name": "主队",
+        "players": [
+            {
+                "id": "477e577d-989b-3b28-98a6-db03742267fa",
+                "name": "主队1",
+                "number": "1",
+                "position": 1
+            },
+            {
+                "id": "2bac3dd3-ea03-33a2-8099-a120ae228e17",
+                "name": "主队2",
+                "number": "2",
+                "position": 2
+            },
+            {
+                "id": "18e1637f-8c85-33d6-930c-f177453483db",
+                "name": "主队3",
+                "number": "3",
+                "position": 3
+            },
+            {
+                "id": "80d6eec9-8b20-3d7a-8e1a-25498b1fb7d0",
+                "name": "主队4",
+                "number": "4",
+                "position": 4
+            },
+            {
+                "id": "45f0eb13-184a-38cb-99f5-b94df4b5f6f2",
+                "name": "主队5",
+                "number": "5",
+                "position": 5
+            },
+            {
+                "id": "a2a98ca2-ff7b-360e-8337-35608f1221a1",
+                "name": "主队6",
+                "number": "6",
+                "position": 6
+            },
+            {
+                "id": "4c3ac35d-37f5-3b97-967e-ecbc05ae5134",
+                "name": "主队7",
+                "number": "7",
+                "position": 7
+            },
+            {
+                "id": "6ca40366-23c6-322c-b309-829cc1c2f7d4",
+                "name": "主队8",
+                "number": "8",
+                "position": 8
+            },
+            {
+                "id": "6fbbfe5f-4b22-3581-8ad3-6b3d1c8e3940",
+                "name": "主队9",
+                "number": "9",
+                "position": 9
+            },
+            {
+                "id": "03c0011d-fcb8-3c22-aec5-1d1ac6410400",
+                "name": "主队10",
+                "number": "10",
+                "position": 1
+            },
+            {
+                "id": "d705c168-ed27-3dd5-99cf-aef7a7d34428",
+                "name": "主队11",
+                "number": "11",
+                "position": 2
+            },
+            {
+                "id": "39824a09-fb2c-3bad-9235-0e7b4e423152",
+                "name": "主队12",
+                "number": "12",
+                "position": 3
+            }
+        ],
+        "isOpponent": true
+    },
+    "away": {
+        "id": "8408401f-ce8a-35b8-a4e4-dc7605a68a3e",
+        "name": "客队",
+        "players": [
+            {
+                "id": "9d909c57-d538-3083-8cab-0be7e065a572",
+                "name": "客队1",
+                "number": "1",
+                "position": 1
+            },
+            {
+                "id": "bed3b648-23db-3b04-96a8-025aefbc8002",
+                "name": "客队2",
+                "number": "2",
+                "position": 2
+            },
+            {
+                "id": "35186bd7-4714-3b5f-8176-c41936842b42",
+                "name": "客队3",
+                "number": "3",
+                "position": 3
+            },
+            {
+                "id": "187f7426-81d3-3b42-ac9d-bc081c6a8bd7",
+                "name": "客队4",
+                "number": "4",
+                "position": 4
+            },
+            {
+                "id": "f14a2149-83d3-3166-b9e4-8d7c70154bc3",
+                "name": "客队5",
+                "number": "5",
+                "position": 5
+            },
+            {
+                "id": "0b448bc9-c7f2-3f60-a68c-ab08ab41931b",
+                "name": "客队6",
+                "number": "6",
+                "position": 6
+            },
+            {
+                "id": "cb38af03-2bec-31a8-8f1a-2b88cd357013",
+                "name": "客队7",
+                "number": "7",
+                "position": 7
+            },
+            {
+                "id": "bd43cfad-2187-3c7d-9aae-ba3adcdeffd9",
+                "name": "客队8",
+                "number": "8",
+                "position": 8
+            },
+            {
+                "id": "d481de5c-0cfd-34d7-ade0-a130694cb72b",
+                "name": "客队9",
+                "number": "9",
+                "position": 9
+            },
+            {
+                "id": "cd82a02a-573e-3975-966a-402cf211b359",
+                "name": "客队10",
+                "number": "10",
+                "position": 1
+            },
+            {
+                "id": "578becd5-8a88-3d1d-acaf-587cf1bb2ec8",
+                "name": "客队11",
+                "number": "11",
+                "position": 2
+            },
+            {
+                "id": "521ccc06-9776-3d4e-9e8a-7971bc036c36",
+                "name": "客队12",
+                "number": "12",
+                "position": 3
+            }
+        ]
+    },
+    "cases": [
+        {
+            "case": "A1",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    null,
+                    "9d909c57-d538-3083-8cab-0be7e065a572",
+                    null
+                ],
+                "batterIndex": 1,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+            "setup": [
+                {
+                    "kind": "play",
+                    "outcome": "double"
+                }
+            ],
+            "command": {
+                "kind": "runner",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 2,
+                        "destination": 3,
+                        "runnerDefense": {
+                            "type": "cc.baseballmaster.core.RunnerDefenseCredit.PassedBall",
+                            "catcherID": "2bac3dd3-ea03-33a2-8099-a120ae228e17"
+                        }
+                    }
+                ],
+                "runnerKind": "passedBall",
+                "followUps": [
+                    {
+                        "kind": "throwingError",
+                        "legs": [
+                            {
+                                "origin": 2,
+                                "from": 3,
+                                "to": 4
+                            }
+                        ],
+                        "route": [
+                            2,
+                            5
+                        ],
+                        "targetBase": 3,
+                        "errorPosition": 2
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 0,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 1,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        null,
+                        null
+                    ],
+                    "batterIndex": 1,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 0,
+                "runDelta": 1,
+                "errorDelta": 1,
+                "hitDelta": 0,
+                "rbiDelta": 0,
+                "defense": {
+                    "2bac3dd3-ea03-33a2-8099-a120ae228e17": {
+                        "errors": 1,
+                        "passedBalls": 1
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 1,
+                        "hits": 1,
+                        "runs": 1,
+                        "pitches": 1,
+                        "strikes": 1
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "runs": 1,
+                        "hits": 1,
+                        "doubles": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 2,
+                        "destination": 4,
+                        "runnerDefense": {
+                            "type": "cc.baseballmaster.core.RunnerDefenseCredit.PassedBall",
+                            "catcherID": "2bac3dd3-ea03-33a2-8099-a120ae228e17"
+                        }
+                    }
+                ],
+                "text": "捕逸 · 捕手 #2 主队2 · #1 客队1 二垒 → 三垒；捕手 #2 主队2传三垒，接应三垒 #5 主队5（2–5）传球失误（E2），#1 客队1 从三垒回本垒得分"
+            }
+        },
+        {
+            "case": "A2",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    null,
+                    "9d909c57-d538-3083-8cab-0be7e065a572",
+                    null
+                ],
+                "batterIndex": 1,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+            "setup": [
+                {
+                    "kind": "play",
+                    "outcome": "double"
+                }
+            ],
+            "command": {
+                "kind": "runner",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 2,
+                        "destination": 3,
+                        "runnerDefense": {
+                            "type": "cc.baseballmaster.core.RunnerDefenseCredit.PassedBall",
+                            "catcherID": "2bac3dd3-ea03-33a2-8099-a120ae228e17"
+                        }
+                    }
+                ],
+                "runnerKind": "passedBall",
+                "followUps": [
+                    {
+                        "kind": "receivingError",
+                        "legs": [
+                            {
+                                "origin": 2,
+                                "from": 3,
+                                "to": 4
+                            }
+                        ],
+                        "route": [
+                            2,
+                            5
+                        ],
+                        "targetBase": 3,
+                        "errorPosition": 5
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 0,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 1,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        null,
+                        null
+                    ],
+                    "batterIndex": 1,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 0,
+                "runDelta": 1,
+                "errorDelta": 1,
+                "hitDelta": 0,
+                "rbiDelta": 0,
+                "defense": {
+                    "45f0eb13-184a-38cb-99f5-b94df4b5f6f2": {
+                        "errors": 1
+                    },
+                    "2bac3dd3-ea03-33a2-8099-a120ae228e17": {
+                        "passedBalls": 1
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 1,
+                        "hits": 1,
+                        "runs": 1,
+                        "pitches": 1,
+                        "strikes": 1
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "runs": 1,
+                        "hits": 1,
+                        "doubles": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 2,
+                        "destination": 4,
+                        "runnerDefense": {
+                            "type": "cc.baseballmaster.core.RunnerDefenseCredit.PassedBall",
+                            "catcherID": "2bac3dd3-ea03-33a2-8099-a120ae228e17"
+                        }
+                    }
+                ],
+                "text": "捕逸 · 捕手 #2 主队2 · #1 客队1 二垒 → 三垒；捕手 #2 主队2传三垒，接应三垒 #5 主队5（2–5）接球失误（E5），#1 客队1 从三垒回本垒得分"
+            }
+        },
+        {
+            "case": "B",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    null,
+                    null,
+                    null
+                ],
+                "batterIndex": 0,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "9d909c57-d538-3083-8cab-0be7e065a572",
+            "setup": [],
+            "command": {
+                "kind": "play",
+                "outcome": "single",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 0,
+                        "destination": 1
+                    }
+                ],
+                "recordingMethod": "traditional",
+                "followUps": [
+                    {
+                        "kind": "fieldingError",
+                        "legs": [
+                            {
+                                "origin": 0,
+                                "from": 1,
+                                "to": 3
+                            }
+                        ],
+                        "errorPosition": 9
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 0,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 0,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        null,
+                        "9d909c57-d538-3083-8cab-0be7e065a572"
+                    ],
+                    "batterIndex": 1,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 1,
+                "runDelta": 0,
+                "errorDelta": 1,
+                "hitDelta": 1,
+                "rbiDelta": 0,
+                "defense": {
+                    "6fbbfe5f-4b22-3581-8ad3-6b3d1c8e3940": {
+                        "errors": 1
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 1,
+                        "hits": 1,
+                        "pitches": 1,
+                        "strikes": 1
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "hits": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 0,
+                        "destination": 3
+                    }
+                ],
+                "text": "客队1 · 一垒安打 · #1 客队1 打者 → 一垒；右外 #9 主队9处理失误（E9），#1 客队1 从一垒到三垒"
+            }
+        },
+        {
+            "case": "C01",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    null,
+                    "9d909c57-d538-3083-8cab-0be7e065a572",
+                    null
+                ],
+                "batterIndex": 1,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+            "setup": [
+                {
+                    "kind": "play",
+                    "outcome": "double"
+                }
+            ],
+            "command": {
+                "kind": "runner",
+                "pitch": "ball",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 2,
+                        "destination": 3
+                    }
+                ],
+                "runnerKind": "wildPitch",
+                "followUps": [
+                    {
+                        "kind": "throwingError",
+                        "legs": [
+                            {
+                                "origin": 2,
+                                "from": 3,
+                                "to": 4
+                            }
+                        ],
+                        "route": [
+                            2,
+                            5
+                        ],
+                        "targetBase": 3,
+                        "errorPosition": 2
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 1,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 1,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        null,
+                        null
+                    ],
+                    "batterIndex": 1,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 1,
+                "runDelta": 1,
+                "errorDelta": 1,
+                "hitDelta": 0,
+                "rbiDelta": 0,
+                "defense": {
+                    "2bac3dd3-ea03-33a2-8099-a120ae228e17": {
+                        "errors": 1
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 1,
+                        "hits": 1,
+                        "runs": 1,
+                        "wildPitches": 1,
+                        "pitches": 2,
+                        "strikes": 1
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "runs": 1,
+                        "hits": 1,
+                        "doubles": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 2,
+                        "destination": 4
+                    }
+                ],
+                "text": "坏球 · 暴投 · #1 客队1 二垒 → 三垒；捕手 #2 主队2传三垒，接应三垒 #5 主队5（2–5）传球失误（E2），#1 客队1 从三垒回本垒得分"
+            }
+        },
+        {
+            "case": "C04",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    "9d909c57-d538-3083-8cab-0be7e065a572",
+                    null,
+                    null
+                ],
+                "batterIndex": 1,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+            "setup": [
+                {
+                    "kind": "play",
+                    "outcome": "single"
+                }
+            ],
+            "command": {
+                "kind": "runner",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 1,
+                        "destination": 2
+                    }
+                ],
+                "runnerKind": "stolenBase",
+                "followUps": [
+                    {
+                        "kind": "throwingError",
+                        "legs": [
+                            {
+                                "origin": 1,
+                                "from": 2,
+                                "to": 3
+                            }
+                        ],
+                        "route": [
+                            2,
+                            6
+                        ],
+                        "targetBase": 2,
+                        "errorPosition": 2
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 0,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 0,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        null,
+                        "9d909c57-d538-3083-8cab-0be7e065a572"
+                    ],
+                    "batterIndex": 1,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 0,
+                "runDelta": 0,
+                "errorDelta": 1,
+                "hitDelta": 0,
+                "rbiDelta": 0,
+                "defense": {
+                    "2bac3dd3-ea03-33a2-8099-a120ae228e17": {
+                        "errors": 1
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 1,
+                        "hits": 1,
+                        "pitches": 1,
+                        "strikes": 1
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "hits": 1,
+                        "stolenBases": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 1,
+                        "destination": 3
+                    }
+                ],
+                "text": "盗垒 · #1 客队1 一垒 → 二垒；捕手 #2 主队2传二垒，接应游击 #6 主队6（2–6）传球失误（E2），#1 客队1 从二垒到三垒"
+            }
+        },
+        {
+            "case": "C06b",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    null,
+                    "9d909c57-d538-3083-8cab-0be7e065a572",
+                    null
+                ],
+                "batterIndex": 1,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+            "setup": [
+                {
+                    "kind": "play",
+                    "outcome": "double"
+                }
+            ],
+            "command": {
+                "kind": "runner",
+                "pitch": "ball",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 2,
+                        "destination": 0
+                    }
+                ],
+                "runnerKind": "defensiveErrorAdvance",
+                "followUps": [
+                    {
+                        "kind": "throwingError",
+                        "legs": [
+                            {
+                                "origin": 2,
+                                "from": 2,
+                                "to": 4
+                            }
+                        ],
+                        "route": [
+                            2
+                        ],
+                        "targetBase": 2,
+                        "errorPosition": 2,
+                        "pickoff": true
+                    }
+                ],
+                "includesPitch": true
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 1,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 1,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        null,
+                        null
+                    ],
+                    "batterIndex": 1,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 1,
+                "runDelta": 1,
+                "errorDelta": 1,
+                "hitDelta": 0,
+                "rbiDelta": 0,
+                "defense": {
+                    "2bac3dd3-ea03-33a2-8099-a120ae228e17": {
+                        "errors": 1
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 1,
+                        "hits": 1,
+                        "runs": 1,
+                        "pitches": 2,
+                        "strikes": 1
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "runs": 1,
+                        "hits": 1,
+                        "doubles": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 2,
+                        "destination": 4
+                    }
+                ],
+                "text": "坏球 · 守备失误进垒 · 捕手 #2 主队2传二垒牵制（2）传球失误（E2），#1 客队1 从二垒经三垒回本垒得分"
+            }
+        },
+        {
+            "case": "C07-relay",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    "9d909c57-d538-3083-8cab-0be7e065a572",
+                    null,
+                    null
+                ],
+                "batterIndex": 1,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+            "setup": [
+                {
+                    "kind": "play",
+                    "outcome": "single"
+                }
+            ],
+            "command": {
+                "kind": "play",
+                "outcome": "single",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 1,
+                        "destination": 3
+                    },
+                    {
+                        "playerID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+                        "origin": 0,
+                        "destination": 1
+                    }
+                ],
+                "recordingMethod": "traditional",
+                "followUps": [
+                    {
+                        "kind": "relay",
+                        "legs": [
+                            {
+                                "origin": 0,
+                                "from": 1,
+                                "to": 2
+                            }
+                        ],
+                        "route": [
+                            9,
+                            5
+                        ],
+                        "targetBase": 3
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 0,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 0,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        "bed3b648-23db-3b04-96a8-025aefbc8002",
+                        "9d909c57-d538-3083-8cab-0be7e065a572"
+                    ],
+                    "batterIndex": 2,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 1,
+                "runDelta": 0,
+                "errorDelta": 0,
+                "hitDelta": 1,
+                "rbiDelta": 0,
+                "defense": {},
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 2,
+                        "hits": 2,
+                        "pitches": 2,
+                        "strikes": 2
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "hits": 1
+                    },
+                    "bed3b648-23db-3b04-96a8-025aefbc8002": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "hits": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 1,
+                        "destination": 3
+                    },
+                    {
+                        "playerID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+                        "origin": 0,
+                        "destination": 2
+                    }
+                ],
+                "text": "客队2 · 一垒安打 · #1 客队1 一垒 → 三垒、#2 客队2 打者 → 一垒；右外 #9 主队9传三垒，接应三垒 #5 主队5（9–5）借传进垒，#2 客队2 从一垒到二垒"
+            }
+        },
+        {
+            "case": "C07-tag",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    null,
+                    null,
+                    null
+                ],
+                "batterIndex": 0,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "9d909c57-d538-3083-8cab-0be7e065a572",
+            "setup": [],
+            "command": {
+                "kind": "play",
+                "outcome": "single",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 0,
+                        "destination": 1
+                    }
+                ],
+                "recordingMethod": "traditional",
+                "followUps": [
+                    {
+                        "kind": "tagOut",
+                        "legs": [
+                            {
+                                "origin": 0,
+                                "from": 1,
+                                "to": -1
+                            }
+                        ],
+                        "route": [
+                            9,
+                            6
+                        ],
+                        "targetBase": 2
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 0,
+                    "strikes": 0,
+                    "outs": 1,
+                    "awayScore": 0,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        null,
+                        null
+                    ],
+                    "batterIndex": 1,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 1,
+                "runDelta": 0,
+                "errorDelta": 0,
+                "hitDelta": 1,
+                "rbiDelta": 0,
+                "defense": {
+                    "a2a98ca2-ff7b-360e-8337-35608f1221a1": {
+                        "putouts": 1
+                    },
+                    "6fbbfe5f-4b22-3581-8ad3-6b3d1c8e3940": {
+                        "assists": 1
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "outsRecorded": 1,
+                        "battersFaced": 1,
+                        "hits": 1,
+                        "pitches": 1,
+                        "strikes": 1
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "hits": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 0,
+                        "destination": -1
+                    }
+                ],
+                "text": "客队1 · 一垒安打 · #1 客队1 打者 → 一垒；9–6 触杀，#1 客队1 从一垒抢二垒时被触杀"
+            }
+        },
+        {
+            "case": "C08-one",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    null,
+                    "bed3b648-23db-3b04-96a8-025aefbc8002",
+                    "9d909c57-d538-3083-8cab-0be7e065a572"
+                ],
+                "batterIndex": 2,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "35186bd7-4714-3b5f-8176-c41936842b42",
+            "setup": [
+                {
+                    "kind": "play",
+                    "outcome": "single"
+                },
+                {
+                    "kind": "play",
+                    "outcome": "double"
+                }
+            ],
+            "command": {
+                "kind": "play",
+                "outcome": "single",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 3,
+                        "destination": 4
+                    },
+                    {
+                        "playerID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+                        "origin": 2,
+                        "destination": 3
+                    },
+                    {
+                        "playerID": "35186bd7-4714-3b5f-8176-c41936842b42",
+                        "origin": 0,
+                        "destination": 1
+                    }
+                ],
+                "recordingMethod": "traditional",
+                "followUps": [
+                    {
+                        "kind": "fieldingError",
+                        "legs": [
+                            {
+                                "origin": 2,
+                                "from": 3,
+                                "to": 4
+                            },
+                            {
+                                "origin": 0,
+                                "from": 1,
+                                "to": 2
+                            }
+                        ],
+                        "errorPosition": 9
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 0,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 2,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        "35186bd7-4714-3b5f-8176-c41936842b42",
+                        null
+                    ],
+                    "batterIndex": 3,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 1,
+                "runDelta": 2,
+                "errorDelta": 1,
+                "hitDelta": 1,
+                "rbiDelta": 1,
+                "defense": {
+                    "6fbbfe5f-4b22-3581-8ad3-6b3d1c8e3940": {
+                        "errors": 1
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 3,
+                        "hits": 3,
+                        "runs": 2,
+                        "earnedRuns": 1,
+                        "pitches": 3,
+                        "strikes": 3
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "runs": 1,
+                        "hits": 1
+                    },
+                    "bed3b648-23db-3b04-96a8-025aefbc8002": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "runs": 1,
+                        "hits": 1,
+                        "doubles": 1
+                    },
+                    "35186bd7-4714-3b5f-8176-c41936842b42": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "hits": 1,
+                        "runsBattedIn": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 3,
+                        "destination": 4
+                    },
+                    {
+                        "playerID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+                        "origin": 2,
+                        "destination": 4
+                    },
+                    {
+                        "playerID": "35186bd7-4714-3b5f-8176-c41936842b42",
+                        "origin": 0,
+                        "destination": 2
+                    }
+                ],
+                "text": "客队3 · 一垒安打 · #1 客队1 三垒 → 本垒得分、#2 客队2 二垒 → 三垒、#3 客队3 打者 → 一垒；右外 #9 主队9处理失误（E9），#2 客队2 从三垒回本垒得分、#3 客队3 从一垒到二垒"
+            }
+        },
+        {
+            "case": "C08-two",
+            "before": {
+                "inning": 1,
+                "isTop": true,
+                "balls": 0,
+                "strikes": 0,
+                "outs": 0,
+                "awayScore": 0,
+                "homeScore": 0,
+                "bases": [
+                    null,
+                    "bed3b648-23db-3b04-96a8-025aefbc8002",
+                    "9d909c57-d538-3083-8cab-0be7e065a572"
+                ],
+                "batterIndex": 2,
+                "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+            },
+            "batterID": "35186bd7-4714-3b5f-8176-c41936842b42",
+            "setup": [
+                {
+                    "kind": "play",
+                    "outcome": "single"
+                },
+                {
+                    "kind": "play",
+                    "outcome": "double"
+                }
+            ],
+            "command": {
+                "kind": "play",
+                "outcome": "single",
+                "decisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 3,
+                        "destination": 4
+                    },
+                    {
+                        "playerID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+                        "origin": 2,
+                        "destination": 3
+                    },
+                    {
+                        "playerID": "35186bd7-4714-3b5f-8176-c41936842b42",
+                        "origin": 0,
+                        "destination": 1
+                    }
+                ],
+                "recordingMethod": "traditional",
+                "followUps": [
+                    {
+                        "kind": "fieldingError",
+                        "legs": [
+                            {
+                                "origin": 2,
+                                "from": 3,
+                                "to": 4
+                            },
+                            {
+                                "origin": 0,
+                                "from": 1,
+                                "to": 2
+                            }
+                        ],
+                        "errorPosition": 9
+                    },
+                    {
+                        "kind": "throwingError",
+                        "legs": [
+                            {
+                                "origin": 0,
+                                "from": 2,
+                                "to": 3
+                            }
+                        ],
+                        "route": [
+                            9,
+                            5
+                        ],
+                        "targetBase": 3,
+                        "errorPosition": 9
+                    }
+                ]
+            },
+            "expected": {
+                "after": {
+                    "inning": 1,
+                    "isTop": true,
+                    "balls": 0,
+                    "strikes": 0,
+                    "outs": 0,
+                    "awayScore": 2,
+                    "homeScore": 0,
+                    "bases": [
+                        null,
+                        null,
+                        "35186bd7-4714-3b5f-8176-c41936842b42"
+                    ],
+                    "batterIndex": 3,
+                    "pitcherID": "477e577d-989b-3b28-98a6-db03742267fa"
+                },
+                "pitchDelta": 1,
+                "runDelta": 2,
+                "errorDelta": 2,
+                "hitDelta": 1,
+                "rbiDelta": 1,
+                "defense": {
+                    "6fbbfe5f-4b22-3581-8ad3-6b3d1c8e3940": {
+                        "errors": 2
+                    }
+                },
+                "pitching": {
+                    "477e577d-989b-3b28-98a6-db03742267fa": {
+                        "battersFaced": 3,
+                        "hits": 3,
+                        "runs": 2,
+                        "earnedRuns": 1,
+                        "pitches": 3,
+                        "strikes": 3
+                    }
+                },
+                "batting": {
+                    "9d909c57-d538-3083-8cab-0be7e065a572": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "runs": 1,
+                        "hits": 1
+                    },
+                    "bed3b648-23db-3b04-96a8-025aefbc8002": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "runs": 1,
+                        "hits": 1,
+                        "doubles": 1
+                    },
+                    "35186bd7-4714-3b5f-8176-c41936842b42": {
+                        "plateAppearances": 1,
+                        "atBats": 1,
+                        "hits": 1,
+                        "runsBattedIn": 1
+                    }
+                },
+                "finalDecisions": [
+                    {
+                        "playerID": "9d909c57-d538-3083-8cab-0be7e065a572",
+                        "origin": 3,
+                        "destination": 4
+                    },
+                    {
+                        "playerID": "bed3b648-23db-3b04-96a8-025aefbc8002",
+                        "origin": 2,
+                        "destination": 4
+                    },
+                    {
+                        "playerID": "35186bd7-4714-3b5f-8176-c41936842b42",
+                        "origin": 0,
+                        "destination": 3
+                    }
+                ],
+                "text": "客队3 · 一垒安打 · #1 客队1 三垒 → 本垒得分、#2 客队2 二垒 → 三垒、#3 客队3 打者 → 一垒；右外 #9 主队9处理失误（E9），#2 客队2 从三垒回本垒得分、#3 客队3 从一垒到二垒；右外 #9 主队9传三垒，接应三垒 #5 主队5（9–5）传球失误（E9），#3 客队3 从二垒到三垒"
+            }
+        }
+    ]
+}

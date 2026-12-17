@@ -267,8 +267,12 @@ private fun ReviewEditor(game: Game, busy: Boolean, close: () -> Unit, initialEv
                 .forEach { e ->
                     CardBlock {
                         Text("${e.inning}局${if(e.isTop)"上"else"下"} · ${e.text}")
-                        TextButton({ if (e.catcherAttributionPending) openHistory(e.id) else selected = e.id },
-                            Modifier.testTag("review-event-${e.id}")) { Text("复核记录") }
+                        if (e.needsEarnedRunReview) Text(e.reviewNote.orEmpty(), fontSize = 13.sp)
+                        TextButton({ if (e.requiresHistoryReview || e.needsEarnedRunReview) openHistory(e.id) else selected = e.id },
+                            Modifier.testTag("review-event-${e.id}")) {
+                            Text(if (e.needsEarnedRunReview && !e.requiresHistoryReview)
+                                "复核打点与自责分" else "复核记录")
+                        }
                     }
                 }
             if (game.entries.none { it.needsReview }) Text("没有待确认记录")

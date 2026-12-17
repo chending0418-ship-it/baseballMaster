@@ -7,9 +7,9 @@ import kotlinx.serialization.json.*
 /** Append a basic batted-ball transaction, including its half-end event, to the original graph. */
 internal object ApplePlayAppend {
     private fun JsonObject.optional(key: String) = get(key)?.takeUnless { it == JsonNull }
-    fun append(bytes: ByteArray, gameID: String, command: Command, operationID: String): ByteArray {
+    fun append(bytes: ByteArray, gameID: String, command: Command, operationID: String, preserveVersion: Boolean = false): ByteArray {
         require(command.kind=="play" && command==Command("play",outcome=command.outcome,decisions=command.decisions,
-            timingRunCounts=command.timingRunCounts,at=command.at)) { "此击球的观察、守备或附加审计尚未支持来源写回" }
+            timingRunCounts=command.timingRunCounts,at=command.at,earnedRunVersion=command.earnedRunVersion)) { "此击球的观察、守备或附加审计尚未支持来源写回" }
         require(command.at>0)
         val id=appleUUID(operationID)
         val source=AppleSourceBackup.prepare(bytes)
@@ -43,7 +43,7 @@ internal object ApplePlayAppend {
             }
         }
         check(inspection.snapshot,false);check(stored,true)
-        val next=MatchEngine.apply(game,command,id)
+        val next=MatchEngine.apply(game,command,id,preserveVersion = preserveVersion)
         require(!next.isFinal && next.pendingDecision==null && !next.halfEndedAwaitingDecision) { "此击球需要规则或终场确认，尚未支持来源写回" }
         val halfChanged=game.inning!=next.inning || game.isTop!=next.isTop
         val moves=next.entries.last().decisions
@@ -54,7 +54,7 @@ internal object ApplePlayAppend {
         val players=(state.getValue("homeTeam").jsonObject.getValue("players").jsonArray+
             state.getValue("awayTeam").jsonObject.getValue("players").jsonArray).associate {appleUUID(it.jsonObject.getValue("id").jsonPrimitive.content) to it.jsonObject}.toMutableMap()
         state.getValue("baseRunners").jsonArray.chunked(2).forEach {players[appleUUID(it[1].jsonObject.getValue("id").jsonPrimitive.content)]=it[1].jsonObject}
-        var updated=state
+        var updated=JsonObject(state - "earnedRunHalf")
         fun setState(key:String,value:JsonElement) {updated=JsonObject(updated+(key to value))}
         fun remove(vararg keys:String) {updated=JsonObject(updated-keys.toSet())}
         fun ids(values:Iterable<String>)=JsonArray(values.map {JsonPrimitive(it.uppercase())})
@@ -131,6 +131,7 @@ internal object ApplePlayAppend {
         }) else emptyList()
         val logs=(if(firstStart) listOf(log(0,"Play Ball，比赛计时开始")) else emptyList())+listOf(log(playIndex,title))+if(halfChanged) listOf(log(playIndex+1,halfTitle)) else emptyList()
         val operation=buildJsonObject {
+            next.journal.last().command.earnedRunVersion?.let { put("earnedRunVersion", it) }
             put("id",id.uppercase());put("command",AppleHistoryCommandCodec.encodeForJournal(command,game,next,moves));put("context",AppleLifecycleAppend.context(state));put("timestamp",date)
             put("title",if(halfChanged) halfTitle else title);put("eventIDs",JsonArray(events.map {it.getValue("id")}));put("logIDs",JsonArray(logs.map {it.getValue("id")}));put("nextAppearanceID",newAppearance)
             put("inserted",false);put("edited",false);put("acceptsNewContext",false);put("errors",JsonArray(emptyList()))

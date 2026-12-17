@@ -105,6 +105,33 @@ final class CoreDataRosterStore {
         context.undoManager = nil
     }
 
+    /// Personal records predate the JSON game payload. Keep their optional links in the
+    /// same metadata transaction as archived rosters, without a physical store migration.
+    private struct RosterMetadata: Codable {
+        let archivedTeams: [Team]
+        let recordLinks: [UUID: [BackupIdentityLink]]
+
+        static func encode(_ snapshot: RosterSnapshot) throws -> Data {
+            var links = [UUID: [BackupIdentityLink]]()
+            for record in snapshot.playerGameRecords { links[record.id] = record.backupLinks }
+            let encoder = JSONEncoder()
+            if links.isEmpty { return try encoder.encode(snapshot.archivedTeams) }
+            return try encoder.encode(RosterMetadata(archivedTeams: snapshot.archivedTeams, recordLinks: links))
+        }
+
+        static func decode(_ data: Data?, records: inout [PlayerGameRecord]) throws -> [Team] {
+            guard let data else { return [] }
+            let decoder = JSONDecoder()
+            if let legacy = try? decoder.decode([Team].self, from: data) { return legacy }
+            let payload = try decoder.decode(Self.self, from: data)
+            guard Set(payload.recordLinks.keys).isSubset(of: Set(records.map(\.id))) else {
+                throw LocalDataError.invalid("个人记录对应关系不完整，原数据库已保留。")
+            }
+            for index in records.indices { records[index].backupLinks = payload.recordLinks[records[index].id] }
+            return payload.archivedTeams
+        }
+    }
+
     func loadSnapshot() throws -> RosterSnapshot? {
         let teamObjects = try fetch(Entity.team, sortedBy: "sortOrder")
         if try teamObjects.isEmpty && fetch(Entity.metadata).isEmpty {
@@ -145,7 +172,7 @@ final class CoreDataRosterStore {
             Entity.gameRecord,
             sortDescriptors: [NSSortDescriptor(key: "date", ascending: false)]
         )
-        let records = recordObjects.compactMap(Self.gameRecord(from:))
+        var records = recordObjects.compactMap(Self.gameRecord(from:))
         guard seasons.count == seasonObjects.count, records.count == recordObjects.count else {
             throw LocalDataError.invalid("赛季或个人统计记录不完整，原数据库已保留。")
         }
@@ -169,6 +196,7 @@ final class CoreDataRosterStore {
               decodedTeams.flatMap({ $0.team.players }).count == playerObjects.count else {
             throw LocalDataError.invalid("名单记录不完整，原数据库已保留。")
         }
+        let archived = try RosterMetadata.decode(metadata?.value(forKey: "archivedTeamsData") as? Data, records: &records)
         let snapshot = RosterSnapshot(
             teams: teams,
             opponentTeams: opponentTeams,
@@ -176,7 +204,7 @@ final class CoreDataRosterStore {
             seasons: seasons,
             playerGameRecords: records,
             games: games,
-            archivedTeams: try (metadata?.value(forKey: "archivedTeamsData") as? Data).map { try JSONDecoder().decode([Team].self, from: $0) } ?? []
+            archivedTeams: archived
         )
         try LocalBackup.validate(snapshot)
         return snapshot
@@ -207,7 +235,7 @@ final class CoreDataRosterStore {
         let metadata = NSEntityDescription.insertNewObject(forEntityName: Entity.metadata, into: context)
         metadata.setValue("main", forKey: "id")
         metadata.setValue(snapshot.currentTeamID, forKey: "currentTeamID")
-        metadata.setValue(try JSONEncoder().encode(snapshot.archivedTeams), forKey: "archivedTeamsData")
+        metadata.setValue(try RosterMetadata.encode(snapshot), forKey: "archivedTeamsData")
         metadata.setValue(Int32(Self.schemaVersion), forKey: "schemaVersion")
 
         for (teamIndex, team) in snapshot.teams.enumerated() {
@@ -687,5 +715,90 @@ final class CoreDataRosterStore {
         attribute.allowsExternalBinaryDataStorage = allowsExternalStorage
         attribute.defaultValue = defaultValue
         return attribute
+    }
+}
+
+extension CoreDataRosterStore {
+    /// Commit the chosen games, dependent rosters and independent batting lines as one unit.
+    /// Re-read the store without cached objects and fail on conflicts instead of overwriting them.
+    func mergeGames(_ games: [StoredGame], updates: [StoredGame], teams: [Team], opponents: [Team],
+                    players: [UUID: [Player]], seasons: [Season], records: [PlayerGameRecord],
+                    into original: RosterSnapshot) throws -> RosterSnapshot {
+        guard !context.hasChanges else { throw LocalDataError.invalid("本机尚有未保存资料，请重新预览。") }
+        context.reset()
+        guard let current = try loadSnapshot(), current.hasSameContents(as: original) else {
+            throw LocalDataError.invalid("本机资料已变化，请重新预览。")
+        }
+        let replacements = Dictionary(uniqueKeysWithValues: updates.map { ($0.id, $0) })
+        func appendPlayers(to team: Team) -> Team {
+            guard let additions = players[team.id] else { return team }
+            var updated = team
+            updated.players += additions
+            return updated
+        }
+        let merged = RosterSnapshot(teams: original.teams.map(appendPlayers) + teams,
+                                    opponentTeams: original.opponentTeams.map(appendPlayers) + opponents,
+                                    currentTeamID: original.currentTeamID ?? teams.first?.id,
+                                    seasons: original.seasons + seasons, playerGameRecords: original.playerGameRecords + records,
+                                    games: original.games.map { replacements[$0.id] ?? $0 } + games,
+                                    archivedTeams: original.archivedTeams)
+        try LocalBackup.validate(merged)
+        let previousPolicy = context.mergePolicy
+        context.mergePolicy = NSErrorMergePolicy
+        var committed = false
+        defer {
+            if !committed { context.rollback() }
+            context.mergePolicy = previousPolicy
+        }
+        for (batch, start, opponent) in [(teams, original.teams.count, false), (opponents, original.opponentTeams.count, true)] {
+            for (index, team) in batch.enumerated() {
+                insertTeam(team, sortOrder: start + index, isOpponent: opponent)
+                for (playerIndex, player) in team.players.enumerated() {
+                    try insertPlayer(player, rosterTeamID: team.id, sortOrder: playerIndex)
+                }
+            }
+        }
+        for team in original.teams + original.opponentTeams {
+            guard let additions = players[team.id] else { continue }
+            // Deleting an opponent can leave gaps. Append after the last stored position.
+            let members = try objects(matching: NSPredicate(format: "rosterTeamID == %@", team.id as CVarArg), in: Entity.player)
+            let last = members.compactMap { ($0.value(forKey: "sortOrder") as? NSNumber)?.intValue }.max() ?? -1
+            guard last + additions.count <= Int(Int32.max) else {
+                throw LocalDataError.invalid("名单排序超出支持范围，请核对原资料。")
+            }
+            for (index, player) in additions.enumerated() {
+                try insertPlayer(player, rosterTeamID: team.id, sortOrder: last + 1 + index)
+            }
+        }
+        if original.currentTeamID == nil, let first = teams.first {
+            try setCurrentTeamID(first.id, shouldSave: false)
+        }
+        for (index, season) in seasons.enumerated() {
+            let object = NSEntityDescription.insertNewObject(forEntityName: Entity.season, into: context)
+            object.setValue(season.id, forKey: "id")
+            object.setValue(season.name, forKey: "name")
+            object.setValue(Int32(original.seasons.count + index), forKey: "sortOrder")
+        }
+        for record in records { insertGameRecord(record) }
+        if records.contains(where: { $0.backupLinks != nil }) {
+            guard let metadata = try fetch(Entity.metadata).first else {
+                throw LocalDataError.invalid("个人记录对应关系无法保存，已停止导入。")
+            }
+            metadata.setValue(try RosterMetadata.encode(merged), forKey: "archivedTeamsData")
+        }
+        for game in games { try insertGame(game) }
+        for revision in updates {
+            guard let object = try object(withID: revision.id, in: Entity.game) else {
+                throw LocalDataError.invalid("待续记比赛不存在，请重新预览。")
+            }
+            try apply(revision, to: object)
+        }
+        context.processPendingChanges()
+        guard let staged = try loadSnapshot(), staged.hasSameContents(as: merged) else {
+            throw LocalDataError.invalid("合并资料校验失败，未修改本机数据。")
+        }
+        try save()
+        committed = true
+        return merged
     }
 }

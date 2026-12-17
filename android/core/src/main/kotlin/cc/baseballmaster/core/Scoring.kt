@@ -45,6 +45,10 @@ data class Team(
     var shortName: String = name,
     var archived: Boolean = false,
     var source: String = "local",
+    /** Only locally confirmed identity choices are authoritative during a merge. */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val backupLinks: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -165,6 +169,12 @@ data class Decision(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val runnerDefense: RunnerDefenseCredit? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val scoredBeforeThirdOut: Boolean? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val caughtDuringDoubleSteal: Boolean? = null,
 ) // origin 0=batter, 1..3=base; destination -1=out, 0=hold, 1..3=base, 4=score
 
 val Decision.advancesFromBase: Boolean
@@ -349,6 +359,12 @@ data class Command(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val playerUpdates: List<Player>? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val benchAdditions: List<Player> = emptyList(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val matchOnlyProfiles: Boolean = false,
     /** Explicit outgoing → incoming identities; preserves base and batting responsibility. */
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
@@ -357,7 +373,29 @@ data class Command(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val runnerErrorResponsibility: RunnerErrorResponsibility? = null,
-)
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val scheduleRosterOnly: Boolean = false,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val scheduleSnapshot: ScheduleSnapshot? = null,
+    // Decisions describe the initial result. Later actions belong to this same journal record.
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val followUps: List<PlayAction> = emptyList(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val playRuling: PlayRuling? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val earnedRunVersion: Int? = null,
+    // An explicitly attached pitch stays with the runner event after removing a later action.
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val includesPitch: Boolean = false,
+) {
+    init { require(earnedRunVersion == null || earnedRunVersion == 1) { "不支持的自责分版本" } }
+}
 
 @Serializable
 data class RecordedCommand(
@@ -411,14 +449,27 @@ data class PitchEntry(
     val runnerOwnersBefore: Map<String, String> = emptyMap(),
     val unearnedBefore: Set<String> = emptySet(),
     val automaticBefore: Set<String> = emptySet(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val followUps: List<PlayAction> = emptyList(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val playRuling: PlayRuling? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val earnedRunVersion: Int? = null,
 ) {
+    init { require(earnedRunVersion == null || earnedRunVersion == 1) { "不支持的自责分版本" } }
+
+    val requiresHistoryReview: Boolean
+        get() = catcherAttributionPending || followUps.any { it.pending }
     val catcherAttributionPending: Boolean
-        get() = kind == "runner" && when (notation) {
+        get() = kind == "runner" && playRuling?.pitchCase != "rundownForward" && when (notation) {
             "caughtStealing", "CS" -> decisions.any { it.destination == -1 && it.runnerDefense == null }
             "passedBall", "PB" -> decisions.none { it.runnerDefense is RunnerDefenseCredit.PassedBall }
             else -> false
         }
-    val needsReview: Boolean get() = incomplete || catcherAttributionPending
+    val needsReview: Boolean get() = incomplete || requiresHistoryReview
 }
 
 @Serializable
@@ -522,6 +573,9 @@ data class Game(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     var scheduleVenue: String? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    var publishedScheduleTeamID: String? = null,
 ) {
     val battingTeam
         get() = if (isTop) away else home
@@ -552,13 +606,13 @@ data class Game(
             val caught = mutableMapOf<String, Int>()
             val passed = mutableMapOf<String, Int>()
             for (event in entries) {
-                if (event.kind != "runner") continue
-                if (event.notation in setOf("caughtStealing", "CS")) {
+                if (event.kind == "runner" && event.notation in setOf("caughtStealing", "CS", "doubleSteal")) {
                     for (decision in event.decisions) {
                         val credit = decision.runnerDefense as? RunnerDefenseCredit.CaughtStealing ?: continue
                         caught[credit.catcherID] = (caught[credit.catcherID] ?: 0) + 1
                     }
-                } else if (event.notation in setOf("passedBall", "PB")) {
+                } else if (event.kind == "runner" && event.notation in setOf("passedBall", "PB") ||
+                    event.playRuling?.pitchCase in setOf("fourthBallPB", "thirdStrikePB")) {
                     val credit = event.decisions.firstNotNullOfOrNull {
                         it.runnerDefense as? RunnerDefenseCredit.PassedBall
                     } ?: continue
@@ -682,7 +736,7 @@ data class Game(
             players.forEach(Roster::validate)
             sharedRosterOrigin?.validate(this)
             val planned = Game(id, home, away, rules, revision = revision,
-                scheduledAt = scheduledAt, scheduleVenue = scheduleVenue, playedTimeZoneID = playedTimeZoneID,
+                scheduledAt = scheduledAt, scheduleVenue = scheduleVenue, publishedScheduleTeamID = publishedScheduleTeamID, playedTimeZoneID = playedTimeZoneID,
                 isScheduled = true, scheduledSetupPending = true, ourTeamID = ourTeamID,
                 sharedRosterOrigin = sharedRosterOrigin, postgameSharingChoice = postgameSharingChoice,
                 createdAt = createdAt, updatedAt = updatedAt)

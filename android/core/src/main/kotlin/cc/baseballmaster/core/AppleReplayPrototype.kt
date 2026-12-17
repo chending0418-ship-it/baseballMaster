@@ -55,7 +55,9 @@ internal object AppleReplayPrototype {
             "hold" in o -> 0; "out" in o -> -1; "score" in o -> 4; "base" in o -> o["base"]!!.jsonObject.int("_0"); else -> error("跑垒结果不受支持")
         } }
         return Decision(id(d.text("id")), origin, destination, runnerDefense =
-            d.optional("defense")?.jsonObject?.let(AppleHistoryCommandCodec::decodeRunnerDefense))
+            d.optional("defense")?.jsonObject?.let(AppleHistoryCommandCodec::decodeRunnerDefense),
+            scoredBeforeThirdOut = d.optional("scoredBeforeThirdOut")?.let { GameJson.decodeFromJsonElement<Boolean>(it) },
+            caughtDuringDoubleSteal = d.optional("caughtDuringDoubleSteal")?.let { GameJson.decodeFromJsonElement<Boolean>(it) })
     }
     private fun fielding(f: JsonObject) = Fielding(route = f.array("route").map { it.jsonPrimitive.int }, errorPosition = f.optional("errorPosition")?.jsonPrimitive?.intOrNull,
         status = f.optional("status")?.jsonPrimitive?.content ?: error("缺少守备状态"))
@@ -63,7 +65,7 @@ internal object AppleReplayPrototype {
         val p = raw.jsonObject; Participant(p.int("position"), id(p.text("playerID")), p.text("name"), p.text("number"))
     }
     private val violationIDs=mapOf("投手犯规" to "balk","快速投球" to "quickPitch","违规投球" to "illegalPitch","球体处理违规" to "foreignSubstance","踏出打击区击球" to "batterOutOfBox","打者干扰" to "batterInterference","违规球棒" to "illegalBat","打击次序错误" to "battingOutOfTurn","捕手干扰打击" to "catcherInterference","本垒阻挡或冲撞" to "plateObstruction","阻挡跑垒" to "obstruction","假触杀" to "fakeTag","脱离装备触球" to "detachedEquipment","跑者干扰" to "runnerInterference","跑垒限制道干扰" to "runningLaneInterference","教练员干扰" to "coachInterference","超越前位跑者" to "passingRunner")
-    private fun command(op: JsonObject,eventOwners: Map<String,String>): Command {
+    private fun command(op: JsonObject,eventOwners: Map<String,String>, stored: JsonObject?): Command {
         val sourceObservation = op.optional("battedBall")?.jsonObject
         val detailRows = sourceObservation?.optional("runnerDetails")?.jsonArray?.map { it.jsonObject } ?: emptyList()
         val details = detailRows.associateBy { id(it.text("playerID")) }
@@ -101,7 +103,7 @@ internal object AppleReplayPrototype {
                         put("_0",outcome);fields.optional("_3")?.let {put("_1",it)}
                         put("_2",fields.optional("_4") ?: JsonArray(emptyList()));fields.optional("_5")?.let {put("_3",it)}
                     }
-                    command(JsonObject(op+("command" to buildJsonObject {put("play",body)})),eventOwners)
+                    command(JsonObject(op+("command" to buildJsonObject {put("play",body)})),eventOwners,stored)
                 }
                 (play ?: Command("illegal")).copy(kind="illegal",pitch=fields.optional("_0")?.jsonPrimitive?.content?.let {title ->PitchAction.entries.single {it.title==title}},
                     wasThrown=fields.bool("_1"),penaltyApplied=fields.bool("_6"),at=at)
@@ -130,6 +132,21 @@ internal object AppleReplayPrototype {
                 val reason = reasons[fields.text("_0")] ?: error("结束原因不受支持")
                 Command(if (reason == "suspended") "suspend" else "finish", text = reason, at = date(fields["_1"]) ?: at)
             }
+            "unavailable" -> {
+                val snapshot = AppleWireJson.parse(Base64.getDecoder().decode(fields.text("_2"))).jsonObject
+                val input = snapshot["androidScheduleCommand"]
+                if (input != null) GameJson.decodeFromJsonElement<Command>(input).also {
+                    require((it.kind in setOf("configure","method","activate","tiebreak") ||
+                        it.kind in setOf("play", "runner") && it.needsPlaySnapshot) && it.at == at)
+                } else {
+                    val source = requireNotNull(stored) { "此历史快照需要完整交接档案" }
+                    val before = AppleWireJson.parse(Base64.getDecoder().decode(fields.text("_1"))).jsonObject
+                    Command("scheduleSnapshot",at=at,text=fields.text("_0"),scheduleSnapshot=ScheduleSnapshot(
+                        GameJson.encodeToString(AppleStateProjection.read(source,before).view()),
+                        GameJson.encodeToString(AppleStateProjection.read(source,snapshot).view()),fields))
+                }
+            }
+            "additionalErrors" -> Command("note",text=op.text("title"),at=at)
             "swapOpeningSides" -> Command("swap",at=at)
             "decision" -> Command("decision",flag=fields.bool("_0"),at=at)
             "extraInning" -> Command("extraInning",flag=fields.bool("_0"),runnerBases=fields.array("_1").map {it.jsonPrimitive.int},at=at)
@@ -178,10 +195,43 @@ internal object AppleReplayPrototype {
             else -> error("暂不支持历史操作 $kind")
         }
     }
+
+    // iOS 3.2 keeps the initial decisions inside command and the remainder on the operation.
+    // Replay both before comparing scores, fielding and runner ownership with the source.
+    private fun Command.withOperationDetails(op: JsonObject): Command {
+        val actions = op.optional("followUps")?.let { GameJson.decodeFromJsonElement<List<PlayAction>>(it) }.orEmpty()
+        val attached = op.optional("runnerPitch")?.let { value ->
+            PitchAction.entries.single { it.title == value.jsonPrimitive.content }
+        }
+        val ruling = op.optional("playRuling")?.let { raw ->
+            val decoded = GameJson.decodeFromJsonElement<PlayRuling>(raw)
+            require(GameJson.encodeToJsonElement(decoded) == JsonObject(raw.jsonObject.filterValues { it != JsonNull })) {
+                "补充判定的字段类型不正确"
+            }
+            decoded
+        }
+        val version = op.optional("earnedRunVersion")?.let {
+            require(it == JsonPrimitive(1)) { "不支持的自责分版本" }
+            1
+        }
+        val sourceKind = op.getValue("command").jsonObject.keys.single()
+        if (sourceKind == "unavailable") {
+            // A legacy typed snapshot is already a complete Android command.
+            require((ruling == null || ruling == playRuling) && (version == null || version == earnedRunVersion) &&
+                attached == null && actions.isEmpty()) { "交接快照与原始判定不符" }
+            return this
+        }
+        require(attached == null || sourceKind == "runner") { "附加投球与原始操作不符" }
+        require(actions.isEmpty() || sourceKind in setOf("runner", "play")) { "连续处理与原始操作不符" }
+        require(ruling == null || sourceKind in setOf("runner", "play", "pitch", "droppedThirdStrike")) { "判定与原始操作不符" }
+        return copy(followUps = actions, pitch = attached ?: pitch, includesPitch = attached != null,
+            playRuling = ruling, earnedRunVersion = version)
+    }
+
     /** Read supported journals from a validated checkpoint, including saved
      * legacy prefixes. No persisted source mutation or edit permission occurs.
      */
-    fun replay(stored: JsonObject): Game {
+    fun replay(stored: JsonObject, schedule: Boolean = false): Game {
         require(stored.optional("sharedTeamID") == null && stored.optional("sharedGameID") == null && !stored.bool("isSpectator")) { "暂不支持共享或观赛比赛" }
         val state = stored["state"]!!.jsonObject
         val journal = state.optional("historyJournal")?.jsonObject ?: return replayLegacy(stored, state)
@@ -197,6 +247,7 @@ internal object AppleReplayPrototype {
             historySourceID=null,isScheduled=false,openingPitchRecorded=false)
         val checkpointData = MatchEngine.checkpoint(game)
         val records = mutableListOf<RecordedCommand>()
+        val rosters = mutableMapOf(true to game.home,false to game.away)
         val eventOwners=mutableMapOf<String,String>()
         source.array("operations").forEach {raw ->
             val operation=raw.jsonObject;val owner=id(operation.text("id"))
@@ -207,7 +258,8 @@ internal object AppleReplayPrototype {
         }
         source.array("operations").forEach { raw ->
             val op = raw.jsonObject
-            val errors = op.array("errors").map { element -> element.jsonObject.let { ErrorCredit(id(it.text("playerID")), it.int("count", 1), it["note"]?.jsonPrimitive?.content ?: "漏记守备失误") } }
+            val credits = op.getValue("command").jsonObject["additionalErrors"]?.jsonObject?.get("_0")?.jsonArray.orEmpty()
+            val errors = (op.array("errors") + credits).map { element -> element.jsonObject.let { ErrorCredit(id(it.text("playerID")), it.int("count", 1), it["note"]?.jsonPrimitive?.content ?: "漏记守备失误") } }
             val ruling = op.optional("statisticsRuling")?.jsonObject?.let { r ->
                 val values = r.array("earnedRuns"); require(values.size % 2 == 0)
                 StatisticsRuling(r.int("runsBattedIn"), values.chunked(2).associate { id(it[0].jsonPrimitive.content) to it[1].jsonPrimitive.int }, ids(r.array("unearnedRunnerIDs")).toSet())
@@ -226,7 +278,16 @@ internal object AppleReplayPrototype {
             val runnerPairs = sourceContext.array("runners"); require(runnerPairs.size % 2 == 0)
             val runners = MutableList<String?>(3) { null }
             runnerPairs.chunked(2).forEach { pair -> val base = pair[0].jsonPrimitive.int; require(base in 1..3 && runners[base - 1] == null); runners[base - 1] = id(pair[1].jsonPrimitive.content) }
-            records += RecordedCommand(id(op.text("id")), command(op,eventOwners), order[batterIndex % order.size], runners,
+            val decoded = command(op,eventOwners,stored.takeIf { schedule }).withOperationDetails(op)
+            val action = if (decoded.kind == "lineup") {
+                val wire = op.getValue("command").jsonObject.getValue("lineup").jsonObject.getValue("_0").jsonObject
+                val home = requireNotNull(decoded.homeSide)
+                val team = rosters.getValue(home)
+                val change = lineupCommand(wire,team,if (home) homeOrder else awayOrder,decoded.at)
+                rosters[home] = team.copy(players=wire.array("players").map { AppleStateProjection.player(it.jsonObject) })
+                change.copy(earnedRunVersion = decoded.earnedRunVersion)
+            } else decoded
+            records += RecordedCommand(id(op.text("id")), action, order[batterIndex % order.size], runners,
                 acceptContext = op.bool("acceptsNewContext"), context = context,
                 inserted = op.bool("inserted"), edited = op.bool("edited"), additionalErrors = errors, statisticsRuling = ruling)
         }
@@ -245,6 +306,7 @@ internal object AppleReplayPrototype {
         return game
         }
         var game = runJournal(journal)
+        validateEventRulings(state, journal, game.journal.visibleOperationIDs())
         val revisions = state.optional("correctionRevisions")?.jsonArray.orEmpty().map { raw ->
             val revision = raw.jsonObject
             val previous = runJournal(revision["previousJournal"]!!.jsonObject)
@@ -266,7 +328,71 @@ internal object AppleReplayPrototype {
         if(target!=null || stored.bool("postgameTargetConfigured")) game.postgameSharingChoice=PostgameSharingChoice(target,
             target?.let {selected -> listOf(game.home,game.away).firstOrNull {it.id==selected}?.name ?: "原赛后共享目标"})
         validateResult(game, state)
+        validateAdjudications(game, state, journal)
         return game
+    }
+
+    internal fun validateAdjudications(game: Game, state: JsonObject, journal: JsonObject) {
+        val active = game.journal.take(game.cursor)
+        val awards = active.filter { it.command.kind == "adjudication" && it.command.earnedRunVersion == 1 }
+        if (awards.isEmpty()) return
+        val visible = active.visibleOperationIDs()
+        val operations = journal.array("operations").map { it.jsonObject }.associateBy { id(it.text("id")) }
+        val entries = game.entries.associateBy { it.id }
+        val events = state.array("scoringEvents").map { it.jsonObject }.associateBy { id(it.text("id")) }
+        val logs = state.array("playLog").map { it.jsonObject }.associateBy { id(it.text("id")) }
+        for (record in awards) {
+            if (record.id !in visible) {
+                require(record.id !in entries) { "已取消的判罚仍在逐球记录中" }
+                continue
+            }
+            val op = operations.getValue(id(record.id))
+            val entry = entries.getValue(record.id)
+            val event = ids(op.array("eventIDs")).map(events::getValue).single { it.text("category") == "violation" }
+            val log = id(event.text("logEntryID"))
+            val scored = with(HalfInningRuns) { entry.scoringMoves() }
+            val ruling = requireNotNull(record.command.adjudication)
+            require(log in ids(op.array("logIDs")) && logs.getValue(log)["isIncomplete"] == JsonPrimitive(entry.needsReview) &&
+                event["needsReview"] == JsonPrimitive(entry.needsReview) &&
+                (!entry.needsSplitEarnedReview || event["reviewNote"] == JsonPrimitive(splitEarnedReview) && event.optional("reviewedAt") == null) &&
+                (ruling.isFinal || record.statisticsRuling == null || entry.reviewNote == null ||
+                    event["reviewNote"] == JsonPrimitive(entry.reviewNote)) &&
+                event["ballStatus"] == JsonPrimitive(AppleHistoryCommandCodec.statuses.getValue(ruling.ballStatus)) &&
+                event["automaticRunnerRuns"] == JsonPrimitive(scored.count { it.playerID in entry.automaticBefore }) &&
+                ids(event.array("effectiveScorerIDs")) == scored.map { id(it.playerID) }) { "判罚得分或复核状态与重放不符" }
+        }
+    }
+
+    internal fun validateEventRulings(state: JsonObject, journal: JsonObject, visibleOperationIDs: Set<String>) {
+        // Validate the event copy even for read-only imports. An unknown ruling on
+        // an event must never disappear just because the operation was truncated.
+        val visible = visibleOperationIDs.mapTo(mutableSetOf(), ::id)
+        val (operations, cancelled) = journal.array("operations").map { it.jsonObject }.partition { id(it.text("id")) in visible }
+        require(operations.size == visible.size) { "可见操作与比赛历史不一致" }
+        if (cancelled.isNotEmpty()) {
+            // Swift retains a cancelled command and its original references in the
+            // journal. Its events and logs must be absent, never reused by another play.
+            val events = state.array("scoringEvents").map { id(it.jsonObject.text("id")) }.toSet()
+            val logs = state.array("playLog").map { id(it.jsonObject.text("id")) }.toSet()
+            for (op in cancelled) {
+                require(ids(op.array("eventIDs")).none { it in events } && ids(op.array("logIDs")).none { it in logs }) {
+                    "已取消操作的事件或日志仍在使用"
+                }
+            }
+        }
+        val expected = operations.flatMap { op ->
+            op.array("eventIDs").map { id(it.jsonPrimitive.content) to op }
+        }.toMap()
+        val seen = mutableSetOf<String>()
+        for (raw in state.optional("scoringEvents")?.jsonArray.orEmpty()) {
+            val event = raw.jsonObject
+            val ruling = event.optional("playRuling") ?: continue
+            val op = expected[id(event.text("id"))]
+            require(op != null && op.optional("playRuling") == ruling && seen.add(op.text("id"))) { "事件与逐球补充判定不一致" }
+        }
+        require(operations.all { op ->
+            op.optional("playRuling") == null || op.text("id") in seen || op.array("eventIDs").isEmpty()
+        }) { "逐球补充判定缺少对应事件" }
     }
 
     private fun validateResult(game: Game, state: JsonObject) {
@@ -322,6 +448,7 @@ internal object AppleReplayPrototype {
     }
 
     private fun replayLegacy(stored: JsonObject, state: JsonObject): Game {
+        require(state.array("scoringEvents").none { it.jsonObject.optional("playRuling") != null }) { "补充判定缺少逐球历史" }
         require(state.optional("correctionRevisions") == null) { "旧记录含不支持的纠错资料" }
         val events = state.array("scoringEvents"); require(events.isNotEmpty()) { "旧比赛没有足够事件，无法可靠重放" }
         val our = stored.optional("ourTeamID")?.jsonPrimitive?.content?.let(::id) ?: error("缺少本队")
@@ -377,7 +504,7 @@ internal object AppleReplayPrototype {
                 notation == "END" && state.bool("isFinal") -> Command("finish", text = "scorerDecision", at = date(state["endedAt"]) ?: at)
                 else -> error("旧事件 $notation 缺少可靠操作资料")
             }
-            game = MatchEngine.apply(game, action, id(event.text("id")))
+            game = MatchEngine.apply(game, action, id(event.text("id")), preserveVersion = true)
             previousWasPitch = category == "pitch"
         }
         validateResult(game, state)

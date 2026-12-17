@@ -54,7 +54,7 @@ internal object AppleHistoryCommandCodec {
             else -> error("跑垒守备归属不受支持")
         }
     }
-    private fun player(p: Player,position: Int=p.position)=buildJsonObject {
+    private fun player(p: Player,position: Int=p.position.takeIf { it in 1..10 } ?: 1)=buildJsonObject {
         put("id",uid(p.id));put("chineseName",p.chineseName ?: p.name);put("englishName",p.englishName)
         put("numbers",buildJsonArray {p.jerseyNumbers.forEach {add(it.toInt())}});put("jerseyNumbers",buildJsonArray {p.jerseyNumbers.forEach {add(it)}})
         require(position in 1..10) {"iOS 球员守位缺失"};put("primaryPosition",position)
@@ -63,6 +63,8 @@ internal object AppleHistoryCommandCodec {
         put("id",uid(d.playerID));put("player",player(people.getValue(d.playerID)))
         put("origin",if(d.origin==0) tagged("batter") else tagged("base",buildJsonObject {put("_0",d.origin)}))
         put("destination",when(d.destination) {-1->tagged("out");0->tagged("hold");4->tagged("score");in 1..3->tagged("base",buildJsonObject {put("_0",d.destination)});else->error("跑者去向无效")})
+        d.scoredBeforeThirdOut?.let { put("scoredBeforeThirdOut", it) }
+        d.caughtDuringDoubleSteal?.let { put("caughtDuringDoubleSteal", it) }
         d.runnerDefense?.let { put("defense", encodeRunnerDefense(it)) }
     }
     private fun moves(values: List<Decision>,people: Map<String,Player>)=buildJsonArray {values.forEach {add(decision(it,people))}}
@@ -87,7 +89,7 @@ internal object AppleHistoryCommandCodec {
     private val violations=mapOf("balk" to "投手犯规","quickPitch" to "快速投球","illegalPitch" to "违规投球","foreignSubstance" to "球体处理违规","batterOutOfBox" to "踏出打击区击球","batterInterference" to "打者干扰","illegalBat" to "违规球棒","battingOutOfTurn" to "打击次序错误","catcherInterference" to "捕手干扰打击","plateObstruction" to "本垒阻挡或冲撞","obstruction" to "阻挡跑垒","fakeTag" to "假触杀","detachedEquipment" to "脱离装备触球","runnerInterference" to "跑者干扰","runningLaneInterference" to "跑垒限制道干扰","coachInterference" to "教练员干扰","passingRunner" to "超越前位跑者")
     private val runners=mapOf("stolenBase" to "偷垒成功","doubleSteal" to "双重盗垒","delayedSteal" to "延迟盗垒","relayAdvance" to "守备转传时额外进垒","defensiveErrorAdvance" to "守备失误造成额外进垒","caughtStealing" to "跑垒出局","pickoff" to "牵制出局","tagOut" to "触杀出局","forceOut" to "封杀出局","appealOut" to "申诉出局","leftEarly" to "离垒过早","missedBase" to "漏踩垒位","outOfBasePath" to "跑出限制道","passedRunner" to "超越前位跑者","runnerInterference" to "跑者妨碍守备","runnerHitByBall" to "跑垒员被击球击中","coachAssistance" to "教练员帮助跑者","wildPitch" to "球太偏，跑者进垒","passedBall" to "捕手漏球，跑者进垒","uncertainLooseBall" to "球漏过去，分不清原因","balk" to "投手犯规，跑者进垒")
     private val endReasons=mapOf("regulation" to "规定局数完成","walkOff" to "再见分结束","timeLimit" to "时间限制结束","mercyRule" to "提前结束规则","forfeit" to "弃权结束","weather" to "天气或场地原因","suspended" to "比赛中断","scorerDecision" to "记录员结束记录")
-    private val statuses=mapOf("live" to "活球","dead" to "死球","delayedDead" to "延迟死球","umpireDecision" to "按裁判宣判")
+    internal val statuses=mapOf("live" to "活球","dead" to "死球","delayedDead" to "延迟死球","umpireDecision" to "按裁判宣判")
     private val previous=mapOf("notApplicable" to "不涉及上一比赛结果","keep" to "保留上一比赛结果","cancel" to "取消上一比赛结果")
     private val appearances=mapOf("continueAtBat" to "继续当前打席","batterOut" to "打者出局","batterFirst" to "打者上一垒")
     private val credits=mapOf("none" to "不另记打击结果","single" to "一垒安打","double" to "二垒安打","triple" to "三垒安打","homeRun" to "本垒打","reachedOnError" to "守备失误上垒","fieldersChoice" to "野手选择","sacrifice" to "牺牲打")
@@ -119,7 +121,8 @@ internal object AppleHistoryCommandCodec {
      * deliberately distinct: iOS commits them into its next checkpoint.
      */
     fun encodeAction(c: Command,before: Game,after: Game,effectiveMoves: List<Decision>,reviewEvent: JsonObject?=null): JsonObject {
-        require(c.playerUpdates.isNullOrEmpty() && c.lineupReplacements.isNullOrEmpty()) { "球员资料更正／阵容替补尚未完成 iOS 历史转换，不能忽略后导出" }
+        require(!c.needsPlaySnapshot) { "连续处理须随完整快照保存，不能只传最终垒位" }
+        require(c.kind == "lineup" || c.playerUpdates.isNullOrEmpty() && c.lineupReplacements.isNullOrEmpty()) { "球员资料更正／阵容替补尚未完成 iOS 历史转换，不能忽略后导出" }
         val people=(before.home.players+before.away.players).associateBy {it.id}
         fun args(block: JsonObjectBuilder.()->Unit)=buildJsonObject(block)
         val f=when(c.kind) {
@@ -165,11 +168,11 @@ internal object AppleHistoryCommandCodec {
                 val home=requireNotNull(c.homeSide);val t=if(home) after.home else after.away
                 val order=requireNotNull(if(home) after.homeOrder else after.awayOrder);val positions=requireNotNull(if(home) after.homePositions else after.awayPositions)
                 put("_0",buildJsonObject {
-                    put("isHome",home);put("players",buildJsonArray {t.players.forEach {p -> add(player(p,positions.entries.firstOrNull {it.value==p.id}?.key ?: p.position))}})
+                    put("isHome",home);put("players",buildJsonArray {t.players.forEach {p -> add(player(p,positions.entries.firstOrNull {it.value==p.id}?.key ?: p.position.takeIf { it in 1..10 } ?: 1))}})
                     put("battingIDs",idList(order));put("fieldingIDs",idList(positions.toSortedMap().values));(if(home) after.homeDesignatedHitterID else after.awayDesignatedHitterID)?.let {put("dhID",uid(it))}
                     (if(home) after.homePitcherID else after.awayPitcherID)?.let {put("pitcherID",uid(it))}
                     put("anchorID",uid(order[(if(home) after.homeBatterIndex else after.awayBatterIndex)%order.size]))
-                    put("runners",buildJsonArray {after.bases.forEachIndexed {i,id -> if(id!=null) {add(i+1);add(player(people.getValue(id)))}}})
+                    put("runners",buildJsonArray {after.bases.forEachIndexed {i,id -> if(id!=null) {add(i+1);add(player((after.home.players + after.away.players).single { it.id == id }))}}})
                     put("automaticIDs",idList(after.automaticRunnerIDs.sorted()));put("changes",buildJsonArray {add("阵容调整")})
                 })
             }

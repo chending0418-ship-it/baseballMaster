@@ -66,6 +66,17 @@ struct TeamDeviceKeychain: TeamCredentialStorage {
         guard status == errSecSuccess, let data = item as? Data else { throw TeamServiceError.message("设备安全资料暂不可用，请解锁后重试。") }
         return data
     }
+    /// Backup previews may inspect existing bindings, but must never provision a key or rotate credentials.
+    struct ReadOnlyStorage: TeamCredentialStorage {
+        let vault: TeamDeviceKeychain
+        func loadOrCreate() throws -> String {
+            guard let bytes = try vault.readItem(".storage-key") ?? vault.readItem(""),
+                  let value = String(data: bytes, encoding: .utf8), value.count == 43 else {
+                throw TeamServiceError.message("无法核对本机共享记录，请解锁设备后重试。")
+            }
+            return value
+        }
+    }
     private func writeItem(_ suffix: String, data: Data) throws {
         let target = TeamDeviceKeychain(account: account + suffix).query
         let changed = SecItemUpdate(target as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -402,6 +413,8 @@ actor TeamServiceClient: TeamDirectoryService {
                 case (_, "analysis_limit"): message = "今日比赛分析次数已用完。"
                 case (429, _): message = "比赛分析请求较多，请稍后重试。"
                 case (400, _), (413, _): message = "当前比赛资料超过处理范围或无法读取，请缩小筛选范围后重试。"
+                case (_, "not_found"), (_, "forbidden"): message = "当前设备无权查看这场比赛，或比赛已移除。"
+                case (_, "game_not_final"): message = "这场比赛尚未结束。"
                 case (404, _), (_, "analysis_unavailable"): message = "比赛分析服务暂未开放。"
                 default: message = "暂时无法生成比赛分析，请稍后重试。"
                 }

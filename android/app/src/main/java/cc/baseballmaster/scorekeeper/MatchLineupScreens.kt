@@ -81,7 +81,7 @@ internal fun applyCompactLineupDraft(source: Game, patch: CompactLineupDraft): G
         if(side!=null) {
             val team=edited.teamAt(home)
             val profiles=side.profiles.associateBy {it.id}
-            val updatedTeam=if(profiles.isEmpty())team else team.copy(players=team.players.map {profiles[it.id] ?: it})
+            val updatedTeam=if(profiles.isEmpty())team else team.copy(players=team.players.map {profiles[it.id] ?: it} + side.profiles.filter { p -> team.players.none { it.id == p.id } })
             edited=edited.withLineup(home,side.order,side.positions,side.designatedHitterID,updatedTeam)
         }
     }
@@ -95,8 +95,9 @@ private fun lineupCommand(source: Game, draft: Game, home: Boolean): Command {
     val old=source.orderAt(home); val order=draft.orderAt(home)
     val replacements=old.mapIndexedNotNull { i,id -> order.getOrNull(i)?.takeIf { id !in order && it !in old }?.let { id to it } }.toMap()
     val updates=draft.teamAt(home).players.filter { p -> source.teamAt(home).players.firstOrNull { it.id==p.id } != p }
+    val (existing, additions) = updates.partition { p -> source.teamAt(home).players.any { it.id == p.id } }
     return Command("lineup",homeSide=home,order=order,positions=draft.positionsAt(home),designatedHitterID=draft.dhAt(home),
-        playerUpdates=updates.takeIf { it.isNotEmpty() },lineupReplacements=replacements.takeIf { it.isNotEmpty() })
+        benchAdditions=additions, playerUpdates=existing.takeIf { it.isNotEmpty() },lineupReplacements=replacements.takeIf { it.isNotEmpty() })
 }
 private fun lineupIssue(source: Game,draft: Game,home: Boolean): String? = runCatching { MatchEngine.apply(source,lineupCommand(source,draft,home)) }.exceptionOrNull()?.message
 
@@ -162,7 +163,7 @@ internal fun PregameLineupConfirmation(game: Game,games: List<Game> = emptyList(
 }
 
 @Composable
-internal fun ParityLineupEditor(game: Game,busy: Boolean,dismiss:()->Unit,initialHome:Boolean=true,save:(Command)->Unit) {
+internal fun ParityLineupEditor(game: Game,busy: Boolean,dismiss:()->Unit,initialHome:Boolean=true,rosters:List<Team>?=null,save:(Command)->Unit) {
     // A selected team's editor has one persistent draft; the task menu owns team selection.
     var json by rememberSaveable(game.id,initialHome) { mutableStateOf(emptyLineupDraftJSON()) }
     val patch=remember(json) { GameJson.decodeFromString<CompactLineupDraft>(json) }
@@ -181,18 +182,19 @@ internal fun ParityLineupEditor(game: Game,busy: Boolean,dismiss:()->Unit,initia
     val changed=lineupCommand(game,draft,initialHome)!=lineupCommand(game,game,initialHome)
     val issue=lineupIssue(game,draft,initialHome)
     var confirmPitcher by rememberSaveable { mutableStateOf(false) }
-    val command=lineupCommand(game,draft,initialHome)
+    val command=lineupCommand(game,draft,initialHome).copy(matchOnlyProfiles=true)
     val submit:()->Unit={if(!game.isPregame && game.positionsAt(initialHome)[1]!=draft.positionsAt(initialHome)[1]) confirmPitcher=true else save(command)}
     GuardedExit(changed,busy,dismiss,onSaveExit={returnAfterSave=true;submit()},saveEnabled=issue==null) { leave ->
         ProductPage(title="${draft.teamAt(initialHome).shortName} · 阵容",busy=busy,onBack=leave,backLabel=if(changed)"返回" else "完成",actionLabel="保存",actionAtTop=true,actionTag="save-lineup",actionEnabled=changed&&issue==null,onAction={returnAfterSave=false;submit()},modal=true) {
             LineupNotice(if(game.isPregame) "开赛前阵容" else "本场阵容调整",if(game.isPregame) "可修改先发、棒次和守位，保存后按新阵容开赛。" else "姓名与号码更正保留球员身份和统计。排序保留当前打者与球数，换人接替原棒次、守位及垒位。")
             if(showSaved) Text("✓ 已保存，可继续调整或点完成返回",color=MaterialTheme.colorScheme.primary,modifier=Modifier.testTag("lineup-saved"),fontSize=13.sp)
-            LineupSideCards(draft,initialHome,emptyList(),game.isPregame) { showSaved=false;json=compactLineupDraftJSON(game,it) }
+            LineupSideCards(draft,initialHome,emptyList(),game.isPregame, rosters) { showSaved=false;json=compactLineupDraftJSON(game,it) }
             if(changed) CardBlock {
                 Text("待保存的调整",fontWeight=FontWeight.Bold)
                 val before=game.orderAt(initialHome);val after=draft.orderAt(initialHome)
                 if(before!=after) Text("打序／先发球员已调整",fontSize=13.sp)
                 if(game.positionsAt(initialHome)!=draft.positionsAt(initialHome)) Text("守备位置已调整",fontSize=13.sp)
+                command.benchAdditions.forEach { Text("补入替补 ${it.name} · #${it.number}",fontSize=13.sp) }
                 command.playerUpdates.orEmpty().forEach { Text("更正 ${it.name} · #${it.jerseyNumbers.joinToString(" / ")}",fontSize=13.sp) }
                 if(game.dhAt(initialHome)!=draft.dhAt(initialHome)) Text("DH 身份已调整",fontSize=13.sp)
             }
@@ -203,13 +205,29 @@ internal fun ParityLineupEditor(game: Game,busy: Boolean,dismiss:()->Unit,initia
 }
 
 @Composable
-private fun LineupSideCards(game: Game,home: Boolean,games: List<Game>,pregame:Boolean,change:(Game)->Unit) {
+private fun LineupSideCards(game: Game,home: Boolean,games: List<Game>,pregame:Boolean, rosters:List<Team>?=null,change:(Game)->Unit) {
     val team=game.teamAt(home);val order=game.orderAt(home);val positions=game.positionsAt(home)
     val bench=team.players.filter { !it.archived && it.id !in order && it.id !in positions.values }
     var profileID by rememberSaveable { mutableStateOf<String?>(null) }
     var replacementID by rememberSaveable { mutableStateOf<String?>(null) }
     var pitchingOnly by rememberSaveable { mutableStateOf(false) }
     var fieldingIncomingID by rememberSaveable { mutableStateOf<String?>(null) }
+    val separateDh = pregame && game.rules.dhEnabled && !game.rules.twoWayEnabled && game.dhAt(home) != null
+    val starters = if (separateDh) runCatching { StartingDhLineup.from(game, home) }.getOrNull() else null
+    var pendingStarter by rememberSaveable(team.id) { mutableStateOf<String?>(null) }
+    var pendingPitcher by rememberSaveable(team.id) { mutableStateOf(false) }
+    var reuseIssue by rememberSaveable(team.id) { mutableStateOf<String?>(null) }
+    fun applyStarters(next: StartingDhLineup) {
+        reuseIssue = null
+        change(game.withLineup(home, next.order, next.positions, next.dh))
+    }
+    fun chooseRole(pitcher: Boolean, id: String) {
+        val before = starters ?: return
+        if (id in order || id in positions.values) {
+            pendingPitcher = pitcher
+            pendingStarter = id
+        } else applyStarters(if (pitcher) before.choosePitcher(id) else before.chooseDh(id))
+    }
     val rowBounds = remember(team.id) { mutableMapOf<String, Rect>() }
     var draggingID by remember(team.id) { mutableStateOf<String?>(null) }
     val latestGame by rememberUpdatedState(game)
@@ -222,10 +240,32 @@ private fun LineupSideCards(game: Game,home: Boolean,games: List<Game>,pregame:B
         if(pregame) {
             val previous=games.filter { it.id!=game.id && it.rules.mode==game.rules.mode && !it.scheduledSetupPending && (it.home.id==team.id || it.away.id==team.id) }.maxByOrNull { it.playedAt ?: it.createdAt }
             if(previous!=null) TextButton({
-                val priorHome=previous.home.id==team.id;val ids=team.players.filter { !it.archived }.map { it.id }.toSet()
-                val priorOrder=previous.orderAt(priorHome).filter { it in ids };val priorPositions=previous.positionsAt(priorHome).filterValues { it in ids }
-                change(game.withLineup(home,priorOrder,priorPositions,previous.dhAt(priorHome)?.takeIf { it in ids }))
+                val priorHome = previous.home.id == team.id
+                if (separateDh) {
+                    runCatching { StartingDhLineup.from(game, home, previous) }
+                        .onSuccess(::applyStarters)
+                        .onFailure { reuseIssue = it.message }
+                } else {
+                    val ids = team.players.filter { !it.archived }.map { it.id }.toSet()
+                    val priorOrder = previous.orderAt(priorHome).filter { it in ids }
+                    val priorPositions = previous.positionsAt(priorHome).filterValues { it in ids }
+                    val dh = previous.dhAt(priorHome)?.takeIf { it in ids }
+                    change(game.withLineup(home, priorOrder, priorPositions, dh))
+                }
             },Modifier.testTag("reuse-lineup-${if(home)"home" else "away"}")){Text("沿用上一场阵容")}
+            reuseIssue?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        }
+        if (starters != null) {
+            StartingDhControls(team, home, starters, { profileID = starters.pitcher }, ::chooseRole) {
+                applyStarters(starters.moveDhTo(it))
+            }
+            pendingStarter?.let { id ->
+                val next = if (pendingPitcher) starters.choosePitcher(id) else starters.chooseDh(id)
+                StartingRolePreview(team, starters, next, { pendingStarter = null }) {
+                    pendingStarter = null
+                    applyStarters(next)
+                }
+            }
         }
         order.forEachIndexed { index,id -> key(id) {
             val player=team.players.first { it.id==id };val pos=positions.entries.firstOrNull { it.value==id }?.key
@@ -314,7 +354,16 @@ private fun LineupSideCards(game: Game,home: Boolean,games: List<Game>,pregame:B
                             Text(pos?.let { lineupPositionBadges[it-1] } ?: if(id==game.dhAt(home))"DH" else "暂不守备",fontSize=12.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onPrimaryContainer,modifier=Modifier.padding(horizontal=8.dp,vertical=7.dp))
                         }
                         DropdownMenu(positionMenu,{positionMenu=false},modifier=Modifier.semantics { testTagsAsResourceId=true }) {
+                            if (starters != null && id != starters.dh) {
+                                DropdownMenuItem(text = { Text("指定打击 DH") }, modifier = Modifier.testTag("lineup-position-option-dh"),
+                                    onClick = { positionMenu = false; chooseRole(false, id) })
+                            }
                             (1..game.rules.fielders).forEach { target -> DropdownMenuItem(text={Text(lineupPositionNames[target-1])},modifier=Modifier.testTag("lineup-position-option-$target"),onClick={
+                                if (starters != null && (target == 1 || id == starters.dh)) {
+                                    positionMenu = false
+                                    if (target == 1) chooseRole(true, id) else chooseRole(false, positions.getValue(target))
+                                    return@DropdownMenuItem
+                                }
                                 val map=positions.toMutableMap();val other=map[target]
                                 if(pos!=null && other!=null) map[pos]=other else if(pos!=null) map.remove(pos)
                                 map[target]=id;positionMenu=false
@@ -328,11 +377,11 @@ private fun LineupSideCards(game: Game,home: Boolean,games: List<Game>,pregame:B
             }
         } }
         val defenseOnly=positions.filterValues { it !in order }
-        if(defenseOnly.isNotEmpty()) CardBlock {
+        if(starters == null && defenseOnly.isNotEmpty()) CardBlock {
             Text("只参与守备",fontWeight=FontWeight.Bold)
             defenseOnly.forEach { (pos,id) -> val p=team.players.first { it.id==id };TextButton({profileID=id}){Text("${p.name} · #${p.number} · ${ScoringOptions.positions[pos-1]}")} }
         }
-        if(game.rules.dhEnabled) CardBlock {
+        if(starters == null && game.rules.dhEnabled) CardBlock {
             Text("指定打击 DH",fontWeight=FontWeight.Bold)
             PlayerChoice("DH 球员",team.players.filter { it.id in order && (it.id !in positions.values || game.rules.twoWayEnabled && it.id==positions[1]) },game.dhAt(home)) { change(game.withLineup(home,dh=it)) }
             if(game.dhAt(home)!=null) TextButton({change(game.withLineup(home,dh=null))}){Text("取消 DH 身份")}
@@ -343,6 +392,11 @@ private fun LineupSideCards(game: Game,home: Boolean,games: List<Game>,pregame:B
                 bench.forEach { p -> DropdownMenuItem(text={Text("#${p.number} ${p.name}")},onClick={addMenu=false;change(game.withLineup(home,order+p.id))}) }
                 DropdownMenuItem(text={Text("全员加入打序")},onClick={addMenu=false;change(game.withLineup(home,order+bench.map { it.id }))})
             } }
+        }
+        if (rosters != null && game.appleSourceID == null) {
+            MatchBenchAddition(team, rosters.firstOrNull { it.id.equals(team.id, true) }, game) { player ->
+                change(game.withLineup(home, team=team.copy(players=team.players + player)))
+            }
         }
         if(!pregame) CardBlock {
             Text("替补 · 包括已换下球员",fontWeight=FontWeight.Bold)
@@ -404,10 +458,10 @@ private fun PlayerProfileCorrection(player:Player,source:String,dismiss:()->Unit
 }
 
 @Composable
-internal fun ParitySubstitutionEditor(game:Game,busy:Boolean,dismiss:()->Unit,save:(Command)->Unit) {
+internal fun ParitySubstitutionEditor(game:Game,busy:Boolean,dismiss:()->Unit,rosters:List<Team>?=null,save:(Command)->Unit) {
     var task by rememberSaveable { mutableStateOf("menu") }
     var selectedHome by rememberSaveable { mutableStateOf(true) }
-    if(task=="lineup") { ParityLineupEditor(game,busy,{task="menu"},selectedHome,save);return }
+    if(task=="lineup") { ParityLineupEditor(game,busy,{task="menu"},selectedHome,rosters,save);return }
     if(task=="double") { DoubleSwitchEditor(game,busy,{task="menu"},save);return }
     if(task!="menu") { MatchSubstitutionTask(game,task,busy,{task="menu"},save);return }
     ProductPage(title=if(game.isPregame)"双方赛前阵容" else "阵容与换人",busy=busy,onBack=dismiss,backLabel="返回比赛",modal=true) {

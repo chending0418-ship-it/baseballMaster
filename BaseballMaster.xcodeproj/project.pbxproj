@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A32000000000000000000091 /* same-play-cases.json in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000091 /* same-play-cases.json */; };
+		A32000000000000000000098 /* personal-only.bmandroid in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000098 /* personal-only.bmandroid */; };
+		A32000000000000000000097 /* ios-e9.bmbackup in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000097 /* ios-e9.bmbackup */; };
+		A32000000000000000000096 /* ipad-seasons.bmbackup in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000096 /* ipad-seasons.bmbackup */; };
+		A32000000000000000000095 /* ios-resumed.bmbackup in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000095 /* ios-resumed.bmbackup */; };
+		A32000000000000000000093 /* apple-return.bmandroid in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000093 /* apple-return.bmandroid */; };
+		A32000000000000000000094 /* ios-seasons.bmbackup in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000094 /* ios-seasons.bmbackup */; };
+		A32000000000000000000092 /* native-games.bmandroid in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000092 /* native-games.bmandroid */; };
 		A10000000000000000000045 /* BulkRosterImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000045 /* BulkRosterImportView.swift */; };
 		A10000000000000000000044 /* BulkRosterImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000044 /* BulkRosterImport.swift */; };
 		A20000000000000000000002 /* LaunchScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000002 /* LaunchScreenTests.swift */; };
@@ -22,6 +30,21 @@
 		A10000000000000000000002 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* DesignSystem.swift */; };
 		A10000000000000000000003 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* Models.swift */; };
 		A10000000000000000000004 /* GameStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* GameStore.swift */; };
+		A32010000000000000000014 /* PitchRulingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000014 /* PitchRulingViews.swift */; };
+		A32010000000000000000015 /* EarnedRunReconstruction.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000015 /* EarnedRunReconstruction.swift */; };
+		A32010000000000000000012 /* BattingRulingEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000012 /* BattingRulingEditor.swift */; };
+		A32010000000000000000013 /* PitchRuling.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000013 /* PitchRuling.swift */; };
+		A32010000000000000000011 /* BattingRuling.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000011 /* BattingRuling.swift */; };
+		A32010000000000000000010 /* PlayRuling.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000010 /* PlayRuling.swift */; };
+		A32010000000000000000009 /* AndroidSourceReturn.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000009 /* AndroidSourceReturn.swift */; };
+		A32010000000000000000007 /* BackupGameVersion.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000007 /* BackupGameVersion.swift */; };
+		A32010000000000000000006 /* BackupIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000006 /* BackupIdentity.swift */; };
+		A32010000000000000000008 /* AndroidGameReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000008 /* AndroidGameReplay.swift */; };
+		A32010000000000000000005 /* FollowUpEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000005 /* FollowUpEditor.swift */; };
+		A32010000000000000000004 /* AndroidBackupReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000004 /* AndroidBackupReader.swift */; };
+		A32010000000000000000003 /* BackupMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000003 /* BackupMerge.swift */; };
+		A32010000000000000000002 /* StartingLineup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000002 /* StartingLineup.swift */; };
+		A32010000000000000000001 /* PlayAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32010000000000000000001 /* PlayAction.swift */; };
 		A10000000000000000000005 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* Components.swift */; };
 		A10000000000000000000006 /* MainViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000006 /* MainViews.swift */; };
 		A10000000000000000000007 /* SetupAndRosterViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000007 /* SetupAndRosterViews.swift */; };
@@ -33,7 +56,22 @@
 		A10000000000000000000013 /* ProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* ProfileViews.swift */; };
 		A10000000000000000000014 /* BaseballRules2022.pdf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014 /* BaseballRules2022.pdf */; };
 		A20000000000000000000001 /* GameStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* GameStoreTests.swift */; };
+		A32020000000000000000011 /* PlayRulingMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000011 /* PlayRulingMigrationTests.swift */; };
+		A32020000000000000000010 /* EarnedRunReconstructionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000010 /* EarnedRunReconstructionTests.swift */; };
+		A32020000000000000000009 /* PitchRulingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000009 /* PitchRulingTests.swift */; };
+		A32020000000000000000008 /* BattingRulingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000008 /* BattingRulingTests.swift */; };
+		A32020000000000000000007 /* AndroidBackupReturnTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000007 /* AndroidBackupReturnTests.swift */; };
+		A32020000000000000000004 /* BackupIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000004 /* BackupIdentityTests.swift */; };
+		A32020000000000000000006 /* BackupVersionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000006 /* BackupVersionTests.swift */; };
+		A32020000000000000000005 /* AndroidGameReplayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000005 /* AndroidGameReplayTests.swift */; };
+		A32020000000000000000003 /* BackupMergeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000003 /* BackupMergeTests.swift */; };
+		A32020000000000000000001 /* PlayActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000001 /* PlayActionTests.swift */; };
+		A32020000000000000000002 /* StartingLineupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32020000000000000000002 /* StartingLineupTests.swift */; };
 		A30000000000000000000001 /* BaseballMasterUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000001 /* BaseballMasterUITests.swift */; };
+		A32030000000000000000004 /* PitchRulingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32030000000000000000004 /* PitchRulingUITests.swift */; };
+		A32030000000000000000003 /* BattingRulingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32030000000000000000003 /* BattingRulingUITests.swift */; };
+		A32030000000000000000002 /* BackupMergeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32030000000000000000002 /* BackupMergeUITests.swift */; };
+		A32030000000000000000001 /* SamePlayUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32030000000000000000001 /* SamePlayUITests.swift */; };
 		A10000000000000000000015 /* Statistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015 /* Statistics.swift */; };
 		A10000000000000000000016 /* StatisticsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016 /* StatisticsViews.swift */; };
 		A10000000000000000000017 /* ReportPDFRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000017 /* ReportPDFRenderer.swift */; };
@@ -79,6 +117,14 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F32000000000000000000091 /* same-play-cases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "contracts/fixtures/ios-320-android-090/same-play-cases.json"; sourceTree = SOURCE_ROOT; };
+		F32000000000000000000098 /* personal-only.bmandroid */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/personal-only.bmandroid"; sourceTree = SOURCE_ROOT; };
+		F32000000000000000000097 /* ios-e9.bmbackup */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/ios-e9.bmbackup"; sourceTree = SOURCE_ROOT; };
+		F32000000000000000000096 /* ipad-seasons.bmbackup */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/ipad-seasons.bmbackup"; sourceTree = SOURCE_ROOT; };
+		F32000000000000000000095 /* ios-resumed.bmbackup */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/ios-resumed.bmbackup"; sourceTree = SOURCE_ROOT; };
+		F32000000000000000000093 /* apple-return.bmandroid */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/apple-return.bmandroid"; sourceTree = SOURCE_ROOT; };
+		F32000000000000000000094 /* ios-seasons.bmbackup */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/ios-seasons.bmbackup"; sourceTree = SOURCE_ROOT; };
+		F32000000000000000000092 /* native-games.bmandroid */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/native-games.bmandroid"; sourceTree = SOURCE_ROOT; };
 		F10000000000000000000045 /* BulkRosterImportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BulkRosterImportView.swift; sourceTree = "<group>"; };
 		F10000000000000000000044 /* BulkRosterImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BulkRosterImport.swift; sourceTree = "<group>"; };
 		F20000000000000000000002 /* LaunchScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchScreenTests.swift; sourceTree = "<group>"; };
@@ -94,6 +140,21 @@
 		F10000000000000000000002 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		F10000000000000000000003 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		F10000000000000000000004 /* GameStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStore.swift; sourceTree = "<group>"; };
+		F32010000000000000000014 /* PitchRulingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchRulingViews.swift; sourceTree = "<group>"; };
+		F32010000000000000000015 /* EarnedRunReconstruction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarnedRunReconstruction.swift; sourceTree = "<group>"; };
+		F32010000000000000000012 /* BattingRulingEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BattingRulingEditor.swift; sourceTree = "<group>"; };
+		F32010000000000000000013 /* PitchRuling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchRuling.swift; sourceTree = "<group>"; };
+		F32010000000000000000011 /* BattingRuling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BattingRuling.swift; sourceTree = "<group>"; };
+		F32010000000000000000010 /* PlayRuling.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayRuling.swift; sourceTree = "<group>"; };
+		F32010000000000000000009 /* AndroidSourceReturn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidSourceReturn.swift; sourceTree = "<group>"; };
+		F32010000000000000000007 /* BackupGameVersion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupGameVersion.swift; sourceTree = "<group>"; };
+		F32010000000000000000006 /* BackupIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupIdentity.swift; sourceTree = "<group>"; };
+		F32010000000000000000008 /* AndroidGameReplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidGameReplay.swift; sourceTree = "<group>"; };
+		F32010000000000000000005 /* FollowUpEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowUpEditor.swift; sourceTree = "<group>"; };
+		F32010000000000000000004 /* AndroidBackupReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidBackupReader.swift; sourceTree = "<group>"; };
+		F32010000000000000000003 /* BackupMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupMerge.swift; sourceTree = "<group>"; };
+		F32010000000000000000002 /* StartingLineup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartingLineup.swift; sourceTree = "<group>"; };
+		F32010000000000000000001 /* PlayAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayAction.swift; sourceTree = "<group>"; };
 		F10000000000000000000005 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		F10000000000000000000006 /* MainViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViews.swift; sourceTree = "<group>"; };
 		F10000000000000000000007 /* SetupAndRosterViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupAndRosterViews.swift; sourceTree = "<group>"; };
@@ -105,7 +166,22 @@
 		F10000000000000000000013 /* ProfileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViews.swift; sourceTree = "<group>"; };
 		F10000000000000000000014 /* BaseballRules2022.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = Resources/BaseballRules2022.pdf; sourceTree = "<group>"; };
 		F20000000000000000000001 /* GameStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameStoreTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000011 /* PlayRulingMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayRulingMigrationTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000010 /* EarnedRunReconstructionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarnedRunReconstructionTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000009 /* PitchRulingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchRulingTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000008 /* BattingRulingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BattingRulingTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000007 /* AndroidBackupReturnTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidBackupReturnTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000004 /* BackupIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupIdentityTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000006 /* BackupVersionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupVersionTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000005 /* AndroidGameReplayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidGameReplayTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000003 /* BackupMergeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupMergeTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000001 /* PlayActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayActionTests.swift; sourceTree = "<group>"; };
+		F32020000000000000000002 /* StartingLineupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartingLineupTests.swift; sourceTree = "<group>"; };
 		F30000000000000000000001 /* BaseballMasterUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseballMasterUITests.swift; sourceTree = "<group>"; };
+		F32030000000000000000004 /* PitchRulingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchRulingUITests.swift; sourceTree = "<group>"; };
+		F32030000000000000000003 /* BattingRulingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BattingRulingUITests.swift; sourceTree = "<group>"; };
+		F32030000000000000000002 /* BackupMergeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupMergeUITests.swift; sourceTree = "<group>"; };
+		F32030000000000000000001 /* SamePlayUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SamePlayUITests.swift; sourceTree = "<group>"; };
 		F90000000000000000000001 /* BaseballMaster.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BaseballMaster.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F90000000000000000000002 /* BaseballMasterTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BaseballMasterTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F90000000000000000000003 /* BaseballMasterUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BaseballMasterUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -197,6 +273,21 @@
 				F10000000000000000000016 /* StatisticsViews.swift */,
 				F10000000000000000000015 /* Statistics.swift */,
 				F10000000000000000000004 /* GameStore.swift */,
+				F32010000000000000000014 /* PitchRulingViews.swift */,
+				F32010000000000000000015 /* EarnedRunReconstruction.swift */,
+				F32010000000000000000012 /* BattingRulingEditor.swift */,
+				F32010000000000000000013 /* PitchRuling.swift */,
+				F32010000000000000000011 /* BattingRuling.swift */,
+				F32010000000000000000010 /* PlayRuling.swift */,
+				F32010000000000000000009 /* AndroidSourceReturn.swift */,
+				F32010000000000000000007 /* BackupGameVersion.swift */,
+				F32010000000000000000006 /* BackupIdentity.swift */,
+				F32010000000000000000008 /* AndroidGameReplay.swift */,
+				F32010000000000000000005 /* FollowUpEditor.swift */,
+				F32010000000000000000004 /* AndroidBackupReader.swift */,
+				F32010000000000000000003 /* BackupMerge.swift */,
+				F32010000000000000000002 /* StartingLineup.swift */,
+				F32010000000000000000001 /* PlayAction.swift */,
 				F10000000000000000000012 /* PersistenceController.swift */,
 				F10000000000000000000025 /* UpgradeProtection.swift */,
 				F10000000000000000000027 /* LiveBroadcastViews.swift */,
@@ -231,7 +322,26 @@
 			isa = PBXGroup;
 			children = (
 				F20000000000000000000002 /* LaunchScreenTests.swift */,
+				F32000000000000000000091 /* same-play-cases.json */,
+				F32000000000000000000098 /* personal-only.bmandroid */,
+				F32000000000000000000097 /* ios-e9.bmbackup */,
+				F32000000000000000000096 /* ipad-seasons.bmbackup */,
+				F32000000000000000000095 /* ios-resumed.bmbackup */,
+				F32000000000000000000093 /* apple-return.bmandroid */,
+				F32000000000000000000094 /* ios-seasons.bmbackup */,
+				F32000000000000000000092 /* native-games.bmandroid */,
 				F20000000000000000000001 /* GameStoreTests.swift */,
+				F32020000000000000000011 /* PlayRulingMigrationTests.swift */,
+				F32020000000000000000010 /* EarnedRunReconstructionTests.swift */,
+				F32020000000000000000009 /* PitchRulingTests.swift */,
+				F32020000000000000000008 /* BattingRulingTests.swift */,
+				F32020000000000000000007 /* AndroidBackupReturnTests.swift */,
+				F32020000000000000000004 /* BackupIdentityTests.swift */,
+				F32020000000000000000006 /* BackupVersionTests.swift */,
+				F32020000000000000000005 /* AndroidGameReplayTests.swift */,
+				F32020000000000000000003 /* BackupMergeTests.swift */,
+				F32020000000000000000001 /* PlayActionTests.swift */,
+				F32020000000000000000002 /* StartingLineupTests.swift */,
 			);
 			path = BaseballMasterTests;
 			sourceTree = "<group>";
@@ -240,6 +350,10 @@
 			isa = PBXGroup;
 			children = (
 				F30000000000000000000001 /* BaseballMasterUITests.swift */,
+				F32030000000000000000004 /* PitchRulingUITests.swift */,
+				F32030000000000000000003 /* BattingRulingUITests.swift */,
+				F32030000000000000000002 /* BackupMergeUITests.swift */,
+				F32030000000000000000001 /* SamePlayUITests.swift */,
 			);
 			path = BaseballMasterUITests;
 			sourceTree = "<group>";
@@ -370,6 +484,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A32000000000000000000091 /* same-play-cases.json in Resources */,
+				A32000000000000000000098 /* personal-only.bmandroid in Resources */,
+				A32000000000000000000097 /* ios-e9.bmbackup in Resources */,
+				A32000000000000000000096 /* ipad-seasons.bmbackup in Resources */,
+				A32000000000000000000095 /* ios-resumed.bmbackup in Resources */,
+				A32000000000000000000093 /* apple-return.bmandroid in Resources */,
+				A32000000000000000000094 /* ios-seasons.bmbackup in Resources */,
+				A32000000000000000000092 /* native-games.bmandroid in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -407,6 +529,21 @@
 				A10000000000000000000016 /* StatisticsViews.swift in Sources */,
 				A10000000000000000000015 /* Statistics.swift in Sources */,
 				A10000000000000000000004 /* GameStore.swift in Sources */,
+				A32010000000000000000014 /* PitchRulingViews.swift in Sources */,
+				A32010000000000000000015 /* EarnedRunReconstruction.swift in Sources */,
+				A32010000000000000000012 /* BattingRulingEditor.swift in Sources */,
+				A32010000000000000000013 /* PitchRuling.swift in Sources */,
+				A32010000000000000000011 /* BattingRuling.swift in Sources */,
+				A32010000000000000000010 /* PlayRuling.swift in Sources */,
+				A32010000000000000000009 /* AndroidSourceReturn.swift in Sources */,
+				A32010000000000000000007 /* BackupGameVersion.swift in Sources */,
+				A32010000000000000000006 /* BackupIdentity.swift in Sources */,
+				A32010000000000000000008 /* AndroidGameReplay.swift in Sources */,
+				A32010000000000000000005 /* FollowUpEditor.swift in Sources */,
+				A32010000000000000000004 /* AndroidBackupReader.swift in Sources */,
+				A32010000000000000000003 /* BackupMerge.swift in Sources */,
+				A32010000000000000000002 /* StartingLineup.swift in Sources */,
+				A32010000000000000000001 /* PlayAction.swift in Sources */,
 				A10000000000000000000012 /* PersistenceController.swift in Sources */,
 				A10000000000000000000025 /* UpgradeProtection.swift in Sources */,
 				A10000000000000000000027 /* LiveBroadcastViews.swift in Sources */,
@@ -441,6 +578,17 @@
 			files = (
 				A20000000000000000000002 /* LaunchScreenTests.swift in Sources */,
 				A20000000000000000000001 /* GameStoreTests.swift in Sources */,
+				A32020000000000000000011 /* PlayRulingMigrationTests.swift in Sources */,
+				A32020000000000000000010 /* EarnedRunReconstructionTests.swift in Sources */,
+				A32020000000000000000009 /* PitchRulingTests.swift in Sources */,
+				A32020000000000000000008 /* BattingRulingTests.swift in Sources */,
+				A32020000000000000000007 /* AndroidBackupReturnTests.swift in Sources */,
+				A32020000000000000000004 /* BackupIdentityTests.swift in Sources */,
+				A32020000000000000000006 /* BackupVersionTests.swift in Sources */,
+				A32020000000000000000005 /* AndroidGameReplayTests.swift in Sources */,
+				A32020000000000000000003 /* BackupMergeTests.swift in Sources */,
+				A32020000000000000000001 /* PlayActionTests.swift in Sources */,
+				A32020000000000000000002 /* StartingLineupTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -449,6 +597,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				A30000000000000000000001 /* BaseballMasterUITests.swift in Sources */,
+				A32030000000000000000004 /* PitchRulingUITests.swift in Sources */,
+				A32030000000000000000003 /* BattingRulingUITests.swift in Sources */,
+				A32030000000000000000002 /* BackupMergeUITests.swift in Sources */,
+				A32030000000000000000001 /* SamePlayUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -541,6 +693,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				EXCLUDED_SOURCE_FILE_NAMES = "VoiceScoring.swift VoiceScoringViews.swift";
 				DEVELOPMENT_TEAM = JUTVG7XR9H;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = BaseballMaster/AppInfo.plist;

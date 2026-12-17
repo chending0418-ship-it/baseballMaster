@@ -96,11 +96,18 @@ struct HistoryCorrectionView: View {
                 }
                 .sheet(item: $target) { selected in
                     if let stored = store.activeStoredGame, let editorKind = selected.original?.command.preferredEditor ?? kind {
-                        HistoryOperationEditor(state: selected.state, stored: stored, kind: editorKind, original: selected.original) { command, errors, addedPlayer, ruling, observation in
+                        HistoryOperationEditor(state: selected.state, stored: stored, kind: editorKind, original: selected.original,
+                                               allocation: adjudicationAllocation(selected)) { command, errors, addedPlayer, ruling, observation, followUps, runnerPitch, playRuling in
                             guard var value = draft else { return }
                             if let addedPlayer { value.addedPlayers.append(addedPlayer); value.addedPlayersHome[addedPlayer.id] = selected.state.isTop == (editorKind != .substitution || command.isDefensiveSubstitution) }
                             var op = selected.original ?? HistoryOperation(command: command, before: selected.state, timestamp: selected.original?.timestamp ?? anchorDate(selected.index), inserted: true)
                             op.command = command; op.title = command.title; op.errors = errors; op.statisticsRuling = ruling; op.battedBall = observation
+                            op.followUps = followUps.isEmpty ? nil : followUps
+                            op.runnerPitch = runnerPitch
+                            op.playRuling = playRuling
+                            if playRuling != nil || (selected.original == nil && value.journal.operations.contains(where: { $0.earnedRunVersion == 1 })) {
+                                op.earnedRunVersion = 1
+                            }
                             op.context = HistoryContext(selected.state); op.acceptsNewContext = true; op.correctedAt = Date()
                             if selected.replacing { op.edited = true; value.journal.operations[selected.index] = op }
                             else { value.journal.operations.insert(op, at: selected.index) }
@@ -144,6 +151,7 @@ struct HistoryCorrectionView: View {
                 Text("全部局次").tag("全部局次")
                 ForEach(draft.journal.operations.map(\.location).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }, id: \.self) { Text($0).tag($0) }
             }.pickerStyle(.menu)
+            let reviewNotes = earnedRunReviewNotes
             LazyVStack(spacing: 12) {
                 ForEach(Array(draft.journal.operations.enumerated()).filter { selectedHalf == "全部局次" || $0.element.location == selectedHalf }, id: \.element.id) { index, op in
                     VStack(alignment: .leading, spacing: 10) {
@@ -154,6 +162,10 @@ struct HistoryCorrectionView: View {
                             if preview?.conflictID == op.id { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(BMTheme.orange) }
                         }
                         Text(op.title).font(.subheadline.bold())
+                        if let note = reviewNotes[op.id] {
+                            Label(note, systemImage: "exclamationmark.circle")
+                                .font(.caption).foregroundStyle(BMTheme.orange)
+                        }
                         if let state = preview?.statesBefore[op.id] {
                             historyContext(state)
                             HStack {
@@ -181,6 +193,35 @@ struct HistoryCorrectionView: View {
                 }
             }
         }
+    }
+
+    private func adjudicationAllocation(_ target: HistoryEditTarget) -> AdjudicationEarnedRuns? {
+        guard let op = target.original, op.earnedRunVersion == 1,
+              (target.state.rulesSnapshot?.gameMode ?? .standard) == .standard,
+              case .adjudication(_, let award) = op.command, award.earnedRuns > 0,
+              let preview, preview.journal.operations.indices.contains(target.index) else { return nil }
+        let events = preview.journal.operations[target.index].eventIDs
+        guard let scorers = preview.game.scoringEvents?.first(where: { $0.category == .violation && events.contains($0.id) })?.effectiveScorerIDs else { return nil }
+        var before = target.state
+        if award.previousPlayDisposition == .cancel, target.index > 0 {
+            before = preview.statesBefore[preview.journal.operations[target.index - 1].id] ?? before
+        }
+        let allocation = AdjudicationEarnedRuns(award, before: before, scorers: scorers)
+        return allocation.needsReview ? allocation : nil
+    }
+
+    private var earnedRunReviewNotes: [UUID: String] {
+        guard let preview else { return [:] }
+        var notes: [UUID: String] = [:]
+        for event in preview.game.scoringEvents ?? [] where event.needsReview {
+            if let note = event.reviewNote, note.contains("自责分") { notes[event.id] = note }
+        }
+        guard !notes.isEmpty else { return [:] }
+        var byOperation: [UUID: String] = [:]
+        for op in preview.journal.operations {
+            byOperation[op.id] = op.eventIDs.compactMap { notes[$0] }.first
+        }
+        return byOperation
     }
 
     private func appearanceLabel(_ op: HistoryOperation) -> String {
@@ -297,7 +338,8 @@ private struct HistoryOperationEditor: View {
     let stored: StoredGame
     let kind: HistoryCorrectionKind
     let original: HistoryOperation?
-    let onSave: (HistoryCommand, [HistoryErrorCredit], Player?, HistoryStatisticsRuling?, BattedBallObservation?) -> Void
+    let allocation: AdjudicationEarnedRuns?
+    let onSave: (HistoryCommand, [HistoryErrorCredit], Player?, HistoryStatisticsRuling?, BattedBallObservation?, [PlayAction], PitchAction?, PlayRuling?) -> Void
     @State private var observation = BattedBallObservation()
     @State private var hasObservation = false
     @State private var mode = "换投"
@@ -314,6 +356,9 @@ private struct HistoryOperationEditor: View {
     @State private var runnerErrorResponsibility: RunnerErrorResponsibility?
     @State private var passedBallCatcherID: UUID?
     @State private var moves: [RunnerDecision] = []
+    @State private var followUps: [PlayAction] = []
+    @State private var runnerPitch: PitchAction?
+    @State private var playRuling: PlayRuling?
     @State private var defense: DefensivePlay?
     @State private var errorPosition = FieldPosition.shortstop
     @State private var errors: [HistoryErrorCredit] = []
@@ -343,7 +388,14 @@ private struct HistoryOperationEditor: View {
                     Text("比分 \(state.awayScore):\(state.homeScore)   B \(state.balls) / S \(state.strikes) / O \(state.outs)").font(.subheadline).monospacedDigit()
                     if let original { Text("原记录：\(original.title)").font(.caption) }
                 }
-                if kind == .substitution { substitutionForm }
+                if let allocation {
+                    Section("判罚自责分复核") {
+                        Text("按判罚分配 \(allocation.total) 分自责分。已扣除 TB 自动跑者，比分和跑者去向保持不变。")
+                        ForEach((state.homeTeam.players + state.awayTeam.players).filter { allocation.eligible[$0.id] != nil }) { player in
+                            earnedRunStepper(player, maximum: allocation.eligible[player.id] ?? 0)
+                        }
+                    }
+                } else if kind == .substitution { substitutionForm }
                 else if kind == .position { positionForm }
                 else { playForm }
                 if let issue { Section { Text(issue).foregroundStyle(BMTheme.orange) } }
@@ -419,7 +471,7 @@ private struct HistoryOperationEditor: View {
         Group {
             Section(kind == .error ? "失误如何影响原结果" : "补录内容") {
                 Picker("记录类型", selection: Binding(get: { mode }, set: { mode = $0; resetMoves() })) {
-                    ForEach(kind == .error ? ["击球结果", "附加失误", "跑者事件"] : (["一球", "击球结果", "跑者事件", "仅修正局面", "补充说明"] + (stored.rules.isSlowPitch ? ["Illegal"] : [])), id: \.self) { Text($0) }
+                    ForEach(kind == .error ? ["击球结果", "附加失误", "跑者事件"] : (["一球", "击球结果", "跑者事件", "仅修正局面", "补充说明"] + (state.strikes == 2 && !stored.rules.isSlowPitch ? ["第三好球未接住"] : []) + (stored.rules.isSlowPitch ? ["Illegal"] : [])), id: \.self) { Text($0) }
                 }
                 if mode == "补充说明" { TextField("补充已知信息，不改比分与统计", text: $supplementalNote, axis: .vertical) }
                 if mode == "Illegal" {
@@ -429,10 +481,9 @@ private struct HistoryOperationEditor: View {
                         ForEach(["好坏球／界外", "击球结果", "No Pitch"], id: \.self) { Text($0) }
                     }.onChange(of: illegalResult) { _ in resetMoves() }
                 }
-                if mode == "一球" || (mode == "Illegal" && illegalResult == "好坏球／界外") { Picker("球", selection: $pitch) { ForEach(PitchAction.allCases) { Text($0.title).tag($0) } }.accessibilityIdentifier("history-pitch") }
+                if mode == "一球" || (mode == "Illegal" && illegalResult == "好坏球／界外") { Picker("球", selection: Binding(get: { pitch }, set: { pitch = $0; playRuling = nil })) { ForEach(PitchAction.allCases) { Text($0.title).tag($0) } }.accessibilityIdentifier("history-pitch") }
                 if isBattedResult || (mode == "附加失误" && !extraOnly) {
-                    Picker("击球结果", selection: $outcome) { ForEach(PlayOutcome.allCases) { Text($0.rawValue).tag($0) } }
-                        .onChange(of: outcome) { _ in resetMoves() }
+                    Picker("击球结果", selection: Binding(get: { outcome }, set: { outcome = $0; resetMoves() })) { ForEach(PlayOutcome.allCases) { Text($0.rawValue).tag($0) } }
                     if observation.fielding != nil && hasObservation {
                         Text("守备路线及失误责任在下方同一球场修改。").font(.caption)
                     } else if outcome == .error {
@@ -451,13 +502,14 @@ private struct HistoryOperationEditor: View {
                         set: { kind in
                             guard kind != runnerKind else { return }
                             runnerKind = kind
+                            followUps = []; runnerPitch = nil; playRuling = nil
                             for index in moves.indices { moves[index].defense = nil }
                             passedBallCatcherID = nil
                         }
                     )) { ForEach(RunnerEventKind.allCases) { Text($0.title).tag($0) } }
                     if runnerKind == .passedBall { RunnerPassedBallPicker(fielders: fielders, catcherID: $passedBallCatcherID) }
                 }
-                if mode == "跑者事件", runnerKind == .defensiveErrorAdvance {
+                if mode == "跑者事件", runnerKind == .defensiveErrorAdvance, followUps.isEmpty, playRuling?.pitchCase == nil {
                     RunnerErrorPicker(fielders: fielders, selection: $runnerErrorResponsibility)
                 }
             }
@@ -467,7 +519,11 @@ private struct HistoryOperationEditor: View {
                     if hasObservation { BattedBallObservationEditor(observation: $observation, allowsBunting: !stored.rules.isSlowPitch, game: state, outcome: outcome) }
                 }
             }
-            if ["击球结果", "附加失误", "跑者事件"].contains(mode) {
+            if !stored.rules.isSlowPitch && ["一球", "第三好球未接住", "跑者事件"].contains(mode)
+                && followUps.isEmpty && (runnerPitch == nil || playRuling?.pitchCase == "looseBallOut") {
+                PitchRulingCorrectionEditor(ruling: $playRuling, command: pitchCommand, before: state, fielders: fielders)
+            }
+            if ["击球结果", "附加失误", "跑者事件", "第三好球未接住"].contains(mode) {
                 Section("实际跑者去向") {
                     Button("按预览局面重新关联跑者") { resetMoves() }
                     ForEach($moves) { $move in
@@ -477,15 +533,21 @@ private struct HistoryOperationEditor: View {
                         )) {
                             ForEach([RunnerDestination.hold, .base(.first), .base(.second), .base(.third), .score, .out], id: \.self) { Text($0.title).tag($0) }
                         }
-                        if mode == "跑者事件", runnerKind == .caughtStealing {
+                        .disabled(!followUps.isEmpty)
+                        if mode == "跑者事件", playRuling?.pitchCase == nil, runnerKind == .caughtStealing || (runnerKind == .doubleSteal && move.destination == .out) {
                             RunnerCaughtStealingPicker(decision: $move, fielders: fielders)
                         }
                     }
+                    samePlayEditor
                     if needsTiming {
-                        Picker("得分与第三出局先后", selection: $timing) {
-                            Text("请选择实际先后").tag(nil as Bool?)
-                            Text("先得分，后触杀").tag(Optional(true))
-                            Text("先触杀，不计分").tag(Optional(false))
+                        Picker("得分与第三出局先后", selection: timingSelection) {
+                            Text("请选择实际先后").tag(nil as Int?)
+                            Text("先得分，后触杀").tag(Optional(timingScorers.count))
+                            Text("先触杀，不计分").tag(Optional(0))
+                            ForEach(Array(timingScorers.indices.dropFirst()), id: \.self) { count in
+                                Text("仅计前 \(count) 分 · " + timingScorers.prefix(count).map { $0.player.compactName }.joined(separator: "、"))
+                                    .tag(Optional(count))
+                            }
                         }
                     }
                 }
@@ -504,15 +566,18 @@ private struct HistoryOperationEditor: View {
                     Text("失误上垒本身已记一次 E；这里只补额外失误。无法确定的自责分或打点需保留待确认标记。").font(.caption)
                 }
             }
-            if ["击球结果", "附加失误", "跑者事件"].contains(mode) {
+            if canReviewStatistics {
                 Section("打点与自责分复核") {
                     Toggle("已核对本事件的统计责任", isOn: $reviewedStats)
+                        .onChange(of: reviewedStats) { enabled in
+                            if enabled, mode == "一球", original?.statisticsRuling == nil {
+                                rbi = state.forcedAdvanceDecisions(for: state.currentBatter).filter { $0.destination == .score }.count
+                            }
+                        }
                     if reviewedStats {
                         Stepper("本事件打点 \(rbi)", value: $rbi, in: 0...4)
-                        ForEach(responsiblePitchers) { player in
-                            Stepper("\(player.compactName) 自责分 \(earned[player.id, default: 0])", value: Binding(get: { earned[player.id, default: 0] }, set: { earned[player.id] = $0 }), in: 0...4)
-                        }
-                        ForEach(moves.filter { if case .base = $0.destination { return true }; return $0.destination == .hold }) { move in
+                        ForEach(responsiblePitchers) { player in earnedRunStepper(player, maximum: 4) }
+                        ForEach(reviewRunners) { move in
                             Toggle("\(move.player.compactName) 后续得分为非自责", isOn: Binding(get: { unearned.contains(move.player.id) }, set: { if $0 { unearned.insert(move.player.id) } else { unearned.remove(move.player.id) } }))
                         }
                         Text("逐投手填写本事件新增自责分；不能超过该投手新增失分。复杂失误链须在后续得分事件继续复核。").font(.caption)
@@ -520,6 +585,48 @@ private struct HistoryOperationEditor: View {
                 }
             }
             if mode == "仅修正局面", situation != nil { situationForm }
+        }
+    }
+
+    private func earnedRunStepper(_ player: Player, maximum: Int) -> some View {
+        Stepper("\(player.compactName) 自责分 \(earned[player.id, default: 0])",
+                value: Binding(get: { earned[player.id, default: 0] }, set: { earned[player.id] = $0 }), in: 0...maximum)
+    }
+
+    private var pitchCommand: Binding<HistoryCommand> {
+        Binding(get: {
+            if mode == "跑者事件" { return .runner(runnerKind, moves, timing, responsibility: runnerErrorResponsibility) }
+            if mode == "第三好球未接住" { return .droppedThirdStrike(moves) }
+            return .pitch(pitch)
+        }, set: { updated in
+            switch updated {
+            case .runner(let kind, let decisions, let counts, let error):
+                runnerKind = kind; moves = decisions; timing = counts; runnerErrorResponsibility = error
+            case .droppedThirdStrike(let decisions): moves = decisions
+            case .pitch(let action): pitch = action
+            default: break
+            }
+        })
+    }
+
+    @ViewBuilder private var samePlayEditor: some View {
+        if mode == "击球结果" {
+            BattingRulingEditor(game: state, outcome: outcome, decisions: $moves, playRuling: $playRuling,
+                                followUps: followUps, defense: defense)
+        }
+        if mode == "跑者事件", playRuling?.pitchCase == nil {
+            FollowUpEditor(decisions: $moves, followUps: $followUps, fielders: fielders,
+                           runnerKind: runnerKind, errorResponsibility: $runnerErrorResponsibility)
+            if !followUps.isEmpty || runnerPitch != nil {
+                Picker("同球投球", selection: $runnerPitch) {
+                    Text("单独跑垒").tag(nil as PitchAction?)
+                    ForEach([PitchAction.ball, .calledStrike, .swingingStrike]) { Text($0.title).tag(Optional($0)) }
+                }
+            }
+        } else if mode == "击球结果", [.single, .double, .triple].contains(outcome),
+                  !hasObservation || observation.runnerDetails?.contains(where: { $0.cause == .error }) != true {
+            FollowUpEditor(decisions: $moves, followUps: $followUps, fielders: fielders,
+                           outcome: outcome, suggestedFielder: defense?.routePositions.last)
         }
     }
 
@@ -551,15 +658,19 @@ private struct HistoryOperationEditor: View {
         if kind == .error { outcome = .error }
         if let original {
             errors = original.errors
+            followUps = original.followUps ?? []; runnerPitch = original.runnerPitch
             observation = original.battedBall ?? BattedBallObservation(); hasObservation = original.battedBall != nil
             switch original.command {
             case .pitch(let p): mode = "一球"; pitch = p
+            case .droppedThirdStrike(let m): mode = "第三好球未接住"; moves = m
             case .illegalPitch(let action, let thrown, let play, let route, let decisions, let runTiming, let penalty):
                 mode = "Illegal"; illegalWasThrown = thrown; illegalPenaltyApplied = penalty ?? (action == .ball)
                 if let play { illegalResult = "击球结果"; outcome = play; defense = route; moves = decisions ?? []; timing = runTiming }
                 else if let action { illegalResult = "好坏球／界外"; pitch = action }
                 else { illegalResult = "No Pitch" }
-            case .play(let o, let d, let m, let t): mode = "击球结果"; outcome = o; defense = d; moves = m; timing = t
+            case .play(let o, let d, let m, let t):
+                mode = "击球结果"; outcome = o; defense = d; moves = m; timing = t
+                if let recorded = d?.errorPosition { errorPosition = recorded }
             case .runner(let k, let m, let t, let responsibility):
                 mode = "跑者事件"; runnerKind = k; moves = m; timing = t; runnerErrorResponsibility = responsibility
                 passedBallCatcherID = m.compactMap { move -> UUID? in
@@ -581,8 +692,31 @@ private struct HistoryOperationEditor: View {
         }
         if let ruling = original?.statisticsRuling { reviewedStats = true; rbi = ruling.runsBattedIn; earned = ruling.earnedRuns; unearned = Set(ruling.unearnedRunnerIDs) }
         if moves.isEmpty { resetMoves() }
+        playRuling = original?.playRuling
     }
     private var isBattedResult: Bool { mode == "击球结果" || (mode == "Illegal" && illegalResult == "击球结果") }
+    private var canReviewStatistics: Bool {
+        if ["击球结果", "附加失误", "跑者事件"].contains(mode) { return true }
+        guard playRuling?.pitchCase != nil || original?.earnedRunVersion == 1 else { return false }
+        if mode == "第三好球未接住" { return playRuling?.pitchCase != nil }
+        return mode == "一球" && pitch == .ball && state.balls == 3 && !state.baseRunners.isEmpty
+    }
+    private var reviewRunners: [RunnerDecision] {
+        let actual: [RunnerDecision]
+        if mode == "一球" {
+            let forced = state.forcedAdvanceDecisions(for: state.currentBatter)
+            actual = playRuling?.walkDecisions(forced: forced) ?? forced
+        } else {
+            let observed = PlayAction.finalDecisions(moves, followUps: followUps)
+            actual = mode == "击球结果" ? playRuling?.awarded(observed) ?? observed : observed
+        }
+        return actual.filter { (1...3).contains($0.arrivalNumber) }
+    }
+    private var reviewedRuling: HistoryStatisticsRuling? {
+        guard reviewedStats, canReviewStatistics else { return nil }
+        let totals = Dictionary(uniqueKeysWithValues: responsiblePitchers.map { ($0.id, earned[$0.id, default: 0]) })
+        return HistoryStatisticsRuling(runsBattedIn: rbi, earnedRuns: totals, unearnedRunnerIDs: Array(unearned))
+    }
     private var responsiblePitchers: [Player] {
         let ids = Set(state.baseRunners.values.compactMap { state.runnerPitcherIDs?[$0.id] }).union([state.currentPitcher.id])
         return state.fieldingTeam.players.filter { ids.contains($0.id) }
@@ -593,15 +727,55 @@ private struct HistoryOperationEditor: View {
         return true
     }
     private func resetMoves() {
-        if mode == "跑者事件" || extraOnly { moves = Base.allCases.compactMap { b in state.baseRunners[b].map { RunnerDecision(player: $0, origin: .base(b), destination: .hold) } } }
+        followUps = []; runnerPitch = nil; playRuling = nil
+        if mode == "第三好球未接住" { moves = worker.droppedThirdStrikeDecisions() }
+        else if mode == "跑者事件" || extraOnly { moves = Base.allCases.compactMap { b in state.baseRunners[b].map { RunnerDecision(player: $0, origin: .base(b), destination: .hold) } } }
         else { moves = worker.suggestedRunnerDecisions(for: outcome) }
     }
+    private var timingScorers: [RunnerDecision] {
+        let scorers = PlayAction.finalDecisions(moves, followUps: followUps).filter { $0.destination == .score }
+        return mode == "击球结果" ? scorers.sorted { $0.originNumber > $1.originNumber } : scorers
+    }
+
+    private var timingSelection: Binding<Int?> {
+        Binding(get: {
+            guard let timing else { return nil }
+            return timing ? timingScorers.filter { $0.scoredBeforeThirdOut != false }.count : 0
+        }, set: { count in
+            timing = count.map { $0 > 0 }
+            let partial = count.flatMap { $0 > 0 && $0 < timingScorers.count ? $0 : nil }
+            moves = RunnerDecision.timed(moves, final: timingScorers, first: partial)
+        })
+    }
+
     private var needsTiming: Bool {
+        if mode == "击球结果" {
+            let final = PlayAction.finalDecisions(moves, followUps: followUps)
+            let original = hasObservation && observation.fielding != nil
+                ? worker.situationNeedsTimingDecision(outcome, decisions: moves)
+                : worker.playNeedsTimingDecision(outcome, decisions: moves)
+            let fallback = followUps.isEmpty ? original : worker.followUpNeedsTiming(final)
+            return worker.battingNeedsTiming(outcome, decisions: final, playRuling: playRuling, fallback: fallback)
+        }
+        if !followUps.isEmpty { return worker.followUpNeedsTiming(PlayAction.finalDecisions(moves, followUps: followUps)) }
         if mode == "跑者事件" { return worker.runnerEventNeedsTimingDecision(runnerKind, decisions: moves) }
         if isBattedResult || (mode == "附加失误" && !extraOnly) { return worker.playNeedsTimingDecision(outcome, decisions: moves) }
         return false
     }
     private func submit() {
+        if let allocation, let original, case .adjudication = original.command {
+            let totals = Dictionary(uniqueKeysWithValues: allocation.eligible.keys.map { ($0, earned[$0, default: 0]) })
+            guard totals.values.reduce(0, +) == allocation.total else {
+                issue = "请核对各投手自责分，合计应为 \(allocation.total) 分。"
+                return
+            }
+            let ruling = HistoryStatisticsRuling(runsBattedIn: original.statisticsRuling?.runsBattedIn ?? allocation.runsBattedIn,
+                                                 earnedRuns: totals, unearnedRunnerIDs: original.statisticsRuling?.unearnedRunnerIDs ?? [])
+            onSave(original.command, original.errors, nil, ruling, original.battedBall,
+                   original.followUps ?? [], original.runnerPitch, original.playRuling)
+            dismiss()
+            return
+        }
         guard !needsTiming || timing != nil else { issue = "请确认得分与第三出局的实际先后。"; return }
         let effectiveTiming = needsTiming ? timing : nil
         let command: HistoryCommand
@@ -638,17 +812,21 @@ private struct HistoryOperationEditor: View {
         } else {
             switch mode {
             case "一球": command = .pitch(pitch)
+            case "第三好球未接住": command = .droppedThirdStrike(moves)
             case "Illegal":
                 command = .illegalPitch(illegalResult == "好坏球／界外" ? pitch : nil, illegalWasThrown,
                                         illegalResult == "击球结果" ? outcome : nil,
                                         illegalResult == "击球结果" ? defense : nil,
                                         illegalResult == "击球结果" ? moves : nil, effectiveTiming, illegalPenaltyApplied)
             case "跑者事件":
-                if runnerKind == .defensiveErrorAdvance && runnerErrorResponsibility == nil { issue = "请选择失误责任人或标记待确认。"; return }
+                if runnerKind == .defensiveErrorAdvance && followUps.isEmpty && playRuling?.pitchCase == nil && runnerErrorResponsibility == nil { issue = "请选择失误责任人或标记待确认。"; return }
+                if runnerKind == .doubleSteal {
+                    for index in moves.indices { moves[index].caughtDuringDoubleSteal = moves[index].destination == .out ? true : nil }
+                }
                 let decisions = runnerKind == .passedBall
                     ? RunnerDecision.assigningPassedBall(to: moves, catcherID: passedBallCatcherID)
                     : moves
-                command = .runner(runnerKind, decisions, effectiveTiming, responsibility: runnerKind == .defensiveErrorAdvance ? runnerErrorResponsibility : nil)
+                command = .runner(runnerKind, decisions, effectiveTiming, responsibility: runnerKind == .defensiveErrorAdvance && playRuling?.pitchCase == nil ? runnerErrorResponsibility : nil)
             case "仅修正局面": command = .situation(situation!)
             case "补充说明":
                 guard !supplementalNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { issue = "请填写补充说明。"; return }
@@ -656,21 +834,23 @@ private struct HistoryOperationEditor: View {
             case "附加失误" where extraOnly:
                 if moves.isEmpty {
                     guard !errors.isEmpty else { issue = "请选择至少一名失误责任人。"; return }
-                    let ruling = reviewedStats && ["击球结果", "附加失误", "跑者事件"].contains(mode) ? HistoryStatisticsRuling(runsBattedIn: rbi, earnedRuns: Dictionary(uniqueKeysWithValues: responsiblePitchers.map { ($0.id, earned[$0.id, default: 0]) }), unearnedRunnerIDs: Array(unearned)) : nil
-                    onSave(.additionalErrors(errors), [], newPlayer, ruling, nil); dismiss(); return
+                    let ruling = reviewedRuling
+                    onSave(.additionalErrors(errors), [], newPlayer, ruling, nil, [], nil, nil); dismiss(); return
                 }
                 command = .runner(.defensiveErrorAdvance, moves, effectiveTiming)
             default: command = .play(outcome, outcome == .error ? .error(at: errorPosition) : defense, moves, effectiveTiming)
             }
         }
-        let ruling = reviewedStats && ["击球结果", "附加失误", "跑者事件"].contains(mode) ? HistoryStatisticsRuling(runsBattedIn: rbi, earnedRuns: Dictionary(uniqueKeysWithValues: responsiblePitchers.map { ($0.id, earned[$0.id, default: 0]) }), unearnedRunnerIDs: Array(unearned)) : nil
+        let ruling = reviewedRuling
         let contact: BattedBallObservation?
         switch command {
         case .play: contact = isBattedResult ? (hasObservation ? observation : nil) : original?.battedBall
         case .illegalPitch(_, _, let result, _, _, _, _): contact = result != nil && hasObservation ? observation : nil
         default: contact = nil
         }
-        onSave(command, errors, newPlayer, ruling, contact); dismiss()
+        onSave(command, errors, newPlayer, ruling, contact, followUps, mode == "跑者事件" ? runnerPitch : nil,
+               playRuling?.editorSubmission(for: command))
+        dismiss()
     }
 }
 

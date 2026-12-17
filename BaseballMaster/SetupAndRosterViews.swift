@@ -1567,8 +1567,8 @@ struct ScheduledGamePreparationView: View {
                     rules: configuredRules,
                     startImmediately: true,
                     scheduledGameID: gameID,
-                    initialAwayLineup: stored.lineup,
-                    initialHomeLineup: stored.secondaryLineup ?? []
+                    initialAwayLineup: stored.savedStartingLineup(home: false),
+                    initialHomeLineup: stored.savedStartingLineup(home: true)
                 )
             } else if let stored,
                       let team = localTeam,
@@ -1580,8 +1580,8 @@ struct ScheduledGamePreparationView: View {
                     startImmediately: true,
                     scheduledGameID: gameID,
                     ourTeamID: team.id,
-                    initialAwayLineup: stored.isHome ? (stored.secondaryLineup ?? []) : stored.lineup,
-                    initialHomeLineup: stored.isHome ? stored.lineup : (stored.secondaryLineup ?? [])
+                    initialAwayLineup: stored.savedStartingLineup(home: false),
+                    initialHomeLineup: stored.savedStartingLineup(home: true)
                 )
             }
         }
@@ -1918,7 +1918,7 @@ struct LineupSelectionView: View {
            let pitcherAssignment = assignments.first(where: { $0.position == .pitcher }) {
             return lineupTeam.players.first(where: { $0.id == pitcherAssignment.playerID })
         }
-        return rules.designatedHitterEnabled ? benchPlayers.first : nil
+        return nil
     }
 
     private var validationMessages: [String] {
@@ -1945,6 +1945,19 @@ struct LineupSelectionView: View {
     }
 
     var body: some View {
+        if rules.separateDesignatedHitter {
+            ObservedGameLineupView(
+                awayTeam: isHome ? opponent : lineupTeam, homeTeam: isHome ? lineupTeam : opponent,
+                rules: rules, scheduledAt: scheduledAt, startImmediately: startImmediately,
+                scheduledGameID: scheduledGameID, ourTeamID: lineupTeam.id,
+                initialAwayLineup: isHome ? [] : assignments, initialHomeLineup: isHome ? assignments : []
+            )
+        } else {
+            singleTeamLineup
+        }
+    }
+
+    private var singleTeamLineup: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -2278,6 +2291,7 @@ struct ObservedGameLineupView: View {
 
     @State private var draggingPlayerID: UUID?
     @State private var showConfirmation = false
+    @State private var scheduleDeskKey: ScheduleMatchKey?
     @State private var showGame = false
     @State private var showScheduledCreated = false
     @State private var createdGameID: UUID?
@@ -2310,26 +2324,43 @@ struct ObservedGameLineupView: View {
         self.scheduleVenue = scheduleVenue
         self.publishTeamSchedule = publishTeamSchedule
         self.ourTeamID = ourTeamID
-        func preparedLineup(_ initial: [LineupAssignment], for team: Team) -> [LineupAssignment] {
-            let playerIDs = Set(team.players.map(\.id))
-            var seen = Set<UUID>()
-            var result = initial.filter { playerIDs.contains($0.playerID) && seen.insert($0.playerID).inserted }
-            for player in team.players where result.count < rules.fieldersCount && !seen.contains(player.id) {
-                let usedPositions = Set(result.compactMap(\.position))
-                let position = rules.positions.first(where: { !usedPositions.contains($0) }) ?? .rightField
-                result.append(LineupAssignment(playerID: player.id, battingOrder: result.count + 1, position: position))
-                seen.insert(player.id)
-            }
-            if !rules.isSlowPitch { result = Array(result.prefix(rules.fieldersCount)) }
-            for index in result.indices { result[index].battingOrder = index + 1 }
-            return result
+        _awayAssignments = State(initialValue: Self.preparedLineup(initialAwayLineup, for: awayTeam, rules: rules))
+        _homeAssignments = State(initialValue: Self.preparedLineup(initialHomeLineup, for: homeTeam, rules: rules))
+    }
+
+    private static func preparedLineup(_ initial: [LineupAssignment], for team: Team, rules: GameRules) -> [LineupAssignment] {
+        let playerIDs = Set(team.players.map(\.id))
+        var seen = Set<UUID>()
+        // Keep absent DH starters visible until the scorer explicitly replaces them.
+        var result = initial.sorted { $0.battingOrder < $1.battingOrder }.filter {
+            (rules.separateDesignatedHitter || playerIDs.contains($0.playerID)) && seen.insert($0.playerID).inserted
         }
-        _awayAssignments = State(initialValue: preparedLineup(initialAwayLineup, for: awayTeam))
-        _homeAssignments = State(initialValue: preparedLineup(initialHomeLineup, for: homeTeam))
+        if !rules.isSlowPitch { result = Array(result.prefix(rules.fieldersCount)) }
+        if rules.separateDesignatedHitter {
+            seen.formUnion(result.compactMap(\.designatedHitterID))
+            if !result.isEmpty && !result.contains(where: { $0.position == .pitcher }) {
+                result[0].position = .pitcher
+                result[0].designatedHitterID = nil
+            }
+        } else {
+            for i in result.indices { result[i].designatedHitterID = nil }
+        }
+        for player in team.players where result.count < rules.fieldersCount && !seen.contains(player.id) {
+            let usedPositions = Set(result.compactMap(\.position))
+            let position = rules.positions.first(where: { !usedPositions.contains($0) }) ?? .rightField
+            result.append(LineupAssignment(playerID: player.id, battingOrder: result.count + 1, position: position))
+            seen.insert(player.id)
+        }
+        for index in result.indices { result[index].battingOrder = index + 1 }
+        return result
     }
 
     private var lineupValidationMessages: [String] {
-        lineupErrors(assignments: awayAssignments, role: "客队") + lineupErrors(assignments: homeAssignments, role: "主队")
+        if rules.separateDesignatedHitter {
+            return [store.lineupValidationMessage(awayAssignments, team: awayTeam, rules: rules),
+                    store.lineupValidationMessage(homeAssignments, team: homeTeam, rules: rules)].compactMap { $0 }
+        }
+        return lineupErrors(assignments: awayAssignments, role: "客队") + lineupErrors(assignments: homeAssignments, role: "主队")
     }
     private var validationMessages: [String] {
         var errors = lineupValidationMessages
@@ -2374,7 +2405,7 @@ struct ObservedGameLineupView: View {
             if let scheduledGameID {
                 if let savedMessage { Text(savedMessage).font(.footnote).foregroundStyle(BMTheme.green) }
                 Button("保存赛前阵容") {
-                    if store.saveScheduledLineups(id: scheduledGameID, rules: rules, awayLineup: awayAssignments, homeLineup: homeAssignments) {
+                    if saveLineups(for: scheduledGameID) {
                         savedMessage = "双方阵容已保存，可继续调整或稍后开赛"
                     }
                 }
@@ -2384,6 +2415,17 @@ struct ObservedGameLineupView: View {
                 .padding(.horizontal, BMTheme.horizontalPadding)
             }
             Button(startImmediately ? "确认双方阵容并开始记录" : "确认双方阵容并创建比赛") {
+                if let scheduledGameID {
+                    guard let game = store.games.first(where: { $0.id == scheduledGameID }) else {
+                        store.actionErrorMessage = String(localized: "比赛安排已变化，请返回比赛安排核对。")
+                        return
+                    }
+                    if let key = store.scheduleKey(game) {
+                        guard saveLineups(for: scheduledGameID) else { return }
+                        scheduleDeskKey = key
+                        return
+                    }
+                }
                 showConfirmation = true
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -2471,9 +2513,22 @@ struct ObservedGameLineupView: View {
         } message: {
             Text(publicationMessage ?? "双方阵容已保存，可从比赛首页的“即将进行”中继续调整并开赛。")
         }
+        .navigationDestination(isPresented: Binding(
+            get: { scheduleDeskKey != nil },
+            set: { if !$0 { scheduleDeskKey = nil } }
+        )) {
+            if let scheduleDeskKey {
+                ScheduleScoringDesk(key: scheduleDeskKey, useSavedPregameLineup: true)
+            }
+        }
         .navigationDestination(isPresented: $showGame) {
             ScorekeepingView(showsGameHomeButton: true)
         }
+    }
+
+    private func saveLineups(for gameID: UUID) -> Bool {
+        savedMessage = nil
+        return store.saveScheduledLineups(id: gameID, rules: rules, awayLineup: awayAssignments, homeLineup: homeAssignments)
     }
 
     private func editableObservedLineup(
@@ -2487,6 +2542,10 @@ struct ObservedGameLineupView: View {
             SectionHeader(title: role, subtitle: "\(team.name) · \(assignments.wrappedValue.count) 棒 · 守备 \(assignments.wrappedValue.compactMap(\.position).count)/\(rules.fieldersCount)")
             if let previous = store.previousLineup(for: team.id, excluding: scheduledGameID, mode: rules.gameMode) {
                 Button("沿用上一场阵容") {
+                    if rules.separateDesignatedHitter {
+                        assignments.wrappedValue = Self.preparedLineup(previous, for: team, rules: rules)
+                        return
+                    }
                     let rosterIDs = Set(team.players.map(\.id))
                     assignments.wrappedValue = previous.filter { rosterIDs.contains($0.playerID) }.enumerated().map {
                         LineupAssignment(playerID: $0.element.playerID, battingOrder: $0.offset + 1, position: $0.element.position)
@@ -2505,94 +2564,104 @@ struct ObservedGameLineupView: View {
                     }
                 }
             }
-            ForEach(Array(assignments.wrappedValue.enumerated()), id: \.element.playerID) { index, assignment in
-                if let player = team.players.first(where: { $0.id == assignment.playerID }) {
-                    HStack(spacing: 8) {
-                        Text("\(index + 1)")
-                            .font(.system(size: 14, weight: .black, design: .rounded))
-                            .foregroundStyle(.white)
-                            .frame(width: 29, height: 29)
-                            .background(BMTheme.green)
-                            .clipShape(Circle())
-                            .accessibilityIdentifier("observed-lineup-order-\(assignment.playerID)")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(player.name)
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(BMTheme.navy)
-                            Text(player.numbersText)
-                                .font(.system(size: 11))
+            if rules.separateDesignatedHitter {
+                StartingDHRows(team: team, assignments: assignments)
+            } else {
+                standardRows(assignments, team: team, bench: bench, role: role)
+            }
+        }
+    }
+
+    private func standardRows(_ assignments: Binding<[LineupAssignment]>, team: Team, bench: [Player], role: String) -> some View {
+        ForEach(Array(assignments.wrappedValue.enumerated()), id: \.element.playerID) { index, assignment in
+            if let player = team.players.first(where: { $0.id == assignment.playerID }) {
+                HStack(spacing: 8) {
+                    Text("\(index + 1)")
+                        .font(.system(size: 14, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(width: 29, height: 29)
+                        .background(BMTheme.green)
+                        .clipShape(Circle())
+                        .accessibilityIdentifier("observed-lineup-order-\(assignment.playerID)")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(player.name)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(BMTheme.navy)
+                        Text(player.numbersText)
+                            .font(.system(size: 11))
+                            .foregroundStyle(BMTheme.secondaryText)
+                    }
+                    Spacer()
+                    if rules.isSlowPitch {
+                        Button(role: .destructive) {
+                            assignments.wrappedValue.remove(at: index)
+                            for slot in assignments.wrappedValue.indices { assignments.wrappedValue[slot].battingOrder = slot + 1 }
+                        } label: { Image(systemName: "minus.circle") }
+                    }
+                    if !bench.isEmpty {
+                        Menu {
+                            ForEach(bench) { replacement in
+                                Button(replacement.lineupSelectionText) {
+                                    assignments.wrappedValue[index].playerID = replacement.id
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "person.2.badge.gearshape.fill")
                                 .foregroundStyle(BMTheme.secondaryText)
                         }
-                        Spacer()
+                        .accessibilityLabel("更换\(player.name)")
+                        .accessibilityIdentifier("lineup-player-menu-\(role)-\(index)")
+                    }
+                    Menu {
                         if rules.isSlowPitch {
-                            Button(role: .destructive) {
-                                assignments.wrappedValue.remove(at: index)
-                                for slot in assignments.wrappedValue.indices { assignments.wrappedValue[slot].battingOrder = slot + 1 }
-                            } label: { Image(systemName: "minus.circle") }
+                            Button("暂不守备 · 额外打者") { assignments.wrappedValue[index].position = nil }
                         }
-                        if !bench.isEmpty {
-                            Menu {
-                                ForEach(bench) { replacement in
-                                    Button(replacement.lineupSelectionText) {
-                                        assignments.wrappedValue[index].playerID = replacement.id
-                                    }
+                        ForEach(rules.positions) { position in
+                            Button(position.fullName) {
+                                let previous = assignments.wrappedValue[index].position
+                                if let other = assignments.wrappedValue.indices.first(where: { $0 != index && assignments.wrappedValue[$0].position == position }) {
+                                    assignments.wrappedValue[other].position = previous
                                 }
-                            } label: {
-                                Image(systemName: "person.2.badge.gearshape.fill")
-                                    .foregroundStyle(BMTheme.secondaryText)
+                                assignments.wrappedValue[index].position = position
                             }
-                            .accessibilityLabel("更换\(player.name)")
-                            .accessibilityIdentifier("lineup-player-menu-\(role)-\(index)")
                         }
-                        Menu {
-                            if rules.isSlowPitch {
-                                Button("暂不守备 · 额外打者") { assignments.wrappedValue[index].position = nil }
-                            }
-                            ForEach(rules.positions) { position in
-                                Button(position.fullName) {
-                                    let previous = assignments.wrappedValue[index].position
-                                    if let other = assignments.wrappedValue.indices.first(where: { $0 != index && assignments.wrappedValue[$0].position == position }) {
-                                        assignments.wrappedValue[other].position = previous
-                                    }
-                                    assignments.wrappedValue[index].position = position
-                                }
-                            }
-                        } label: {
-                            Text(assignment.position?.shortName ?? "暂不守备")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(BMTheme.green)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
-                                .background(BMTheme.greenSoft)
-                                .clipShape(Capsule())
-                        }
-                        Button {
-                            moveObservedLineup(assignments, index: index, offset: -1)
-                        } label: {
-                            Image(systemName: "chevron.up")
-                        }
-                        .disabled(index == 0)
-                        Button {
-                            moveObservedLineup(assignments, index: index, offset: 1)
-                        } label: {
-                            Image(systemName: "chevron.down")
-                        }
-                        .disabled(index == assignments.wrappedValue.count - 1)
+                    } label: {
+                        Text(assignment.position?.shortName ?? "暂不守备")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(BMTheme.green)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(BMTheme.greenSoft)
+                            .clipShape(Capsule())
                     }
-                    .buttonStyle(.borderless)
-                    .padding(12)
-                    .background(BMTheme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 13))
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("observed-lineup-row-\(team.id)-\(assignment.playerID)")
-                    .onDrag {
-                        draggingPlayerID = assignment.playerID
-                        return NSItemProvider(object: assignment.playerID.uuidString as NSString)
+                    Button {
+                        moveObservedLineup(assignments, index: index, offset: -1)
+                    } label: {
+                        Image(systemName: "chevron.up")
                     }
-                    .onDrop(of: [UTType.text], delegate: LineupDropDelegate(
-                        targetID: assignment.playerID, assignments: assignments,
-                        draggingPlayerID: $draggingPlayerID))
+                    .disabled(index == 0)
+                    Button {
+                        moveObservedLineup(assignments, index: index, offset: 1)
+                    } label: {
+                        Image(systemName: "chevron.down")
+                    }
+                    .accessibilityLabel("下移\(player.name)的棒次")
+                    .accessibilityIdentifier("lineup-move-down-\(role)-\(index)")
+                    .disabled(index == assignments.wrappedValue.count - 1)
                 }
+                .buttonStyle(.borderless)
+                .padding(12)
+                .background(BMTheme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 13))
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("observed-lineup-row-\(team.id)-\(assignment.playerID)")
+                .onDrag {
+                    draggingPlayerID = assignment.playerID
+                    return NSItemProvider(object: assignment.playerID.uuidString as NSString)
+                }
+                .onDrop(of: [UTType.text], delegate: LineupDropDelegate(
+                    targetID: assignment.playerID, assignments: assignments,
+                    draggingPlayerID: $draggingPlayerID))
             }
         }
     }
@@ -2635,6 +2704,11 @@ struct ObservedGameLineupView: View {
 
     private var confirmationSummary: String {
         var text = "\(awayTeam.shortName)（客队）对 \(homeTeam.shortName)（主队）\n\(rules.summary)"
+        if rules.separateDesignatedHitter {
+            for (team, order) in [(awayTeam, awayAssignments), (homeTeam, homeAssignments)] {
+                if let detail = StartingLineup(slots: order).summary(for: team) { text += "\n" + detail }
+            }
+        }
         if let playedAt { text += "\n补填比赛：\(playedAt.formatted(date: .abbreviated, time: .shortened))" }
         if !startImmediately {
             text += "\n开赛：\(scheduledAt.formatted(date: .abbreviated, time: .shortened))"
@@ -2765,5 +2839,176 @@ struct BM11RulesControls: View {
                     .accessibilityIdentifier("dismiss-rule-keyboard")
             }
         }
+    }
+}
+
+/// A DH occupies a batting slot. The pitcher above the order shares only its
+/// defensive assignment, never its place in the rotation.
+private struct StartingDHRows: View {
+    let team: Team
+    @Binding var assignments: [LineupAssignment]
+    @State private var dragging: UUID?
+    @State private var proposed: [LineupAssignment]?
+
+    private var lineup: StartingLineup { StartingLineup(slots: assignments) }
+    private var bench: [Player] {
+        let occupied = lineup.selected
+        return team.sortedPlayers.filter { !occupied.contains($0.id) }
+    }
+    private func player(_ id: UUID?) -> Player? { team.players.first { $0.id == id } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Menu {
+                ForEach(team.sortedPlayers.filter { $0.id != lineup.pitcherID }) { candidate in
+                    Button(candidate.lineupSelectionText) {
+                        propose(lineup.selectingPitcher(candidate.id), selecting: candidate.id)
+                    }
+                }
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("先发投手 P · 不打击").font(.caption.bold()).foregroundStyle(BMTheme.green)
+                        Text(player(lineup.pitcherID)?.lineupSelectionText ?? "请重新指定投手")
+                            .font(.subheadline.bold()).foregroundStyle(BMTheme.navy)
+                    }
+                    Spacer()
+                    Label("换投手", systemImage: "chevron.down").font(.footnote.bold())
+                }
+                .padding(12).background(BMTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+            }
+            .accessibilityLabel("先发投手 P · 不打击，" + (player(lineup.pitcherID)?.lineupSelectionText ?? "请重新指定投手") + "，换投手")
+            .accessibilityIdentifier("starting-pitcher-\(team.id)")
+            HStack {
+                Menu(player(lineup.hitterID) == nil ? "选择 DH" : "换 DH") { hitterChoices }
+                    .accessibilityIdentifier("starting-dh-\(team.id)")
+                Spacer()
+                if let dh = lineup.hitterID, player(dh) != nil, player(lineup.pitcherID) != nil {
+                    Button("投手和 DH 互换") { proposed = lineup.selectingPitcher(dh) }
+                        .accessibilityIdentifier("swap-p-dh-\(team.id)")
+                }
+            }
+            .font(.subheadline.weight(.semibold)).padding(.horizontal, 8)
+            ForEach(Array(assignments.enumerated()), id: \.element.playerID) { index, slot in
+                battingRow(slot, index: index)
+            }
+        }
+        .tint(BMTheme.green)
+        .alert("确认调整先发？", isPresented: Binding(get: { proposed != nil }, set: { if !$0 { proposed = nil } }),
+               presenting: proposed) { change in
+            Button("确认") { assignments = change; proposed = nil }
+            Button("取消", role: .cancel) { proposed = nil }
+        } message: { change in
+            Text(preview(change))
+        }
+    }
+
+    private func propose(_ change: [LineupAssignment]?, selecting id: UUID) {
+        guard let change else { return }
+        if lineup.selected.contains(id) { proposed = change }
+        else { assignments = change }
+    }
+
+    private func preview(_ change: [LineupAssignment]) -> String {
+        let result = StartingLineup(slots: change)
+        var lines = [result.summary(for: team) ?? "投手 " + (player(result.pitcherID)?.compactName ?? "待确认")]
+        for (index, slot) in change.enumerated() where slot.position != .pitcher && slot != assignments[index] {
+            let name = player(slot.playerID)?.compactName ?? "待确认"
+            lines.append("第 \(index + 1) 棒 · \(name) 接替\(slot.position?.fullName ?? "原守位")")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    @ViewBuilder private var hitterChoices: some View {
+        ForEach(bench) { candidate in
+            Button(candidate.lineupSelectionText) { propose(lineup.selectingDH(candidate.id), selecting: candidate.id) }
+        }
+        ForEach(assignments.filter { $0.position != .pitcher }) { slot in
+            if let candidate = player(slot.playerID) {
+                appoint(candidate, title: candidate.lineupSelectionText, atOwnSlot: false, position: slot.position)
+            }
+        }
+        if player(lineup.hitterID) != nil, let p = player(lineup.pitcherID) {
+            Button("\(p.lineupSelectionText) · 与 DH 互换") { proposed = lineup.selectingDH(p.id) }
+        }
+    }
+
+    @ViewBuilder private func appoint(_ candidate: Player, title: String, atOwnSlot: Bool, position: FieldPosition?) -> some View {
+        if player(lineup.hitterID) == nil {
+            Menu(title) {
+                ForEach(bench) { replacement in
+                    Button("\(replacement.lineupSelectionText) 接替\(position?.fullName ?? "原守位")") {
+                        proposed = lineup.selectingDH(candidate.id, atOwnSlot: atOwnSlot, replacement: replacement.id)
+                    }
+                }
+            }
+        } else {
+            Button(title) { proposed = lineup.selectingDH(candidate.id, atOwnSlot: atOwnSlot) }
+        }
+    }
+
+    private func battingRow(_ slot: LineupAssignment, index: Int) -> some View {
+        let isDH = slot.position == .pitcher
+        let batter = player(isDH ? slot.designatedHitterID : slot.playerID)
+        return HStack(spacing: 8) {
+            Text("\(index + 1)").font(.system(size: 14, weight: .black, design: .rounded))
+                .foregroundStyle(.white).frame(width: 29, height: 29).background(BMTheme.green, in: Circle())
+            Menu {
+                if isDH {
+                    hitterChoices
+                } else {
+                    ForEach(bench) { replacement in
+                        Button(replacement.lineupSelectionText) { assignments[index].playerID = replacement.id }
+                    }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(batter?.name ?? (isDH ? "请选择 DH" : "请重新指定"))
+                        .font(.subheadline.bold()).foregroundStyle(batter == nil ? BMTheme.orange : BMTheme.navy)
+                    Text(batter?.numbersText ?? "点击选人").font(.caption).foregroundStyle(BMTheme.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }.accessibilityIdentifier("starting-batter-\(team.id)-\(index)")
+            Menu {
+                if isDH {
+                    hitterChoices
+                } else {
+                    if let batter { appoint(batter, title: "指定打击 DH", atOwnSlot: true, position: slot.position) }
+                    ForEach(FieldPosition.allCases.filter { $0 != .pitcher && $0 != .free }) { position in
+                        Button(position.fullName) {
+                            var next = assignments
+                            if let other = next.firstIndex(where: { $0.position == position }) {
+                                next[other].position = slot.position
+                            }
+                            next[index].position = position
+                            if next != assignments { proposed = next }
+                        }
+                    }
+                }
+            } label: {
+                Text(isDH ? "DH" : (slot.position?.shortName ?? "守位"))
+                    .font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(BMTheme.greenSoft, in: Capsule())
+            }
+            .accessibilityIdentifier("starting-role-\(team.id)-\(index)")
+            ForEach([-1, 1], id: \.self) { offset in
+                Button {
+                    assignments.swapAt(index, index + offset)
+                    for i in assignments.indices { assignments[i].battingOrder = i + 1 }
+                } label: {
+                    Image(systemName: offset < 0 ? "chevron.up" : "chevron.down").frame(width: 26, height: 36)
+                }
+                .accessibilityLabel(offset < 0 ? "棒次前移" : "棒次后移")
+                .disabled(!assignments.indices.contains(index + offset))
+            }
+        }
+        .buttonStyle(.borderless)
+        .padding(12).background(BMTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+        .onDrag {
+            dragging = slot.playerID
+            return NSItemProvider(object: slot.playerID.uuidString as NSString)
+        }
+        .onDrop(of: [UTType.text], delegate: LineupDropDelegate(
+            targetID: slot.playerID, assignments: $assignments, draggingPlayerID: $dragging))
     }
 }

@@ -194,13 +194,16 @@ extension GameState {
     var reportFielding: [UUID: FieldingLine] {
         var lines = fielding
         for event in scoringEvents ?? [] {
-            if event.notation == RunnerEventKind.caughtStealing.notation {
+            if event.notation == RunnerEventKind.caughtStealing.notation || event.notation == RunnerEventKind.doubleSteal.notation
+                || event.runnerPitch != nil {
                 for move in event.runnerMovements {
                     guard case .caughtStealing(let catcherID, _, _) = move.defense else { continue }
                     let prior = lines[catcherID]?.catcherCaughtStealing ?? 0
                     lines[catcherID, default: FieldingLine()].catcherCaughtStealing = prior + 1
                 }
-            } else if event.notation == RunnerEventKind.passedBall.notation {
+            }
+            if event.notation == RunnerEventKind.passedBall.notation || event.runnerPitch != nil
+                || event.playRuling?.pitchDecision?.isPassedBall == true {
                 let catcherID = event.runnerMovements.lazy.compactMap { move -> UUID? in
                     if case .passedBall(let id) = move.defense { return id }
                     return nil

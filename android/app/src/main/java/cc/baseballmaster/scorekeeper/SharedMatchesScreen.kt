@@ -35,6 +35,7 @@ private fun HistoricalWatchMode.title()=when(this) {HistoricalWatchMode.closed->
     var selected by remember {mutableStateOf<String?>(null)};var rows by remember {mutableStateOf<List<SharedMatchDocument>>(emptyList())}
     var viewers by remember {mutableStateOf<MatchViewers?>(null)};var history by remember {mutableStateOf<JsonObject?>(null)}
     var confirmation by remember {mutableStateOf<SharingConfirmation?>(null)};var shownLink by remember {mutableStateOf<String?>(null)}
+    var showAnalysis by remember { mutableStateOf(false) }
     var showBroadcast by remember { mutableStateOf(false) }
     val document=ui.state.matches[selected]?.document?.takeIf {it.teamID==teamID}
     suspend fun refresh() {
@@ -50,6 +51,11 @@ private fun HistoricalWatchMode.title()=when(this) {HistoricalWatchMode.closed->
     DisposableEffect(owner) {
         val observer=LifecycleEventObserver {_,event -> if(event==Lifecycle.Event.ON_PAUSE || event==Lifecycle.Event.ON_STOP) {shownLink=null;confirmation=null;history=null}}
         owner.lifecycle.addObserver(observer);onDispose {owner.lifecycle.removeObserver(observer)}
+    }
+    if (showAnalysis && document != null) {
+        AnalysisScreen(null, api, close = { showAnalysis = false }, target = PostgameTarget(document.id, teamID),
+            matchTitle = document.matchTitle())
+        return
     }
     val canAct=ui.fresh && ui.canPrepare && document!=null && document.id !in ui.state.watchPending && document.id !in ui.state.matchPending
     FormPage(document?.matchTitle() ?: "球队比赛",ui.busy,!ui.busy,"shared-matches-refresh","刷新",{
@@ -77,6 +83,7 @@ private fun HistoricalWatchMode.title()=when(this) {HistoricalWatchMode.closed->
                 val home=state["homeRunsByInning"]?.jsonArray?.sumOf {it.jsonPrimitive.int} ?: 0
                 Text("$away : $home · ${if(document.finalForWatching) "已结束" else "进行中"}")
             }
+            if (document.finalForWatching && ui.fresh) AnalysisEntry("比赛分析", "open-shared-analysis") { showAnalysis = true }
             TextButton(enabled=ui.fresh && !ui.busy && document.payload!=null,onClick={history=document.payload}) {Text("查看比赛历史与纠错记录")}
             ui.state.watchPending[document.id]?.let {pending -> CardBlock {
                 Text("观看操作结果待确认",fontWeight=FontWeight.Bold)

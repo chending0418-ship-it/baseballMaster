@@ -1,6 +1,17 @@
 package cc.baseballmaster.core
 
 object Participation {
+    /** Only newly confirmed rosters require an explicit P and DH. Old journals can contain a retired DH. */
+    fun validateStartingLineups(game: Game) {
+        if (game.rules.dhEnabled && !game.rules.twoWayEnabled) {
+            StartingDhLineup.from(game, true)
+            StartingDhLineup.from(game, false)
+        } else {
+            validate(game.rules, game.homeOrder!!, game.homePositions!!, game.homeDesignatedHitterID)
+            validate(game.rules, game.awayOrder!!, game.awayPositions!!, game.awayDesignatedHitterID)
+        }
+    }
+
     fun validate(rules: Rules, order: List<String>, positions: Map<Int, String>, dh: String?) {
         require(
             order.distinct() == order &&

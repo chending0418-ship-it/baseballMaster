@@ -1,0 +1,8 @@
+const p=require('node:path'), fs=require('node:fs/promises'), {homedir}=require('node:os'),{pathToFileURL}=require('node:url');
+const mods=process.env.CODEX_ARTIFACT_NODE_MODULES||p.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules');
+const {chromium}=require(p.join(mods,'playwright'));const sharp=require(p.join(mods,'sharp'));
+(async()=>{const root=p.resolve(__dirname,'../../../..'),out=p.join(root,'output/releases/3.1.5/2026-12-09'),browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});try {
+for (const [id,dir,file,width,height] of [['cover','03-小红书','01-第一球谁来记',1080,1440],['steps','03-小红书','02-从同一场赛程进',1080,1440],['watch','03-小红书','03-统计与复盘',1080,1440],['group','04-微信','球队群竖版',1080,1440],['wechat','04-微信','公众号横封面',900,383]]) {
+const page=await browser.newPage({viewport:{width,height}});await page.goto(pathToFileURL(p.join(__dirname,'渠道配图.html')).href+'#'+id);await page.evaluate(()=>document.fonts.ready); const box=await page.evaluate(()=>{let el=document.querySelector('article:not([hidden])'),heading=el.querySelector('h1');if([...el.querySelectorAll('img')].some(x=>!x.complete||x.naturalWidth===0))throw Error('missing bitmap');return [el.scrollWidth,el.scrollHeight,heading.offsetHeight]});if(box[0]!==width||box[1]!==height)throw Error('overflow '+box);await fs.mkdir(p.join(out,dir),{recursive:true});await sharp(await page.screenshot()).removeAlpha().png().toFile(p.join(out,dir,file+'.png'));await page.close();}
+
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
