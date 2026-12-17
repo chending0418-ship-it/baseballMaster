@@ -281,6 +281,18 @@ final class EarnedRunReconstructionTests: XCTestCase {
         XCTAssertTrue(store.recordViolation(.catcherInterference, adjudication: award), store.actionErrorMessage ?? "")
     }
 
+    private func exportSplit(_ store: GameStore, name: String) throws {
+        let bytes = try JSONEncoder().encode(LocalBackup(snapshot: store.makeRosterSnapshot()))
+        let source = try BackupMergeSource.decode(bytes)
+        let game = try XCTUnwrap(source.snapshot.games.first)
+        try BackupGameVersion.validateIncoming(game)
+        XCTAssertEqual(game.state.pitching, store.game.pitching)
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Cross38", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try bytes.write(to: folder.appendingPathComponent("ios-split-\(name).bmbackup"), options: .atomic)
+    }
+
     func testManualAwardSplitsOnlyKnownTotalsAndSupportsPerPitcherReview() throws {
         for total in 0...2 {
             let store = newGame()
@@ -298,6 +310,7 @@ final class EarnedRunReconstructionTests: XCTestCase {
             XCTAssertEqual(event.needsReview, total == 1)
             try checkReplay(store)
             guard total == 1 else { continue }
+            try exportSplit(store, name: "pending")
             XCTAssertTrue(event.reviewNote?.contains("自责分") == true)
             XCTAssertFalse(store.reviewPendingEvent(id: event.id, title: event.title, category: .violation,
                                                     notation: event.notation, primaryPlayerID: event.primaryPlayerID,
@@ -318,6 +331,7 @@ final class EarnedRunReconstructionTests: XCTestCase {
             XCTAssertEqual(store.game.scoringEvents?.first(where: { $0.id == event.id })?.needsReview, false)
             XCTAssertEqual(store.game.balls, 1)
             try checkReplay(store)
+            try exportSplit(store, name: "reviewed")
         }
     }
 
