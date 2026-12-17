@@ -381,16 +381,12 @@ object History {
                     } else if (record.command.kind in batterCommands)
                         check(record.batterID == state.batter.id) { "打者发生变化，请核对归属" }
                 }
+                val journalState = state
                 val beforeContext = HistoryContext.capture(state)
-                val beforeBatter = state.batter.id
+                val journalBatter = state.batter.id
                 val beforeBases = state.bases
                 val beforeTop = state.isTop
                 val beforeDefense = state.fieldingPositions.values.toSet()
-                val beforeFieldTeam = state.fieldingTeam.players.map { it.id }.toSet()
-                val beforeBattingTeam = state.battingTeam.players.map { it.id }.toSet()
-                val beforeTotalRuns = state.homeRuns + state.awayRuns
-                val beforeRBI = state.batting[state.batter.id]?.runsBattedIn ?: 0
-                val beforePitch = state.pitching.mapValues { it.value.copy() }
                 val oldPitcher = state.pitcher.id
                 val original = record.command
                 val recordsReceiverError = original.decisions.orEmpty().any {
@@ -527,6 +523,16 @@ object History {
                         "请选择当时可换入的球员"
                     }
                 }
+                // A cancellation keeps the journal context seen when the ruling was entered.
+                // For v1, charge only changes from the restored position, before Session mutates it.
+                val statsBase = if (command.earnedRunVersion == 1 && state.rules.mode == GameMode.standard)
+                    state else journalState
+                val beforeBatter = statsBase.batter.id
+                val beforeFieldTeam = statsBase.fieldingTeam.players.map { it.id }.toSet()
+                val beforeBattingTeam = statsBase.battingTeam.players.map { it.id }.toSet()
+                val beforeTotalRuns = statsBase.homeRuns + statsBase.awayRuns
+                val beforeRBI = statsBase.batting[beforeBatter]?.runsBattedIn ?: 0
+                val beforePitch = statsBase.pitching.mapValues { it.value.copy() }
                 val session = Session(state, command, record.id, validateNewLineupReplacements = newlyAuthored, priorRecords = normalized)
                 state = session.run()
                 if (original.kind == "doubleSwitch") {
@@ -578,7 +584,10 @@ object History {
                         "非自责跑者必须属于当时进攻方"
                     }
                     state.unearnedRunnerIDs += r.unearnedRunnerIDs
-                    HalfInningRuns.confirm(state, record.id, r)
+                    session.pendingEarnedRuns?.let { expected ->
+                        require(r.earnedRuns.values.sum() == expected) { "请将本次判罚的 $expected 分自责分逐投手分配" }
+                    }
+                    HalfInningRuns.confirm(state, record.id, r, command.adjudication)
                 }
                 if (
                     (record.edited || record.inserted) &&
@@ -607,7 +616,7 @@ object History {
                             decisions = if (command.kind == "pitch" || command.runnerKind == "doubleSteal") command.decisions else normalizedCommand.decisions,
                         ) else normalizedCommand,
                         context = beforeContext,
-                        batterID = beforeBatter,
+                        batterID = journalBatter,
                         bases = beforeBases,
                         acceptContext = false,
                     )

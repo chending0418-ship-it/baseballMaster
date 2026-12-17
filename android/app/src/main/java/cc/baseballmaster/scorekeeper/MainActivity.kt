@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
 
 class ScorekeeperViewModel(application: Application, private val saved: SavedStateHandle) :
     AndroidViewModel(application) {
-    private val database = LocalDatabase.open(application)
+    private val database = LocalDatabase.forApplication(application)
     private val repository: GameRepository = GameRepository(database, publishedSchedule = { game ->
         !game.practice && (game.scheduledAt != null || game.isScheduled) && sharing.state().schedulePublications.values.any {
             it.local && it.sourceID.equals(game.id, true)
@@ -864,10 +864,6 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         open(created.id)
         done()
         if (publishSchedule) updateTeamSchedule(created, requireNotNull(created.scheduledAt), created.scheduleVenue.orEmpty())
-    }
-
-    override fun onCleared() {
-        database.close()
     }
 }
 

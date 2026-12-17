@@ -20,6 +20,22 @@ import org.robolectric.annotation.SQLiteMode
 class RecoveryUpgradeTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
+    @Test fun closingTheArchiveScreenDoesNotCloseTheScoringDatabase() = runBlocking {
+        RecoveryArchive.prepare(context)
+        val database = LocalDatabase.forApplication(context)
+        val repository = GameRepository(database)
+        val team = repository.createTeam("换页保留", SampleRoster)
+        val game = repository.createGame(team, "对手", SampleRoster, GameMode.standard, true)
+        var current = game
+        repeat(3) {
+            TeamArchiveRoomStore(context, LocalDatabase.forApplication(context)).use { it.list() }
+            assertSame(database, LocalDatabase.forApplication(context))
+            assertTrue(database.isOpen)
+            current = repository.pitch(current.id, PitchAction.ball, current.revision)
+        }
+        assertEquals(3, GameRepository.decode(requireNotNull(database.dao().game(game.id))).balls)
+    }
+
     @Test fun preserveRawFilesEvenIfSqliteOrJsonCannotBeOpened() {
         val dir = kotlin.io.path.createTempDirectory("recovery").toFile()
         try {

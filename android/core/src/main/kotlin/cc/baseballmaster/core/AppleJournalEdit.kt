@@ -113,7 +113,9 @@ internal class AppleJournalEdit(
         val requested = replacement.copy(at = old.command.at)
         val attach = old.command.kind == "pitch" && index == game.cursor - 1 && requested.hasRunnerPitch &&
             game.attachablePitch() == requested.pitch
-        require(attach || requested.kind == old.command.kind &&
+        val manualReview = requested.kind == "adjudication" && requested.earnedRunVersion == 1 &&
+            requested == old.command && statistics != null && statistics != old.statisticsRuling
+        require(attach || manualReview || requested.kind == old.command.kind &&
             requested.kind in setOf("play", "runner", "pitch", "droppedThirdStrike")) { "请选择同类操作或明确补入最近一球" }
         val records = game.journal.toMutableList()
         records[index] = old.copy(command = requested, edited = true, statisticsRuling = statistics)
@@ -185,7 +187,7 @@ internal class AppleJournalEdit(
             put("previousJournal", journal); put("appliedOperationIDs", ids(records.map { it.id }))
             put("summary", GameJson.encodeToJsonElement(preview.changes))
         })
-        val fields = eventFields(command, before, after, entry, event.getValue("plateAppearanceID"))
+        val fields = if (manualReview) null else eventFields(command, before, after, entry, event.getValue("plateAppearanceID"))
         val eventIDs = operations.drop(index).flatMap { op -> op.jsonObject.array("eventIDs").map { it to op.jsonObject.id() } }.toMap()
         val entries = next.entries.associateBy { it.id }
         val scoredSide = if (before.isTop) "awayRunsByInning" else "homeRunsByInning"
@@ -198,9 +200,17 @@ internal class AppleJournalEdit(
             if (!reachedPlay && row != event) return@map row
             reachedPlay = true
             val changed = row.toMutableMap()
+            if (row == event && manualReview) {
+                // A statistics-only review leaves the violation, original player
+                // snapshots and effective scoring sequence intact.
+                changed["needsReview"] = JsonPrimitive(entry.needsReview)
+                changed["reviewedAt"] = date
+                changed["reviewNote"] = JsonPrimitive(entry.reviewNote ?: "历史纠错，打点与投手责任已人工复核")
+                return@map JsonObject(changed)
+            }
             if (row == event) {
                 changed.keys.removeAll(setOf("followUps", "runnerPitch", "playRuling", "battedBall", "resolvedOutcome", "primaryPlayerID", "secondaryPlayerID"))
-                changed.putAll(fields)
+                changed.putAll(requireNotNull(fields))
                 changed["reviewedAt"] = date
                 changed["reviewNote"] = JsonPrimitive("历史纠错")
             }

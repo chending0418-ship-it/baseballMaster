@@ -2,8 +2,13 @@ package cc.baseballmaster.core
 
 private const val earnedReview = "自责分待复核，请核对本半局去掉失误和捕逸后的得分。"
 
+internal const val splitEarnedReview = "本次判罚涉及多位投手。比分与失分已记录，自责分尚未分配。请在历史纠错中修改此条，逐投手复核。"
+
+val PitchEntry.needsSplitEarnedReview: Boolean
+    get() = kind == "adjudication" && earnedRunVersion == 1 && incomplete && reviewedAt == null && reviewNote == splitEarnedReview
+
 val PitchEntry.needsEarnedRunReview: Boolean
-    get() = incomplete && reviewedAt == null && reviewNote?.endsWith(earnedReview) == true
+    get() = needsSplitEarnedReview || incomplete && reviewedAt == null && reviewNote?.endsWith(earnedReview) == true
 
 /** Runs charged on this play, without any deferred ER from an earlier play. */
 val PitchEntry.earnedReviewPitchers: Map<String, Int>
@@ -99,7 +104,7 @@ internal object HalfInningRuns {
 
     fun charges(e: PitchEntry, excludeAutomatic: Boolean): Map<String, Int> {
         val current = e.pitcherID ?: return emptyMap()
-        val transferred = if (e.outcome == Outcome.fieldersChoice && e.earnedRunVersion == 1)
+        val transferred = if (e.kind == "play" && e.outcome == Outcome.fieldersChoice && e.earnedRunVersion == 1)
             choiceTransfers(e.decisions).associate { (target, source) -> target.playerID to source }
         else emptyMap()
         val runs = mutableMapOf<String, Int>()
@@ -112,13 +117,24 @@ internal object HalfInningRuns {
         return runs
     }
 
-    private fun PitchEntry.scoringMoves() =
-        decisions.filter { it.destination == 4 && it.scoredBeforeThirdOut != false }.take(runCount.coerceAtLeast(0))
+    internal fun PitchEntry.scoringMoves() =
+        decisions.filter { it.destination == 4 && (kind == "adjudication" || it.scoredBeforeThirdOut != false) }
+            .take(runCount.coerceAtLeast(0))
 
     /** An RBI-only edit or one of two owners is not a complete ER review. */
-    fun confirm(g: Game, id: String, ruling: StatisticsRuling) {
+    fun confirm(g: Game, id: String, ruling: StatisticsRuling, adjudication: Ruling?) {
         val entry = g.entries.lastOrNull { it.id == id } ?: return
         if (!entry.needsEarnedRunReview || ruling.earnedRuns.isEmpty()) return
+        if (entry.needsSplitEarnedReview) {
+            // History has checked the total and the per-owner limits. Missing
+            // owners in a sparse iOS dictionary have zero earned runs.
+            val final = requireNotNull(adjudication).isFinal
+            g.entries = g.entries.map { if (it.id != id) it else it.copy(
+                incomplete = !final,
+                reviewNote = if (final) null else "投手责任已复核，裁判宣判待确认。",
+            ) }
+            return
+        }
         val pitchers = entry.earnedReviewPitchers.keys
         if (pitchers.isNotEmpty() && ruling.earnedRuns.keys.containsAll(pitchers)) mark(g, id, resolved = true)
     }

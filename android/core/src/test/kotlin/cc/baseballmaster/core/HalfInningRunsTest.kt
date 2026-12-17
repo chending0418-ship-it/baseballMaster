@@ -26,7 +26,7 @@ class HalfInningRunsTest {
 
     private fun Game.forcedAtThird() = play(Outcome.fieldersChoice, 2 to -1, 1 to 2, 0 to 1)
 
-    private fun Game.automaticRunner() = copy(rules = Rules(innings = 1))
+    private fun Game.automaticRunner() = copy(rules = rules.copy(innings = 1))
         .submit(Command("endHalf")).submit(Command("endHalf")).submit(Command("decision", flag = false))
         .submit(Command("extraInning", flag = true))
         .let { it.submit(Command("placeTB", playerID = it.eligibleTiebreakRunners.first().id, position = 2)) }
@@ -226,32 +226,163 @@ class HalfInningRunsTest {
         fun ruling(count: Int) = Command("adjudication", runnerKind = "obstruction",
             decisions = listOf(Decision(both.bases[0]!!, 1, 4), Decision(both.bases[2]!!, 3, 4)),
             adjudication = Ruling(earnedRuns = count))
-        assertThrows(IllegalArgumentException::class.java) { both.submit(ruling(1)) }
-        val all = both.submit(ruling(2))
-        assertEquals(2, all.awayRuns)
-        assertEquals(1, all.er(first.pitcher.id))
-        assertEquals(1, all.er(both.pitcher.id))
-        roundTrip(all)
-        val none = both.submit(ruling(0))
-        assertEquals(0, none.er(first.pitcher.id))
-        assertEquals(0, none.er(both.pitcher.id))
-        val draft = History.draft(none)
-        val split = draft.records.last().copy(edited = true, statisticsRuling = StatisticsRuling(
-            0, mapOf(first.pitcher.id to 0, both.pitcher.id to 1),
-        ))
-        val corrected = History.commit(none, draft.copy(records = draft.records.dropLast(1) + split,
-            reason = "按投手复核自责分")).reopen()
-        assertEquals(0, corrected.er(first.pitcher.id))
-        assertEquals(1, corrected.er(both.pitcher.id))
-        roundTrip(corrected.submit(Command("pitch", pitch = PitchAction.ball)))
+        for (count in 0..2) {
+            val game = both.submit(ruling(count)).reopen()
+            assertEquals(2, game.awayRuns)
+            for (owner in listOf(first.pitcher.id, both.pitcher.id)) {
+                assertEquals(1, game.pitching.getValue(owner).runs)
+                assertEquals(if (count == 2) 1 else 0, game.er(owner))
+            }
+            assertEquals(count == 1, game.entries.last().needsReview)
+            assertEquals(count, game.journal.last().command.adjudication?.earnedRuns)
+            roundTrip(game)
+        }
+        val legacy = MatchEngine.apply(both, ruling(1), preserveVersion = true)
+        assertFalse(legacy.entries.last().needsReview)
+        assertEquals(0, legacy.er(first.pitcher.id))
+        assertEquals(1, legacy.er(both.pitcher.id))
+        roundTrip(legacy)
+
         val automatic = start().automaticRunner()
         val after = automatic.relieve().play(Outcome.single, 2 to 3, 0 to 1)
-        val game = after.submit(Command("adjudication", runnerKind = "obstruction",
+        fun award(earned: Int) = Command("adjudication", runnerKind = "obstruction",
             decisions = listOf(Decision(after.bases[2]!!, 3, 4), Decision(after.bases[0]!!, 1, 4)),
-            adjudication = Ruling(earnedRuns = 1)))
+            adjudication = Ruling(earnedRuns = earned))
+        assertThrows(IllegalArgumentException::class.java) { after.submit(award(2)) }
+        val game = after.submit(award(1))
+        assertEquals(2, game.awayRuns)
+        assertEquals(mapOf(automatic.pitcher.id to 0, after.pitcher.id to 1), game.entries.last().earnedReviewLimits)
+        assertFalse(game.entries.last().needsReview)
         assertEquals(0, game.er(automatic.pitcher.id))
         assertEquals(1, game.er(after.pitcher.id))
+        val draft = History.draft(game)
+        val invalid = draft.records.last().copy(edited = true, statisticsRuling = StatisticsRuling(
+            0, mapOf(automatic.pitcher.id to 1, after.pitcher.id to 0),
+        ))
+        assertFalse(History.preview(game, draft.copy(records = draft.records.dropLast(1) + invalid)).canSave)
         roundTrip(game)
+    }
+
+    @Test fun manualTotalIsCappedAgainAfterTheHalfInningRunLimitSelectsTheActualScorers() {
+        for (automatic in listOf(false, true)) {
+            val limited = start().copy(rules = Rules(halfRunLimit = 1))
+            val first = if (automatic) limited.automaticRunner() else limited.hit(Outcome.double)
+            val both = first.relieve().submit(Command("intentionalWalk"))
+            val total = if (automatic) 1 else 2
+            val game = both.submit(Command("adjudication", runnerKind = "obstruction",
+                decisions = listOf(Decision(both.bases[1]!!, 2, 4), Decision(both.bases[0]!!, 1, 4)),
+                adjudication = Ruling(earnedRuns = total)))
+            assertEquals("runLimit", game.pendingDecision)
+            assertEquals(1, game.awayRuns)
+            assertEquals(total, game.journal.last().command.adjudication?.earnedRuns)
+            assertEquals(1, game.pitching.getValue(first.pitcher.id).runs)
+            assertEquals(if (automatic) 0 else 1, game.er(first.pitcher.id))
+            assertEquals(0, game.pitching.getValue(both.pitcher.id).runs)
+            assertEquals(0, game.er(both.pitcher.id))
+            assertFalse(game.entries.last().needsReview)
+            roundTrip(game)
+        }
+    }
+
+    @Test fun manualDoubleKeepsPartialTotalPendingUntilPitcherReviewAndRestoresItOnRevert() {
+        checkManualDoubleReview(cancelHomer = false, isFinal = true)
+    }
+
+    @Test fun replacingHomerUsesRestoredBatterAndPitchersButRetainsOriginalJournalContext() {
+        checkManualDoubleReview(cancelHomer = true, isFinal = true)
+    }
+
+    @Test fun reviewingPitcherChargesStillLeavesAnUnconfirmedRulingOpen() {
+        checkManualDoubleReview(cancelHomer = true, isFinal = false)
+    }
+
+    private fun checkManualDoubleReview(cancelHomer: Boolean, isFinal: Boolean) {
+        val first = start().submit(Command("intentionalWalk"))
+        val pair = first.relieve().submit(Command("intentionalWalk"))
+        val starter = first.pitcher.id
+        val reliever = pair.pitcher.id
+        val before = if (cancelHomer) pair.hit(Outcome.homeRun) else pair
+        val pending = before.submit(Command("adjudication", runnerKind = "catcherInterference",
+            decisions = listOf(Decision(pair.bases[1]!!, 2, 4), Decision(pair.bases[0]!!, 1, 4),
+                Decision(pair.batter.id, 0, 2)),
+            adjudication = Ruling(previousPlay = if (cancelHomer) "cancel" else "notApplicable",
+                isFinal = isFinal, plateAppearance = "batterFirst", countsAsAtBat = true,
+                battingCredit = "double", runsBattedIn = 2, earnedRuns = 1))).reopen()
+        val original = pending.journal.last()
+        val event = pending.entries.last()
+        assertEquals(1, original.command.earnedRunVersion)
+        assertEquals(1, original.command.adjudication?.earnedRuns)
+        assertNull(original.statisticsRuling)
+        assertEquals(HistoryContext.capture(before), original.context)
+        assertEquals(before.batter.id, original.batterID)
+        assertEquals(before.bases, original.bases)
+        assertEquals(pair.batter.id, event.batterID)
+        assertEquals(pair.bases, event.before?.bases)
+        if (cancelHomer) {
+            assertEquals(3, before.awayRuns)
+            assertEquals(before.journal, pending.journal.dropLast(1))
+            assertFalse(pending.entries.any { it.id == before.entries.last().id })
+            val undone = MatchEngine.undo(pending)
+            assertEquals(before.pitching, undone.pitching)
+            assertEquals(before.batting, undone.batting)
+            assertEquals(3, undone.awayRuns)
+        }
+        assertTrue(event.needsSplitEarnedReview)
+        assertEquals(2, pending.awayRuns)
+        assertEquals(1, pending.batting.getValue(pair.batter.id).doubles)
+        assertEquals(2, pending.batting.getValue(pair.batter.id).runsBattedIn)
+        assertEquals(mapOf(starter to 1, reliever to 1), event.earnedReviewLimits)
+        assertTrue(event.needsReview)
+        assertTrue(event.reviewNote.orEmpty().contains("自责分"))
+        assertEquals(0, pending.er(starter))
+        assertEquals(0, pending.er(reliever))
+        assertThrows(IllegalArgumentException::class.java) {
+            pending.submit(Command("review", eventID = event.id, text = "未分配"))
+        }
+        roundTrip(pending)
+
+        val later = pending.submit(Command("pitch", pitch = PitchAction.ball)).reopen()
+        val draft = History.draft(later)
+        fun split(earned: Map<String, Int>) = draft.copy(reason = "逐投手复核自责分", records = draft.records.map {
+            if (it.id != original.id) it else it.copy(edited = true, statisticsRuling = StatisticsRuling(2, earned))
+        })
+        for (n in 0..1) {
+            assertFalse(History.preview(later, split(mapOf(starter to n, reliever to n))).canSave)
+        }
+        for (earned in listOf(mapOf(starter to 1, reliever to 0), mapOf(reliever to 1))) {
+            val allocation = split(earned)
+            val preview = History.preview(later, allocation)
+            assertTrue(preview.conflict, preview.canSave)
+            val saved = History.commit(later, allocation).reopen()
+            assertEquals(later.journal, saved.historyRevisions.last().previousRecords)
+            for (game in listOf(preview.game!!, saved)) {
+                val record = game.journal.single { it.id == original.id }
+                assertEquals(original.copy(edited = true, statisticsRuling = StatisticsRuling(2, earned)), record)
+                val reviewed = game.entries.single { it.id == event.id }
+                assertFalse(reviewed.needsEarnedRunReview)
+                assertEquals(!isFinal, reviewed.needsReview)
+                if (!isFinal) assertTrue(reviewed.reviewNote.orEmpty().contains("裁判宣判待确认"))
+                assertEquals(2, game.awayRuns)
+                assertEquals(pending.batting, game.batting)
+                assertEquals(1, game.pitching.getValue(starter).runs)
+                assertEquals(1, game.pitching.getValue(reliever).runs)
+                assertEquals(1, game.balls)
+                assertEquals(earned[starter] ?: 0, game.er(starter))
+                assertEquals(earned[reliever] ?: 0, game.er(reliever))
+            }
+            val continued = saved.submit(Command("pitch", pitch = PitchAction.calledStrike))
+            assertEquals(!isFinal, continued.entries.single { it.id == event.id }.needsReview)
+            roundTrip(continued)
+            val reverted = History.commit(continued, History.revertingDraft(continued)).reopen()
+            assertEquals(original, reverted.journal.single { it.id == original.id })
+            assertEquals(event, reverted.entries.single { it.id == event.id })
+            assertEquals(2, reverted.awayRuns)
+            assertEquals(pending.batting, reverted.batting)
+            assertEquals(0, reverted.er(starter))
+            assertEquals(0, reverted.er(reliever))
+            assertEquals(1, reverted.balls)
+            assertEquals(1, reverted.strikes)
+        }
     }
 
     @Test fun manualHomeRunDecisionOnlyOverridesItsOwnRunAndCannotEarnTheAutomaticRunner() {

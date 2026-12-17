@@ -1042,7 +1042,8 @@ private fun HistoryEditor(game: Game, model: ScorekeeperViewModel, dismiss: () -
             }) {
                 Text("在此记录之后补记")
             }
-            if (game.appleSourceID == null || record.command.kind in setOf("play", "pitch", "runner", "droppedThirdStrike"))
+            if (game.appleSourceID == null || record.command.kind in setOf("play", "pitch", "runner", "droppedThirdStrike") ||
+                record.command.kind == "adjudication" && record.command.earnedRunVersion == 1)
                 TextButton({ screen = "responsibility" }, enabled = before != null,
                 modifier = Modifier.testTag("review-statistics")) {
                 Text(if (game.appleSourceID == null) "补记失误／复核统计责任" else "复核打点与自责分")
@@ -1318,19 +1319,23 @@ private fun HistoryResponsibilityEditor(
     val credits = remember(creditJSON) { GameJson.decodeFromString<List<ErrorCredit>>(creditJSON) }
     var reviewed by rememberSaveable { mutableStateOf(record.statisticsRuling != null || pending != null || fromApple) }
     var showErrors by rememberSaveable { mutableStateOf(pending == null) }
-    var rbi by rememberSaveable {
-        mutableStateOf(record.statisticsRuling?.runsBattedIn?.toString().orEmpty())
-    }
     val runs = pending?.earnedReviewPitchers.orEmpty()
+    val split = record.command.adjudication?.takeIf { pending?.needsSplitEarnedReview == true }
+    val requiredTotal = split?.earnedRuns
+    var rbi by rememberSaveable {
+        mutableStateOf((record.statisticsRuling?.runsBattedIn ?: split?.runsBattedIn?.coerceAtMost(runs.values.sum()))?.toString().orEmpty())
+    }
     val limits = pending?.earnedReviewLimits.orEmpty()
     var earnedJSON by rememberSaveable {
         val initial = record.statisticsRuling?.earnedRuns.orEmpty().mapValues { it.value.toString() }
         val automatic = limits.filterValues { it == 0 }.mapValues { "0" }
-        mutableStateOf(GameJson.encodeToString(initial + automatic))
+        val defaults = if (split == null) emptyMap() else limits.mapValues { "0" }
+        mutableStateOf(GameJson.encodeToString(defaults + initial + automatic))
     }
     val earned = remember(earnedJSON) { GameJson.decodeFromString<Map<String, String>>(earnedJSON) }
     val valid = !reviewed || (
         rbi.toIntOrNull()?.let { it >= 0 && (runs.isEmpty() || it <= runs.values.sum()) } == true &&
+            (requiredTotal == null || earned.values.sumOf { it.toIntOrNull() ?: 0 } == requiredTotal) &&
             earned.values.all { it.toIntOrNull()?.let { n -> n >= 0 } == true } &&
             limits.all { (id, maximum) -> earned[id]?.toIntOrNull()?.let { it in 0..maximum } == true }
         )
@@ -1361,6 +1366,7 @@ private fun HistoryResponsibilityEditor(
         if (pending != null) {
             Text(pending.text, fontWeight = FontWeight.SemiBold)
             Text(pending.reviewNote.orEmpty(), fontSize = 13.sp)
+            requiredTotal?.let { Text("本球共 $it 分自责分，请逐投手填写，未分配的投手填 0。", fontSize = 13.sp) }
         }
         if (fromApple) {
             Text("本次复核会随原比赛记录一同保存。", fontSize = 12.sp)

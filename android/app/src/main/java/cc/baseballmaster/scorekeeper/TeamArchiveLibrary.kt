@@ -53,7 +53,7 @@ internal fun TeamArchiveControls() {
 private fun TeamArchiveLibrary(dismiss: () -> Unit) {
     val context = LocalContext.current
     val store = remember(context.applicationContext) {
-        TeamArchiveRoomStore(context.applicationContext)
+        TeamArchiveRoomStore(context.applicationContext, LocalDatabase.forApplication(context))
     }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }

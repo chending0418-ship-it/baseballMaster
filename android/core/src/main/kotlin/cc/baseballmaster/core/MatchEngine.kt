@@ -324,6 +324,8 @@ internal class Session(
     // for an earlier play and automatic runners are accounted for separately.
     var recoveredEarnedRuns: Map<String, Int> = emptyMap()
         private set
+    var pendingEarnedRuns: Int? = null
+        private set
     val automaticRuns = mutableMapOf<String, Int>()
     private val earnedBefore = g.pitching.mapValues { it.value.earnedRuns }
     private var adjudicated = c.playRuling
@@ -681,6 +683,8 @@ internal class Session(
         if (
             c.kind in listOf("pitch", "play", "hitByPitch", "foulBunt", "droppedThirdStrike") ||
                 (c.kind == "illegal" && c.wasThrown) ||
+                (c.earnedRunVersion == 1 && c.kind in setOf("adjudication", "violation") &&
+                    c.runnerKind in setOf("quickPitch", "illegalPitch", "batterOutOfBox", "batterInterference", "illegalBat", "catcherInterference")) ||
                 c.kind == "runner" &&
                     (c.runnerKind in listOf("wildPitch", "passedBall", "uncertainLooseBall") ||
                         c.hasRunnerPitch)
@@ -711,7 +715,8 @@ internal class Session(
             c.at,
             before,
             g.situation(),
-            incomplete,
+            incomplete || pendingEarnedRuns != null,
+            reviewNote = if (pendingEarnedRuns != null) splitEarnedReview else null,
             runnerOwnersBefore = ownersBefore,
             unearnedBefore = unearnedBefore,
             automaticBefore = automaticBefore,
@@ -1468,7 +1473,9 @@ internal class Session(
         val ds = c.decisions ?: error("请核对判罚后的跑者")
         validate(ds, r.plateAppearance != "continueAtBat")
         val scored = ds.count { it.destination == 4 }
-        val automatic = ds.count { it.destination == 4 && it.playerID in g.automaticRunnerIDs }
+        val automatic = if (c.earnedRunVersion == 1)
+            ds.filter { it.destination == 4 }.take(g.remainingRuns).count { it.playerID in automaticBefore }
+        else ds.count { it.destination == 4 && it.playerID in g.automaticRunnerIDs }
         require(r.runsBattedIn in 0..scored && r.earnedRuns in 0..(scored - automatic)) {
             "打点或自责分超过本次有效得分"
         }
@@ -1514,12 +1521,15 @@ internal class Session(
             // A total is unambiguous only for one owner, no ER, or all
             // eligible runs. A split requires the per-pitcher statistics ruling.
             val owners = res.first.filterNot { it in automaticBefore }
-                .map { g.runnerPitcherIDs[it] ?: oldPitcher.id }
-            require(r.earnedRuns <= owners.size) { "自责分超过有效得分" }
-            require(r.earnedRuns == 0 || r.earnedRuns == owners.size || owners.distinct().size == 1) {
-                "本球涉及多位投手，请先记 0 自责分，再在统计责任中按投手复核"
+                .map { if (it == batter) oldPitcher.id else ownersBefore[it] ?: oldPitcher.id }
+            val total = min(r.earnedRuns, owners.size)
+            if (g.rules.mode == GameMode.standard && total in 1 until owners.size && owners.distinct().size > 1) {
+                // Preserve the umpire's total in the command. Do not assign it
+                // to a pitcher based on the order in which the runners scored.
+                pendingEarnedRuns = total
+            } else {
+                owners.take(total).forEach { pit(it).earnedRuns++ }
             }
-            owners.take(r.earnedRuns).forEach { pit(it).earnedRuns++ }
         } else {
             // Preserve the pitcher credited by unversioned adjudications.
             pit(g.pitcher.id).earnedRuns +=
@@ -1939,6 +1949,7 @@ internal class Session(
         val index = g.entries.indexOfFirst { it.id == c.eventID && it.incomplete }
         require(index >= 0 && c.text.isNotBlank()) { "请选择待确认事件并填写复核说明" }
         val event = g.entries[index]
+        require(!event.needsSplitEarnedReview) { "请在历史纠错中逐投手分配自责分" }
         require(!event.requiresHistoryReview) { "请从历史纠错核对当时的捕手及守备归属" }
         val resolved = c.outcome
         if (event.outcome in listOf(Outcome.pending, Outcome.pendingOut, Outcome.other)) {

@@ -20,8 +20,9 @@ internal object TeamArchiveBytes {
 }
 
 /** The original bytes live beside games in Room, so recovery commits all data together. */
-internal class TeamArchiveRoomStore(context: Context) : AutoCloseable {
-    private val db = LocalDatabase.open(context.applicationContext)
+internal class TeamArchiveRoomStore(context: Context, shared: LocalDatabase? = null) : AutoCloseable {
+    private val ownsDatabase = shared == null
+    private val db = shared ?: LocalDatabase.open(context.applicationContext)
     private val repository = GameRepository(db)
     private val legacy = legacyStore(context)
     var migrationWarning: String? = null
@@ -72,7 +73,7 @@ internal class TeamArchiveRoomStore(context: Context) : AutoCloseable {
         else { TeamArchiveBytes.validate(id, row.original); output.write(row.original); output.flush() }
     }
 
-    override fun close() = db.close()
+    override fun close() { if (ownsDatabase) db.close() }
     companion object {
         private fun legacyStore(context: Context) = TeamArchiveStore(File(context.filesDir, "team-archives"), File(context.cacheDir, "team-archive-staging"))
         private fun readBounded(input: java.io.InputStream): ByteArray {

@@ -48,7 +48,8 @@ object ScheduleCheckpoint {
             require(ops.map { it.jsonObject.getValue("id").jsonPrimitive.content.lowercase() } ==
                 game.journal.take(game.cursor).map { it.id.lowercase() }) { "交接档案的逐球操作不一致" }
             if ("androidScheduleGame" in stored) {
-                AppleReplayPrototype.validateEventRulings(state, journal)
+                AppleReplayPrototype.validateEventRulings(state, journal, game.journal.take(game.cursor).visibleOperationIDs())
+                AppleReplayPrototype.validateAdjudications(game, state, journal)
                 ops.forEachIndexed { i, raw ->
                     val command = game.journal[i].command
                     val op = raw.jsonObject
@@ -112,8 +113,14 @@ object ScheduleCheckpoint {
         }
         val prior = source.getValue("operations").jsonArray
         val fresh = journal.getValue("operations").jsonArray
+        val oldVisible = originalRecords.visibleOperationIDs()
+        val newVisible = game.journal.take(game.cursor).visibleOperationIDs()
+        // A new ruling may hide the previous operation without changing that
+        // operation's journal body. Do not reinstate its superseded event/log.
         val keep = (0 until minOf(prior.size,fresh.size,originalRecords.size)).takeWhile { i ->
-            prior[i].id() == fresh[i].id() && originalRecords[i] == game.journal[i]
+            val id = originalRecords[i].id
+            prior[i].id() == fresh[i].id() && originalRecords[i] == game.journal[i] &&
+                (id in oldVisible) == (id in newVisible)
         }.size
         val aliases = mutableMapOf<String,JsonElement>()
         val oldEvents = old["scoringEvents"]?.jsonArray.orEmpty().associateBy { it.id() }

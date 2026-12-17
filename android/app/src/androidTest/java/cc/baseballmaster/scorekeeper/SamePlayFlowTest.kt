@@ -1,10 +1,14 @@
 package cc.baseballmaster.scorekeeper
 
 import android.content.Intent
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Point
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.*
 import cc.baseballmaster.core.*
 import kotlinx.coroutines.runBlocking
@@ -23,14 +27,34 @@ abstract class SamePlayFixture {
         device.waitForIdle(500)
     }
 
+    // Wait for the previous game's observers to detach before opening another.
+    // An idle main queue alone does not guarantee that onDestroy has run.
+    @org.junit.After fun finishActivity() {
+        val timeout = SystemClock.uptimeMillis() + 10_000
+        while (true) {
+            var stopped = false
+            instrumentation.runOnMainSync {
+                val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+                val activities = Stage.values().filter { it != Stage.DESTROYED }
+                    .flatMap { monitor.getActivitiesInStage(it) }.filterIsInstance<MainActivity>()
+                stopped = activities.isEmpty()
+                activities.filterNot { it.isFinishing }.forEach { it.finish() }
+            }
+            if (stopped) return
+            check(SystemClock.uptimeMillis() < timeout) { "上一个测试页面尚未关闭" }
+            SystemClock.sleep(50)
+        }
+    }
+
     private fun <T> db(block: suspend (LocalDatabase) -> T) = runBlocking {
         val database = LocalDatabase.open(context)
         try { block(database) } finally { database.close() }
     }
 
     protected fun open(pro: Boolean = false, runner: Boolean = false, setup: List<Command> = emptyList(),
-        innings: Int = 6): Game {
+        innings: Int = 6, prepare: suspend GameRepository.(Game) -> Game = { it }): Game {
         Configurator.getInstance().setWaitForIdleTimeout(500).setWaitForSelectorTimeout(3000)
+        finishActivity()
         val game = db { database ->
             val repository = GameRepository(database)
             val team = repository.createTeam("海浪队", SampleRoster)
@@ -38,7 +62,8 @@ abstract class SamePlayFixture {
                 Rules(recordingMethod = if (pro) "situation" else "traditional", innings = innings))
             if (runner) created = repository.command(created.id, Command("play", outcome = Outcome.double), created.revision)
             for (command in setup) created = repository.command(created.id, command, created.revision)
-            repository.pitch(created.id, PitchAction.ball, created.revision)
+            val ready = repository.prepare(created)
+            repository.pitch(ready.id, PitchAction.ball, ready.revision)
         }
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -48,23 +73,31 @@ abstract class SamePlayFixture {
         return game
     }
 
-    private fun load(id: String) = db { GameRepository.decode(requireNotNull(it.dao().game(id))) }
-
-    protected fun confirm(before: Game, button: String): Game {
-        assertEquals(before.revision, load(before.id).revision)
-        assertTrue(find(button).isEnabled)
-        click(button)
-        val timeout = SystemClock.uptimeMillis() + 10_000
-        while (SystemClock.uptimeMillis() < timeout) {
-            val result = load(before.id)
-            if (result.revision > before.revision) {
-                assertEquals(before.revision + 1, result.revision)
-                return result
+    // Opening another Room instance during a save can acquire a writer lock
+    // even for a read. Poll only the committed revision with one read-only handle.
+    protected fun confirm(before: Game, button: String): Game =
+        SQLiteDatabase.openDatabase(context.getDatabasePath("baseballmaster.db").path, null,
+            SQLiteDatabase.OPEN_READONLY, { _ -> }).use { reader ->
+            val args = arrayOf(before.id)
+            fun revision() = DatabaseUtils.longForQuery(reader, "SELECT revision FROM games WHERE id = ?", args)
+            assertEquals(before.revision, revision())
+            assertTrue(find(button).isEnabled)
+            click(button)
+            val timeout = SystemClock.uptimeMillis() + 10_000
+            while (revision() == before.revision) {
+                check(SystemClock.uptimeMillis() < timeout) { "未保存本球" }
+                SystemClock.sleep(100)
             }
-            SystemClock.sleep(100)
+            // These short synthetic games fit in one CursorWindow.
+            val row = reader.rawQuery(
+                "SELECT payload, revision, updatedAt, payloadVersion FROM games WHERE id = ?", args
+            ).use {
+                check(it.moveToFirst())
+                GameEntity(before.id, it.getString(0), it.getLong(1), it.getLong(2), it.getInt(3))
+            }
+            assertEquals(before.revision + 1, row.revision)
+            GameRepository.decode(row)
         }
-        error("未保存本球")
-    }
 
     protected fun shot(name: String) {
         device.waitForIdle()
@@ -92,9 +125,11 @@ class SamePlayFlowTest : SamePlayFixture() {
                 shot("$mode-contact")
                 field.click(Point(bounds.centerX(), bounds.top + bounds.height() / 4))
                 click("fielding-9")
-                return require(find("save-play").isEnabled)
+                click("play-next")
+                assertTrue(find("save-play").isEnabled)
             }
             capture("light")
+            finishActivity()
             assertTrue(prefs.edit().putString("appAppearance", "dark").commit())
             context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -251,6 +286,47 @@ class SamePlayFlowTest : SamePlayFixture() {
         assertEquals(listOf(1, 6, 5), after.journal.last().command.playRuling?.pitchRoute)
     }
 
+    private fun hideKeyboard() {
+        instrumentation.runOnMainSync {
+            val manager = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            android.view.inspector.WindowInspector.getGlobalWindowViews().forEach {
+                manager.hideSoftInputFromWindow(it.windowToken, 0)
+            }
+        }
+        device.waitForIdle()
+    }
+
+    @Test fun splitEarnedRunRequiresExactlyOnePitcherAndPreservesTheNextPitch() {
+        val game = open { start ->
+            suspend fun Game.record(input: Command) = command(id, input, revision)
+            val walk = Command("intentionalWalk")
+            val pair = start.record(walk).record(Command("pitcher", playerID = start.home.players.last().id)).record(walk)
+            pair.record(Command("adjudication", runnerKind = "catcherInterference",
+                decisions = listOf(Decision(pair.bases[1]!!, 2, 4), Decision(pair.bases[0]!!, 1, 4),
+                    Decision(pair.batter.id, 0, 2)), adjudication = Ruling(plateAppearance = "batterFirst",
+                    countsAsAtBat = true, battingCredit = "double", runsBattedIn = 2, earnedRuns = 1)))
+        }
+        val event = game.entries.single { it.needsSplitEarnedReview }
+        val starter = event.earnedReviewLimits.keys.single { it != game.pitcher.id }
+        click("game-history")
+        click("correct-record-3")
+        click("review-statistics")
+        assertFalse(find("save-history-responsibility").isEnabled)
+        find("review-earned-$starter").text = "1"
+        hideKeyboard()
+        shot("split-er")
+        click("save-history-responsibility")
+        find("correction-reason").text = "首任投手负一分自责"
+        hideKeyboard()
+        assertEquals("更正后 2:0", find("history-preview-score").text)
+        val corrected = confirm(game, "save-history-correction")
+        assertEquals(1, corrected.balls)
+        assertEquals(1, corrected.pitching.getValue(starter).earnedRuns)
+        assertEquals(0, corrected.pitching.getValue(game.pitcher.id).earnedRuns)
+        assertFalse(corrected.entries.single { it.id == event.id }.needsReview)
+        assertEquals(game.journal[3].command, corrected.journal[3].command)
+    }
+
     @Test fun oneOfTwoRunsPrecedesThirdOutThenCorrectOrderFromHistory() {
         val before = open(setup = listOf(Outcome.groundOut, Outcome.groundOut, Outcome.single, Outcome.double)
             .map { Command("play", outcome = it) })
@@ -276,13 +352,7 @@ class SamePlayFlowTest : SamePlayFixture() {
         click("choice-touch-home-2")
         click("save-play")
         find("correction-reason").text = "两人均先于第三出局触本"
-        instrumentation.runOnMainSync {
-            val manager = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-            android.view.inspector.WindowInspector.getGlobalWindowViews().forEach {
-                manager.hideSoftInputFromWindow(it.windowToken, 0)
-            }
-        }
-        device.waitForIdle()
+        hideKeyboard()
         assertEquals("更正后 2:0", find("history-preview-score").text)
         val corrected = confirm(after, "save-history-correction")
         assertEquals(2, corrected.awayRuns)

@@ -198,7 +198,7 @@ internal object AppleExportPrototype {
                 put("id", uid(e.id)); put("logEntryID", generated("${g.id}/log/${e.id}")); put("inning", e.inning); put("isTop", e.isTop); put("timestamp", eventTime(e.id, e.at))
                 val passedBall = e.decisions.firstNotNullOfOrNull { it.runnerDefense as? RunnerDefenseCredit.PassedBall }
                 val confirmedSteal = e.notation == "caughtStealing" && e.decisions.any { it.runnerDefense != null }
-                put("category", when (e.kind) { "pitch" -> "pitch"; "play" -> "battedBall"; "runner" -> if (confirmedSteal) "out" else "runner"; "hitByPitch", "intentionalWalk", "foulBunt", "droppedThirdStrike" -> "pitch"; "pitcher", "batter", "pinchRunner", "fielder", "position", "lineup", "doubleSwitch" -> "substitution"; else -> "game" })
+                put("category", when (e.kind) { "adjudication" -> if (e.earnedRunVersion == 1) "violation" else "game"; "pitch" -> "pitch"; "play" -> "battedBall"; "runner" -> if (confirmedSteal) "out" else "runner"; "hitByPitch", "intentionalWalk", "foulBunt", "droppedThirdStrike" -> "pitch"; "pitcher", "batter", "pinchRunner", "fielder", "position", "lineup", "doubleSwitch" -> "substitution"; else -> "game" })
                 put("title", e.text)
                 val input = g.journal[i].command
                 e.playRuling?.let { put("playRuling", json.encodeToJsonElement(it)) }
@@ -206,7 +206,12 @@ internal object AppleExportPrototype {
                     if (input.followUps.isNotEmpty()) put("followUps", json.encodeToJsonElement(input.followUps))
                     if (input.hasRunnerPitch) put("runnerPitch", requireNotNull(input.pitch).title)
                 }
-                if (e.playRuling != null || e.decisions.any { it.scoredBeforeThirdOut != null }) {
+                if (input.adjudication != null && input.earnedRunVersion == 1) {
+                    val scored = with(HalfInningRuns) { e.scoringMoves() }
+                    put("effectiveScorerIDs", idArray(scored.map { it.playerID }))
+                    put("ballStatus", AppleHistoryCommandCodec.statuses.getValue(input.adjudication.ballStatus))
+                    put("automaticRunnerRuns", scored.count { it.playerID in e.automaticBefore })
+                } else if (e.playRuling != null || e.decisions.any { it.scoredBeforeThirdOut != null }) {
                     val scorers = e.decisions.filter { it.destination == 4 && it.scoredBeforeThirdOut != false }
                     put("effectiveScorerIDs", idArray(scorers.map { it.playerID }))
                 }
@@ -221,7 +226,13 @@ internal object AppleExportPrototype {
                 }
                 idField("plateAppearanceBatterID", e.batterID); put("plateAppearanceID", eventGroup.getValue(e.id))
                 put("runnerMovements", buildJsonArray { e.decisions.forEach { add(movement(it)) } }); put("needsReview", e.needsReview); e.reviewNote?.let { put("reviewNote", it) }; dateField("reviewedAt", e.reviewedAt)
-                e.outcome?.let { put("resolvedOutcome", it.title) }; observation(e)?.let { put("battedBall", it) }; put("beforeSituation", snapshot(states[i])); put("afterSituation", snapshot(states[i + 1]))
+                e.outcome?.let { put("resolvedOutcome", it.title) }
+                observation(e)?.let { put("battedBall", it) }
+                // Keep the original post-play operation context, but the
+                // replacement event itself starts before the cancelled play.
+                val before = if (input.adjudication?.previousPlay == "cancel") i - 1 else i
+                put("beforeSituation", snapshot(states[before]))
+                put("afterSituation", snapshot(states[i + 1]))
             })
         } }
         val visibleEvents = g.entries.map { it.id }.toSet()

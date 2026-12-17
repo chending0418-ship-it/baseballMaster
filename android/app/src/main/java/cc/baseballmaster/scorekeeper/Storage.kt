@@ -201,6 +201,16 @@ abstract class LocalDatabase : RoomDatabase() {
     abstract fun dao(): LocalDao
 
     companion object {
+        // RecoveryArchive.prepare runs before the first screen can request Room.
+        // One pool per process keeps an Activity teardown from closing a writer
+        // while Room is still refreshing its observable queries.
+        private var active: LocalDatabase? = null
+
+        @Synchronized
+        internal fun forApplication(context: Context): LocalDatabase =
+            active ?: open(context.applicationContext).also { active = it }
+
+        // Separate, caller-owned connections for recovery and isolated tests.
         fun open(context: Context, name: String = "baseballmaster.db") =
             Room.databaseBuilder(context, LocalDatabase::class.java, name)
                 .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)

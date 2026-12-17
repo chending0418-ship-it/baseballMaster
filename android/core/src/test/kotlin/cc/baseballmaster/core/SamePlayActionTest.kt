@@ -449,6 +449,86 @@ class SamePlayActionTest {
         }
     }
 
+    @Test fun handoffPreservesTheUnallocatedTotalAndRejectsAnErasedReviewFlag() {
+        val at = 1_790_000_000_001L
+        val scheduled = seed().copy(isScheduled = true, createdAt = at - 5000, scheduledAt = at - 3000)
+        val opening = ScheduleField.opening(scheduled)
+        val start = opening.editingView(scheduled.id).copy(createdAt = scheduled.createdAt)
+        val notice = TeamScheduleNotice(start.home.id, start.id, scheduled.scheduledAt!!, start.away.name, start.home.name,
+            "合成球场", false, 1)
+        fun apply(g: Game, c: Command) = MatchEngine.apply(g, c.copy(at = at + g.cursor * 1000))
+        val walk = Command("intentionalWalk")
+        val pair = listOf(walk, Command("pitcher", playerID = start.home.players.last().id), walk).fold(start, ::apply)
+        val game = apply(pair, Command("adjudication", runnerKind = "catcherInterference",
+            decisions = listOf(Decision(pair.bases[1]!!, 2, 4), Decision(pair.bases[0]!!, 1, 4), Decision(pair.batter.id, 0, 2)),
+            adjudication = Ruling(plateAppearance = "batterFirst", countsAsAtBat = true,
+                battingCredit = "double", runsBattedIn = 2, earnedRuns = 1)))
+        val field = opening.withGame(game)
+        val payload = ScheduleCheckpoint.document(game, null, field).getValue("payload").jsonObject
+        val portable = JsonObject(payload - "androidScheduleGame")
+        val state = portable.getValue("state").jsonObject
+        val events = state.getValue("scoringEvents").jsonArray
+        val award = events.last().jsonObject
+        assertEquals("violation", award.getValue("category").jsonPrimitive.content)
+        assertTrue(award.getValue("needsReview").jsonPrimitive.boolean)
+        assertEquals(2, award.getValue("effectiveScorerIDs").jsonArray.size)
+        for (document in listOf(payload, portable)) {
+            val result = ScheduleCheckpoint.receive(document, notice, field)
+            assertTrue(result.entries.last().needsSplitEarnedReview)
+            assertEquals(game.pitching, result.pitching)
+            assertEquals(game.journal.last().command, result.journal.last().command)
+        }
+        for (fieldName in listOf("needsReview", "effectiveScorerIDs", "ballStatus")) {
+            val mutated = JsonObject(award + (fieldName to when (fieldName) {
+                "needsReview" -> JsonPrimitive(false)
+                "effectiveScorerIDs" -> JsonArray(emptyList())
+                else -> JsonPrimitive("未知状态")
+            }))
+            val broken = JsonObject(state + ("scoringEvents" to JsonArray(events.dropLast(1) + mutated)))
+            assertThrows(IllegalArgumentException::class.java) {
+                ScheduleCheckpoint.receive(JsonObject(portable + ("state" to broken)), notice, field)
+            }
+        }
+    }
+
+    @Test fun replacingAPublishedHomeRunKeepsBothCommandsAndOnlyOneVisibleResult() {
+        val at = 1_790_000_000_001L
+        val scheduled = seed().copy(isScheduled = true, createdAt = at - 5000, scheduledAt = at - 3000)
+        val opening = ScheduleField.opening(scheduled)
+        val start = opening.editingView(scheduled.id).copy(createdAt = scheduled.createdAt)
+        val notice = TeamScheduleNotice(start.home.id, start.id, scheduled.scheduledAt!!, start.away.name, start.home.name,
+            "合成球场", false, 1)
+        fun apply(g: Game, c: Command) = MatchEngine.apply(g, c.copy(at = at + g.cursor * 1000))
+        val walk = Command("intentionalWalk")
+        val pair = listOf(walk, Command("pitcher", playerID = start.home.players.last().id), walk).fold(start, ::apply)
+        val homer = apply(pair, Command("play", outcome = Outcome.homeRun))
+        val prior = ScheduleCheckpoint.document(homer, null, opening.withGame(homer)).getValue("payload").jsonObject
+        val game = apply(homer, Command("adjudication", runnerKind = "catcherInterference",
+            decisions = listOf(Decision(pair.bases[1]!!, 2, 4), Decision(pair.bases[0]!!, 1, 4), Decision(pair.batter.id, 0, 2)),
+            adjudication = Ruling(previousPlay = "cancel", plateAppearance = "batterFirst", countsAsAtBat = true,
+                battingCredit = "double", runsBattedIn = 2, earnedRuns = 1)))
+        val field = opening.withGame(game)
+        val payload = ScheduleCheckpoint.document(game, prior, field).getValue("payload").jsonObject
+        val state = payload.getValue("state").jsonObject
+        val ops = state.getValue("historyJournal").jsonObject.getValue("operations").jsonArray
+        assertEquals(5, ops.size)
+        val events = state.getValue("scoringEvents").jsonArray
+        assertEquals(4, events.size)
+        assertEquals(4, state.getValue("playLog").jsonArray.size)
+        assertEquals(2, events.last().jsonObject.getValue("beforeSituation").jsonObject.getValue("baseRunners").jsonArray.size)
+        assertEquals(0, ops.last().jsonObject.getValue("context").jsonObject.getValue("runners").jsonArray.size)
+        for (document in listOf(payload, JsonObject(payload - "androidScheduleGame"))) {
+            val result = ScheduleCheckpoint.receive(document, notice, field)
+            assertEquals(2, result.awayRuns)
+            assertEquals(Outcome.homeRun, result.journal[3].command.outcome)
+            assertEquals(4, result.entries.size)
+            assertEquals(5, result.journal.size)
+            assertTrue(result.entries.last().needsSplitEarnedReview)
+            assertEquals(game.pitching, result.pitching)
+            assertEquals(game.journal.last().command, result.journal.last().command)
+        }
+    }
+
     @Test fun handoffRetainsRulingsWhenReplayingOnlyThePortableJournal() {
         val at = 1_790_000_000_001L
         val original = seed().copy(isScheduled = true, createdAt = at - 5000, scheduledAt = at - 3000)

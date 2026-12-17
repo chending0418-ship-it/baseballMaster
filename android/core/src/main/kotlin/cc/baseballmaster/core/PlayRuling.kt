@@ -53,10 +53,28 @@ data class PlayRuling(
     }
 }
 
+/** A cancellation retains both inputs for undo and audit. Only the replaced
+ * operation's event disappears. Cancelling a cancellation restores its input. */
+internal fun List<RecordedCommand>.visibleOperationIDs(): Set<String> {
+    val visible = mutableSetOf<String>()
+    var i = lastIndex
+    while (i >= 0) {
+        val operation = this[i--]
+        visible += operation.id
+        if (operation.command.kind == "adjudication" && operation.command.adjudication?.previousPlay == "cancel") {
+            require(i >= 0) { "判罚缺少被取消的记录" }
+            i--
+        }
+    }
+    return visible
+}
+
 /** Validate stored copies after decoding, never while an operation is still being assembled. */
 fun Game.validateRulingCopies() {
     if (journal.none { it.command.playRuling != null } && entries.none { it.playRuling != null }) return
-    val active = journal.take(cursor).filter { it.command.playRuling != null }
+    val records = journal.take(cursor)
+    val visible = records.visibleOperationIDs()
+    val active = records.filter { it.command.playRuling != null && it.id in visible }
     val events = entries.filter { it.playRuling != null }
     val byID = active.associate { it.id to it.command.playRuling }
     require(active.size == byID.size && events.size == byID.size &&

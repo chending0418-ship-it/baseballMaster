@@ -44,7 +44,7 @@ class Build38ExchangeTest {
             game = repo.command(before.id, command, before.revision, op)
             val entry = game.entries.last()
             assertEquals(name, game.journal.last().command.playRuling, entry.playRuling)
-            assertEquals(name, 1, game.journal.last().command.earnedRunVersion)
+            assertEquals(name, if (input.kind == "pitcher") null else 1, game.journal.last().command.earnedRunVersion)
             assertEquals(name, before.cursor + 1, game.cursor)
             assertEquals(name, op, entry.id)
         }
@@ -338,6 +338,204 @@ class Build38ExchangeTest {
     }
 
     /** BM_038_IOS contains the iPhone-generated 17-game fixture, including two corrections. */
+    // The cancelled homer remains in the operation journal. The award was issued
+    // after it, but must charge the batter and runners from before the homer.
+    private fun checkCancelledDouble(game: Game) {
+        val homer = game.journal.single { it.command.outcome == Outcome.homeRun }
+        val award = game.journal.single { it.command.adjudication?.previousPlay == "cancel" }
+        val event = game.entries.single { it.id == award.id }
+        assertEquals(2, requireNotNull(homer.context).batterIndex)
+        assertEquals(3, requireNotNull(award.context).batterIndex)
+        assertTrue(award.bases.all { it == null })
+        assertNotEquals(homer.batterID, award.batterID)
+        assertEquals(homer.batterID, event.batterID)
+        assertEquals(homer.bases, requireNotNull(event.before).bases)
+        assertEquals(2, homer.bases.filterNotNull().size)
+        assertFalse(game.entries.any { it.id == homer.id })
+        assertEquals(1, award.command.adjudication?.earnedRuns)
+        assertEquals(Outcome.double, event.outcome)
+        assertEquals(listOf(null, homer.batterID, null), game.bases)
+        assertEquals(2, game.awayRuns)
+        assertEquals(1, game.awayHits)
+        assertEquals(1, game.batting.getValue(homer.batterID).doubles)
+        assertEquals(0, game.batting.values.sumOf { it.homeRuns })
+        assertEquals(2, game.batting.getValue(homer.batterID).runsBattedIn)
+        assertEquals(2, game.batting.values.sumOf { it.runsBattedIn })
+        assertEquals(listOf(1, 1), event.earnedReviewLimits.values.toList())
+        event.earnedReviewLimits.keys.forEach { assertEquals(1, game.pitching.getValue(it).runs) }
+        if (award.statisticsRuling == null) {
+            assertTrue(event.needsSplitEarnedReview)
+            assertTrue(game.historyRevisions.isEmpty())
+        } else {
+            assertFalse(event.needsReview)
+            val audit = game.historyRevisions.single()
+            assertEquals(audit.previousRecords.map { it.id }.toSet(), audit.appliedOperationIDs)
+            val prior = game.journal.take(audit.previousRecords.size).map {
+                if (it.id == award.id) it.copy(edited = false, statisticsRuling = null) else it
+            }
+            assertEquals(audit.previousRecords, prior)
+        }
+    }
+
+    @Test fun nativeSplitAwardRetainsTheOriginalCommandAcrossCorrection() = runBlocking {
+        nativeSplitAward(cancel = false)
+    }
+
+    @Test fun nativeCancelledHomerKeepsItsJournalAndAssignsTheDoubleToTheRightBatter() = runBlocking {
+        nativeSplitAward(cancel = true)
+    }
+
+    private suspend fun nativeSplitAward(cancel: Boolean) {
+        val scenario = if (cancel) "cancel" else "split"
+        val name = "manual-" + UUID.randomUUID() + ".db"
+        try {
+            val pending = database(name) {
+                importRosters(listOf(home, away))
+                val sample = Example(scenario, this, time)
+                sample.game = createPreparedGame(MatchFactory.create(id(scenario), home, away, Rules(), away.id).copy(createdAt = time))
+                with(sample) {
+                    record(Command("intentionalWalk"))
+                    record(Command("pitcher", playerID = home.players.last().id))
+                    record(Command("intentionalWalk"))
+                    val advances = listOf(move(2, 4), move(1, 4), move(0, 2))
+                    if (cancel) {
+                        hit(Outcome.homeRun)
+                        assertEquals(3, game.awayRuns)
+                    }
+                    record(Command("adjudication", runnerKind = "catcherInterference",
+                        decisions = advances,
+                        adjudication = Ruling(previousPlay = if (cancel) "cancel" else "notApplicable",
+                            plateAppearance = "batterFirst", countsAsAtBat = true,
+                            battingCredit = "double", runsBattedIn = 2, earnedRuns = 1, ballStatus = "delayedDead")))
+                    verify()
+                    game
+                }
+            }
+            if (cancel) checkCancelledDouble(pending)
+            val event = pending.entries.last()
+            assertTrue(event.needsSplitEarnedReview)
+            assertEquals(0, pending.pitching.values.sumOf { it.earnedRuns })
+            suspend fun GameRepository.exportPhase(phase: String, expected: Game) {
+                val bytes = exportDeviceBackup(away.id)
+                assertEquals(expected, GameRepository.decode(db.dao().allGames().single()))
+                assertEquals(1, AndroidDeviceBackup.decode(bytes).games.size)
+                output?.let { it.mkdirs(); File(it, "android-$scenario-$phase.bmandroid").writeBytes(bytes) }
+            }
+            val corrected = database(name) {
+                if (!cancel) exportPhase("pending", pending)
+                val draft = History.draft(pending)
+                val allocation = event.earnedReviewLimits.mapValues { if (it.key == pending.pitcher.id) 0 else 1 }
+                val reviewed = draft.records.last().copy(edited = true, statisticsRuling = StatisticsRuling(2, allocation))
+                val next = draft.copy(reason = "逐投手指定", records = draft.records.dropLast(1) + reviewed)
+                val preview = History.preview(pending, next)
+                assertTrue(preview.conflict, preview.canSave)
+                val game = saveCorrection(next, id("review-$scenario"))
+                assertEquals(1, game.pitching.values.sumOf { it.earnedRuns })
+                assertEquals(1, game.pitching.getValue(home.players.first().id).earnedRuns)
+                assertEquals(0, game.pitching.getValue(pending.pitcher.id).earnedRuns)
+                assertEquals(pending.journal, game.historyRevisions.single().previousRecords)
+                assertEquals(pending.journal.last().command, game.journal.last().command)
+                assertFalse(game.entries.last().needsReview)
+                game
+            }
+            val result = if (cancel) database(name) {
+                assertEquals(corrected, GameRepository.decode(db.dao().allGames().single()))
+                val continued = command(corrected.id, Command("pitch", pitch = PitchAction.calledStrike,
+                    at = corrected.updatedAt + 60_000L), corrected.revision, id("cancel-strike"))
+                assertEquals(1, continued.strikes)
+                assertEquals(corrected.journal, continued.journal.dropLast(1))
+                assertEquals(corrected.historyRevisions, continued.historyRevisions)
+                checkCancelledDouble(continued)
+                continued
+            } else corrected
+            database(name) {
+                exportPhase("reviewed", result)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test fun iPhoneSplitAwardsKeepTheTotalAndOnlyAssignItAfterReview() = runBlocking {
+        iPhoneSplitAwards(cancel = false)
+    }
+
+    @Test fun iPhoneCancelledHomerPreservesTheAwardContextThroughBothReturnFormats() = runBlocking {
+        iPhoneSplitAwards(cancel = true)
+    }
+
+    private suspend fun iPhoneSplitAwards(cancel: Boolean) {
+        val scenario = if (cancel) "split-cancel" else "split"
+        for (pending in listOf(true, false)) {
+            val phase = if (pending) "pending" else "reviewed"
+            val file = System.getenv("BM_038_IOS")?.let { File(it, "ios-$scenario-$phase.bmbackup") }
+            org.junit.Assume.assumeTrue("Set BM_038_IOS to run both split awards", file?.isFile == true)
+            val input = requireNotNull(file).readBytes()
+            val name = "split-" + UUID.randomUUID() + ".db"
+            val restored = "restored-$name"
+            suspend fun GameRepository.current() = GameRepository.decode(db.dao().allGames().single())
+            try {
+                val receipt = database(name) { importAppleBackup(input) }
+                val original = database(name) { current() }
+                if (cancel) checkCancelledDouble(original)
+                val record = original.journal.single { it.command.kind == "adjudication" }
+                val event = original.entries.single { it.id == record.id }
+                val b = requireNotNull(event.pitcherID)
+                val a = event.earnedReviewLimits.keys.single { it != b }
+                assertEquals(1, record.command.adjudication?.earnedRuns)
+                assertEquals(2, original.awayRuns)
+                assertTrue(original.openingPitchRecorded)
+                assertEquals(pending, event.needsSplitEarnedReview)
+                assertEquals(pending, record.statisticsRuling == null)
+                assertEquals(1, original.pitching.getValue(a).runs)
+                assertEquals(1, original.pitching.getValue(b).runs)
+                assertEquals(if (pending) 0 else 1, original.pitching.getValue(a).earnedRuns)
+                assertEquals(0, original.pitching.getValue(b).earnedRuns)
+                val revised = if (pending) database(name) {
+                    val draft = History.draft(original)
+                    val reviewed = record.copy(edited = true, statisticsRuling = StatisticsRuling(2, mapOf(a to 0, b to 1)))
+                    val next = draft.copy(reason = "复核换投后的责任", records = draft.records.dropLast(1) + reviewed)
+                    val preview = History.preview(original, next)
+                    assertTrue(preview.conflict, preview.canSave)
+                    saveCorrection(next, id("$scenario-confirm"))
+                } else original
+                val continued = database(name) {
+                    assertEquals(revised, current())
+                    command(original.id, Command("pitch", pitch = PitchAction.calledStrike, at = revised.updatedAt + 60_000L),
+                        revised.revision, id("$scenario-strike-$phase"))
+                }
+                if (cancel) checkCancelledDouble(continued)
+                assertEquals(revised.journal, continued.journal.dropLast(1))
+                assertEquals(revised.historyRevisions, continued.historyRevisions)
+                assertEquals(1, continued.strikes)
+                assertEquals(if (pending) 0 else 1, continued.balls)
+                assertEquals(if (pending) 0 else 1, continued.pitching.getValue(a).earnedRuns)
+                assertEquals(if (pending) 1 else 0, continued.pitching.getValue(b).earnedRuns)
+                assertEquals(record.command, continued.journal.single { it.id == record.id }.command)
+                assertFalse(continued.entries.single { it.id == record.id }.needsReview)
+                val (apple, android) = database(name) {
+                    assertEquals(continued, current())
+                    assertArrayEquals(input, exportAppleBackup(receipt.id, original = true))
+                    exportAppleBackup(receipt.id) to exportDeviceBackup(receipt.currentTeamID)
+                }
+                assertEquals(continued, AppleSourceBackup.validateLineage(input, apple).games(receipt.id).single())
+                database(restored) {
+                    restoreDeviceBackup(android)
+                    assertEquals(continued, current())
+                    assertArrayEquals(apple, exportAppleBackup(receipt.id))
+                }
+                output?.let { dir ->
+                    dir.mkdirs()
+                    File(dir, "ios-$scenario-$phase-return.bmbackup").writeBytes(apple)
+                    File(dir, "ios-$scenario-$phase-return.bmandroid").writeBytes(android)
+                }
+            } finally {
+                context.deleteDatabase(name)
+                context.deleteDatabase(restored)
+            }
+        }
+    }
+
     @Test fun iPhoneRulingsRestoreContinueAndReturnAfterDatabaseReopen() = runBlocking {
         val file = System.getenv("BM_038_IOS")?.let { File(it, "ios-rulings.bmbackup") }
         org.junit.Assume.assumeTrue("Set BM_038_IOS to run the iPhone exchange", file?.isFile == true)
