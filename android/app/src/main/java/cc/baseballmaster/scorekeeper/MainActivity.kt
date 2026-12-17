@@ -69,6 +69,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cc.baseballmaster.core.*
 import kotlin.math.*
@@ -87,15 +88,41 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val screenModel get() = ViewModelProvider(this)[ScorekeeperViewModel::class.java]
+    private var unlocked = false
+    private var started = false
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        receiveServiceIntent(intent)
-        setContent { BaseballTheme(screenModel.appAppearance) { PortraitViewport("portrait-app") { AndroidLaunchContainer(screenModel) {ScorekeeperApp(screenModel)} } } }
+        prepareLocalData()
     }
-    override fun onNewIntent(intent: Intent) {super.onNewIntent(intent);setIntent(intent);receiveServiceIntent(intent)}
-    override fun onStart() {super.onStart();screenModel.setLiveForeground(true)}
-    override fun onStop() {screenModel.setLiveForeground(false);super.onStop()}
+
+    private fun prepareLocalData() {
+        setContent { BaseballTheme { Surface(Modifier.fillMaxSize()) {
+            Box(contentAlignment = Alignment.Center) { Text("正在检查并保护本机资料…") }
+        } } }
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { RecoveryArchive.prepare(application) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                setContent { BaseballTheme { RecoveryBlocked { prepareLocalData() } } }
+                return@launch
+            }
+            unlocked = true
+            receiveServiceIntent(intent)
+            if (started) screenModel.setLiveForeground(true)
+            setContent { BaseballTheme(screenModel.appAppearance) { PortraitViewport("portrait-app") { AndroidLaunchContainer(screenModel) {ScorekeeperApp(screenModel)} } } }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (unlocked) receiveServiceIntent(intent)
+    }
+    override fun onStart() {super.onStart(); started = true; if (unlocked) screenModel.setLiveForeground(true)}
+    override fun onStop() {started = false; if (unlocked) screenModel.setLiveForeground(false); super.onStop()}
     private fun receiveServiceIntent(source: Intent) {
         val value=source.dataString;source.data=null
         if(source.action==Intent.ACTION_VIEW && value!=null) screenModel.receiveTeamLink(value)
@@ -415,6 +442,10 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
     var loading by mutableStateOf(true)
         private set
 
+    internal var skippedTeams by mutableStateOf(0)
+        private set
+    internal var skippedGames by mutableStateOf(0)
+        private set
     var recoveryRequired by mutableStateOf(false)
         private set
 
@@ -478,24 +509,42 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
             try {incomingTeamLink=sharing.state().incomingLinks.firstOrNull()}
             catch(_: Exception) {error="共享链接暂时无法读取，本机比赛仍可使用；请保留原链接与本机资料。"}
         }}
+        observeLocalData()
+        // Credential creation is isolated from scoring and never contacts a service.
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { CredentialVault(application).secret() } }
+        }
+    }
+
+    internal fun retryReading() {
+        if (loading || !recoveryRequired) return
+        loading = true
+        observeLocalData()
+    }
+
+    private fun observeLocalData() {
         viewModelScope.launch {
             val snapshots = GameSnapshotDecoder()
             combine(repository.teams, repository.games) { teams, games ->
-                    teams.map { GameJson.decodeFromString<Team>(it.payload) } to snapshots.decode(games)
+                    snapshots.snapshot(teams, games)
                 }
                 .flowOn(Dispatchers.Default)
                 .catch {
                     recoveryRequired = true
                     loading = false
                     live.requestSync()
-                    error = "本机资料暂时无法读取，原始数据已保留。请保留此设备上的资料并联系支持。"
+
                 }
-                .collect { (newTeams, newGames) ->
+                .collect { (newTeams, newGames, badTeams, badGames) ->
+                    skippedTeams = badTeams
+                    skippedGames = badGames
+                    recoveryRequired = false
+                    if (openedGameID != null && practiceGame == null && newGames.none { it.id == openedGameID }) open(null)
                     rosters = newTeams
                     teams = newTeams.filter {
                         !it.isOpponent && !it.archived && it.source == "local"
                     }
-                    if (teams.none { it.id == currentTeamID })
+                    if (badTeams == 0 && teams.none { it.id == currentTeamID })
                         rememberCurrentTeam(teams.firstOrNull()?.id)
                     games = newGames.map { next ->
                         games.firstOrNull { it.id == next.id && it.revision > next.revision }
@@ -504,10 +553,6 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
                     loading = false
                     live.requestSync()
                 }
-        }
-        // Credential creation is isolated from scoring and never contacts a service.
-        viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { CredentialVault(application).secret() } }
         }
     }
 
@@ -904,16 +949,15 @@ fun ScorekeeperApp(model: ScorekeeperViewModel = viewModel()) {
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         bottomBar = {
-            if (game == null) ProductBottomNavigation(tab) { tab = it }
+            if (game == null && !model.recoveryRequired) Column {
+                RecoveryNotice(model.skippedTeams, model.skippedGames)
+                ProductBottomNavigation(tab) { tab = it }
+            }
         },
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
             if (model.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            else if (model.recoveryRequired)
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("资料需要恢复", style = MaterialTheme.typography.headlineMedium)
-                    Text(model.error ?: "原始数据已保留，请联系支持。")
-                }
+            else if (model.recoveryRequired) RecoveryBlocked(model::retryReading)
             else if (game != null) {
                 if (!game.isFinal && model.isSharedSchedule(game) && model.recordingSchedule?.id?.equals(game.id,true) != true || game.scheduledSetupPending || game.isScheduled && (
                         !game.scheduleVenue.isNullOrBlank() || model.schedulePublication(game) != null || model.scheduleNotice(game) != null ||
