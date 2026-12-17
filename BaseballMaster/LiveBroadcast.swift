@@ -28,6 +28,19 @@ struct LiveSnapshot: Codable, Equatable {
     }
     struct Clock: Codable, Equatable { var startedAt: Double?; var runningSince: Double?; var elapsedSeconds: Double }
     struct BatterStats: Codable, Equatable { var atBats: Int; var hits: Int; var isComplete: Bool }
+    struct PlayerLine: Codable, Equatable {
+        var player: Person
+        var batting: BattingLine
+        var pitching: PitchingLine?
+        var errors: Int
+        var sacrificeFlies: Int?
+    }
+    struct BoxScore: Codable, Equatable {
+        var home: [PlayerLine]
+        var away: [PlayerLine]
+        var isComplete: Bool
+    }
+    var boxScore: BoxScore?
     struct Situation: Codable, Equatable {
         var balls: Int; var strikes: Int; var outs: Int; var bases: [Int]; var halfEnded: Bool
         init(_ s: GameSituationSnapshot, inning: Int, isTop: Bool, endingHalf: Bool = false) {
@@ -53,7 +66,7 @@ struct LiveSnapshot: Codable, Equatable {
     // Additive v1 fields; absent in 2.1 snapshots and decoded as unknown, never fabricated by the viewer.
     var hasStarted: Bool?; var rules: Rules?; var clock: Clock?; var batterStats: BatterStats?; var nextBatters: [Upcoming]?
 
-    init(_ stored: StoredGame) {
+    init(_ stored: StoredGame, includeBoxScore: Bool = false) {
         let g = stored.state
         gameID = stored.id.uuidString; revision = stored.revision ?? 0
         let coach = stored.rules.gameMode == .coachPitch
@@ -103,6 +116,33 @@ struct LiveSnapshot: Codable, Equatable {
         }
         home = side(g.homeTeam, isHome: true, runs: g.homeScore, hits: g.homeHits, errors: g.homeErrors, innings: g.homeRunsByInning)
         away = side(g.awayTeam, isHome: false, runs: g.awayScore, hits: g.awayHits, errors: g.awayErrors, innings: g.awayRunsByInning)
+        if includeBoxScore {
+            // Historical aggregates combine SH and SF. Only use a breakdown supported by recorded outcomes.
+            var sacrifices: [UUID: (total: Int, flies: Int)] = [:]
+            for event in events where event.resolvedOutcome == .sacrificeFly || event.resolvedOutcome == .sacrificeBunt {
+                guard let id = event.primaryPlayerID ?? event.plateAppearanceBatterID else { continue }
+                sacrifices[id, default: (0, 0)].total += 1
+                if event.resolvedOutcome == .sacrificeFly { sacrifices[id, default: (0, 0)].flies += 1 }
+            }
+            func rows(_ team: Team, _ side: Side, exited: [UUID]) -> [PlayerLine] {
+                let lineup = side.lineup?.map { $0.player.id } ?? []
+                let participants = Set(lineup)
+                let recorded = Set(g.batting.keys).union(g.pitching.keys).union(g.fielding.keys).union(exited)
+                let roster = Dictionary(team.players.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
+                let substitutes = team.players.filter { !participants.contains($0.id.uuidString) && recorded.contains($0.id) }
+                return (lineup.compactMap { roster[$0] } + substitutes).map { player in
+                    let pitching = g.pitching[player.id] ?? (side.pitcherID == player.id.uuidString ? PitchingLine() : nil)
+                    let batting = g.batting[player.id] ?? BattingLine()
+                    let counts = sacrifices[player.id] ?? (total: 0, flies: 0)
+                    return PlayerLine(player: Person(player), batting: batting, pitching: coach ? nil : pitching,
+                                      errors: g.fielding[player.id]?.errors ?? 0,
+                                      sacrificeFlies: counts.total == batting.sacrifices ? counts.flies : nil)
+                }
+            }
+            boxScore = BoxScore(home: rows(g.homeTeam, home, exited: g.homeExitedPlayerIDs ?? []),
+                                away: rows(g.awayTeam, away, exited: g.awayExitedPlayerIDs ?? []),
+                                isComplete: g.statisticsIncomplete != true)
+        }
         let battingLineup = g.isTop ? away.lineup ?? [] : home.lineup ?? []
         let order = g.battingOrderIDs
         let batterIndex = g.isTop ? g.awayBatterIndex : g.homeBatterIndex
@@ -224,7 +264,7 @@ struct LiveSnapshot: Codable, Equatable {
     /// Reproduce the released 2.1 projection to distinguish an additive upgrade from local history conflicts.
     func legacyData() throws -> Data {
         var object = try JSONSerialization.jsonObject(with: data()) as! [String: Any]
-        for key in ["hasStarted", "rules", "clock", "batterStats", "nextBatters"] { object.removeValue(forKey: key) }
+        for key in ["boxScore", "hasStarted", "rules", "clock", "batterStats", "nextBatters"] { object.removeValue(forKey: key) }
         for key in ["home", "away"] {
             var side = object[key] as! [String: Any]
             for field in ["shortName", "playedInnings", "lineup", "pitcherID"] { side.removeValue(forKey: field) }
@@ -402,14 +442,16 @@ final class LiveBroadcastManager: ObservableObject {
                     try save(bindings.filter { $0.gameID != b.gameID }); messages[b.gameID] = "直播已关闭，云端资料已删除。"; continue
                 }
                 guard let saved = stored else { try save(bindings.filter { $0.gameID != b.gameID }); continue }
-                let projection = LiveSnapshot(saved)
+                let projection = LiveSnapshot(saved, includeBoxScore: true)
                 if b.ackRevision == (saved.revision ?? 0), b.ackDigest != SHA256.hash(data: try projection.data()).map({ String(format: "%02x", $0) }).joined(),
-                   b.ackDigest == SHA256.hash(data: try projection.legacyData()).map({ String(format: "%02x", $0) }).joined() {
-                    // Persist a higher publication revision before uploading new fields to an existing 2.1 link.
+                   try [LiveSnapshot(saved).data(), projection.legacyData()].contains(where: { old in
+                       b.ackDigest == SHA256.hash(data: old).map { String(format: "%02x", $0) }.joined()
+                   }) {
+                    // Persist a higher publication revision before uploading new fields to an existing link.
                     stored = try store?.advanceLiveProjectionRevision(for: saved.id, matching: saved.revision ?? 0)
                 }
                 guard let stored else { continue }
-                let data = try LiveSnapshot(stored).data()
+                let data = try LiveSnapshot(stored, includeBoxScore: true).data()
                 let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 if b.code == nil {
                     // Retry the same creation identity even when a previous response was lost.

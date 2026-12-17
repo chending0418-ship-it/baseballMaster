@@ -1,25 +1,28 @@
-# 棒球比赛记录大师 3.1.5 送审材料
+# 棒球比赛记录大师 3.1.5｜App Store Connect 填写包
 
-适用候选构建 3.1.5（Build 1），Bundle ID 为 `com.jasonchen.baseballmaster`。App Store Connect 尚未填写或上传。
+准备于 2026-12-09。简体中文商店沿用既有应用记录和 App ID 6802063886，Bundle ID 为 `com.jasonchen.baseballmaster`。中国区公开商店当天查询为 3.1.4。3.1.5 的旧 TestFlight Build 1、2 不包含本次完整范围。
 
-- 「此版本的新增内容」取 [简体中文更新说明](whats-new-zh-Hans.txt)。
-- 「App 审核信息 → 备注」取 [中文审核备注](review-notes-zh-Hans.txt) 或 [英文审核备注](review-notes-en.txt)。提交前由管理员在总 Admin 手动生成未兑换、有效期覆盖审核的审核码，替换私有审核备注中的占位符。重审时另发一个未兑换的码。测试码只放私有审核信息。
-- 「隐私政策」取记录大师专用链接。中英文分别为 [中文版](https://baseballmaster.cc/scorekeeper/privacy.html) 和 [英文版](https://baseballmaster.cc/scorekeeper/privacy-en.html)。先完成 [语音隐私核对](PRIVACY-REVIEW.md)，再送审。
-- 「截屏」从交付包的对应设备目录上传。总览只供评审。
+| 字段 | 填写内容 |
+| --- | --- |
+| 名称 | 棒球比赛记录大师 |
+| 副标题 | 棒球慢垒记分、球队共享与统计 |
+| 宣传文本 | [复制](promotional-text-zh-Hans.txt) |
+| 描述 | [复制](description-zh-Hans.txt) |
+| 此版本新增内容 | [复制](whats-new-zh-Hans.txt) |
+| 关键词 | [复制](keywords-zh-Hans.txt)，保留半角逗号 |
+| 营销 URL | https://baseballmaster.cc/scorekeeper |
+| 支持 URL | https://baseballmaster.cc/scorekeeper/support.html |
+| 隐私政策 URL | https://baseballmaster.cc/scorekeeper/privacy.html |
+| 审核备注 | [英文](review-notes-en.txt)或[中文](review-notes-zh-Hans.txt)，仅供 App Review |
+| 截图 | 本工作树 `output/releases/3.1.5/2026-12-09/02-AppStore/screenshots/`，按平台与文件序号上传原始 PNG。iPhone 6.9 英寸和 iPad 13 英寸各 3 张，展示现场记分、赛前阵容和球队统计，全部使用合成数据。 |
+| 保留项 | 审核联系方式、备案、地区和定价沿用上版，在后台复核。日语及语音不属于本候选。 |
 
-| 目录 | 分辨率 | 图片数 |
-| --- | --- | ---: |
-| `iphone-6.3` | 1206 × 2622 | 3 |
-| `ipad-13` | 2064 × 2752 | 2 |
-| `duo-outer` | 1398 × 2034 | 1 |
-| `duo-inner` | 2853 × 2007 | 1 |
+截图从当前发布分支的 Debug 模拟器直接截取，画面为实际 App 界面。最终签名归档完成后对照三页；如有界面变化再替换。11 月候选的 [artwork.json](artwork.json) 仅供追溯，不要与本包混用。
 
-所有商店图为无透明通道 RGB PNG。尺寸对应 [Apple 截屏规格](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)。取实际候选 App 模拟器截图，使用合成球队与比赛，UI 等比显示。单产品标志直接取品牌 1.3 官方横版 SVG，浅底深绿字、深底反白，图标与完整中文名一并保留。输出 `manifest.json` 记录素材和成图的 SHA-256。总览、源截图与生成器分别保留。
+提交时核对[隐私与权限](PRIVACY-REVIEW.md)，用生产报告服务验证两位授权成员读取同一报告，再选择包含最终改动的新 Build。发布服务、分发与审核均以真实回执另记。本次只准备材料。
 
-可编辑源稿为 [图文内容](artwork.json) 和 [渲染器](../../../../scripts/release/render-appstore-3.1.5.cjs)。运行时将 `BASEBALLMASTER_BRAND_ROOT` 指向工作区的 `brand/specifications/1.3`，将素材放到本工作树的 `output/releases/3.1.5/app-store/source`。
+[Apple 版本字段](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/) · [Apple 截屏规格](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
 
-## 提交前
+[截图来源、包内版本和审核参考](截图取证.md)。本包未创建正式归档，工程的默认版本不能直接当作送审版本。
 
-1. 更新公开隐私政策并核对 Connect 隐私问卷。App 在每次录音前显示数据用途和接收方，由用户明确同意。
-2. 用模拟器配合实际 OBS 检查转播，部署固定源修复。审核期间共享球队和语音服务均需可用。
-3. 用最终候选构建复跑三端模拟器回归，正式归档后核对版本、Build、签名与最终界面。上传前填好未兑换的审核码并复核联系资料。
+随后已生成 [Build 3 归档与本地导出 IPA](Build3-本地归档.md)。2026-12-10 用户确认 Build 3 已上传并提交 App Store 审核。审核结果及上架状态尚未确认。上文的材料准备记录保留原日期口径。

@@ -10,6 +10,7 @@ export function maintain(store) {
       db.prepare("UPDATE operations SET result='{}',retired=1 WHERE json_extract(result,'$.id')=?").run(g.id);
       db.prepare("UPDATE shared_games SET payload='{}',projection='{}',digest=?,purged=1,revision=revision+1 WHERE id=?").run(createHash('sha256').update('{}').digest('hex'),g.id);
       for(const table of ['conflict_drafts','player_link_changes','game_player_links','history_imports']) db.prepare(`DELETE FROM ${table} WHERE game_id=?`).run(g.id);
+      db.prepare("DELETE FROM postgame_reports WHERE owner=? AND game_id=?").run("team:" + g.team_id, g.id);
       store.games.revokeAll(g.id);
       db.prepare('INSERT INTO game_changes(team_id,game_id) VALUES(?,?)').run(g.team_id,g.id);
     }

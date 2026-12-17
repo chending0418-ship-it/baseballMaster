@@ -4136,6 +4136,23 @@ extension BaseballMasterUITests {
 }
 
 extension BaseballMasterUITests {
+    func testV315SettingsAndScorekeepingUseManualEntry() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--profile-preview"]
+        app.launch()
+        let settings = app.buttons["open-app-settings"]
+        revealStatisticsControl(settings, in: app)
+        settings.tap()
+        XCTAssertTrue(app.buttons["default-recording-method"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["语音记分"].exists)
+
+        app.terminate()
+        app.launchArguments = ["--v111-bases-preview"]
+        app.launch()
+        XCTAssertTrue(app.buttons["ball-in-play"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["open-voice-scoring"].exists)
+    }
+
     func testV313NewGameUsesDefaultAndSupportsPerGameOverride() {
         let app = XCUIApplication()
         app.launchArguments = ["--profile-preview"]
@@ -4300,6 +4317,38 @@ extension BaseballMasterUITests {
         captureHistory(app, name: "3.1.3-球队总垒数")
     }
 
+    func testPostgameAnalysisReopensAfterAppRelaunch() {
+        let app = XCUIApplication()
+        let runID = UUID().uuidString
+        let persistentStore = ["--live-production-persistent-test", "--live-integration-store=" + runID,
+                               "--v30-sharing-preview", "-demoIntroductionSeen", "YES"]
+        app.launchEnvironment["BM_GAME_ANALYSIS_LOCAL_TEST"] = runID
+        app.launchArguments = persistentStore + ["--v30-match-fixture", "--v30-match-final"]
+        app.launch()
+
+        func openFinishedReport() {
+            let games = app.tabBars.buttons["比赛"]
+            XCTAssertTrue(games.waitForExistence(timeout: 10))
+            games.tap()
+            let finished = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "completed-game-")).firstMatch
+            revealStatisticsControl(finished, in: app)
+            finished.tap()
+            let report = app.buttons["open-game-analysis"]
+            revealStatisticsControl(report, in: app)
+            report.tap()
+        }
+
+        openFinishedReport()
+        app.buttons["generate-game-analysis"].tap()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 20))
+        app.terminate()
+        app.launchArguments = persistentStore
+        app.launch()
+        openFinishedReport()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["generate-game-analysis"].exists)
+    }
+
     func testGameAnalysisGeneratesFromSingleYearAndFilteredResults() throws {
         let app = XCUIApplication()
         app.launchEnvironment["BM_GAME_ANALYSIS_LOCAL_TEST"] = UUID().uuidString
@@ -4329,6 +4378,10 @@ extension BaseballMasterUITests {
         app.launchArguments = ["--v30-date-preview"]
         app.launch()
         generate(from: "open-game-analysis", title: "比赛分析")
+        app.buttons["open-game-analysis"].tap()
+        XCTAssertTrue(app.staticTexts["report-pdf-page-count"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["generate-game-analysis"].exists)
+        app.buttons["close-report-pdf"].tap()
         app.terminate()
 
         app.launchArguments = ["--v22-statistics-preview"]
@@ -4432,6 +4485,72 @@ extension BaseballMasterUITests {
 }
 
 extension BaseballMasterUITests {
+    @MainActor func testV315TeamScheduleSavesEditedLineupAndOpensScoringDesk() throws {
+        let app = launchDeviceSecurityApp()
+        app.buttons["create-shared-team"].tap()
+        app.buttons["shared-source-team"].tap()
+        app.buttons["青岛海浪"].tap()
+        app.textFields["shared-nickname"].tap()
+        app.textFields["shared-nickname"].typeText("教练")
+        app.buttons["收起键盘"].tap()
+        let share = app.buttons["confirm-sharing-scope"]
+        revealStatisticsControl(share, in: app)
+        share.tap()
+        app.buttons["submit-shared-team"].firstMatch.tap()
+        let later = app.buttons["defer-recovery-card"]
+        XCTAssertTrue(later.waitForExistence(timeout: 8))
+        later.tap()
+
+        app.tabBars.buttons["比赛"].tap()
+        app.buttons["start-new-game"].tap()
+        let future = app.switches["安排未来比赛"]
+        revealStatisticsControl(future, in: app)
+        future.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let publish = app.buttons["publish-team-schedule"]
+        revealStatisticsControl(publish, in: app)
+        publish.tap()
+        let home = app.alerts["比赛安排已保存"].buttons["返回比赛首页"]
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        home.tap()
+        let game = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'scheduled-game-'")).firstMatch
+        game.tap()
+
+        let desk = app.buttons["本场记录岗位"]
+        revealStatisticsControl(desk, in: app)
+        desk.tap()
+        let seed = app.buttons["提供双方开赛阵容"]
+        XCTAssertTrue(seed.waitForExistence(timeout: 8))
+        seed.tap()
+        let firstBatter = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "客队首棒：")).firstMatch
+        XCTAssertTrue(firstBatter.waitForExistence(timeout: 8))
+        let originalOpening = firstBatter.label
+        app.navigationBars["本场记录岗位"].buttons.firstMatch.tap()
+
+        let prepare = app.buttons["prepare-scheduled-game"]
+        revealStatisticsControl(prepare, in: app)
+        prepare.tap()
+        let next = app.buttons["continue-scheduled-lineup"]
+        revealStatisticsControl(next, in: app)
+        next.tap()
+        let move = app.buttons["lineup-move-down-客队 · 先攻-0"]
+        let second = app.buttons["lineup-move-down-客队 · 先攻-1"]
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        let expectedBatter = String(second.label.dropFirst("下移".count).dropLast("的棒次".count))
+        XCTAssertFalse(expectedBatter.isEmpty)
+        move.tap()
+        app.buttons["confirm-lineup"].tap()
+        XCTAssertTrue(app.navigationBars["本场记录岗位"].waitForExistence(timeout: 5))
+        XCTAssertTrue(firstBatter.waitForExistence(timeout: 8))
+        XCTAssertTrue(firstBatter.label.hasSuffix(expectedBatter))
+        XCTAssertNotEqual(firstBatter.label, originalOpening)
+        let start = app.buttons["核对阵容并进入记分"]
+        XCTAssertTrue(start.isEnabled)
+        start.tap()
+        XCTAssertTrue(app.buttons["start-game-clock"].waitForExistence(timeout: 8))
+        let batter = app.descendants(matching: .any)["current-batter"].firstMatch
+        XCTAssertTrue(batter.label.contains(expectedBatter))
+    }
+
     @MainActor func testV314AssignedMemberOpensScoreFromRemoteSchedule() async throws {
         let admin = sharingTestSecret()
         _ = try await sharingAPI(admin,"/devices",body:["label":"3.1.4 UI"])

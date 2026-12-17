@@ -1,8 +1,8 @@
 import Foundation
 import SwiftUI
 
-struct GameAnalysisInput: Encodable {
-    enum Scope: String, Encodable {
+struct GameAnalysisInput: Codable {
+    enum Scope: String, Codable {
         case single, season, filtered
 
         var title: String {
@@ -24,7 +24,7 @@ struct GameAnalysisInput: Encodable {
         }
     }
 
-    struct PlayerLine: Encodable {
+    struct PlayerLine: Codable {
         let id: String
         let side: Int
         let games: Int
@@ -44,7 +44,7 @@ struct GameAnalysisInput: Encodable {
         }
     }
 
-    struct Situation: Encodable {
+    struct Situation: Codable {
         let inning: Int
         let top: Bool
         let kind: String
@@ -64,7 +64,8 @@ struct GameAnalysisInput: Encodable {
         init(event: ScoringEventRecord, people: [UUID: String]) {
             inning = event.inning; top = event.isTop; pending = event.needsReview
             let notation = event.resolvedOutcome?.notation ?? event.notation
-            kind = notation.flatMap { Self.notations.contains($0) ? $0 : nil } ?? event.category.rawValue
+            let normalized = (notation == "ꓘ" || notation == "K-F") ? "K" : notation
+            kind = normalized.flatMap { Self.notations.contains($0) ? $0 : nil } ?? event.category.rawValue
             batter = event.plateAppearanceBatterID.flatMap { people[$0] }
             let secondary = event.secondaryPlayerID.flatMap { people[$0] }
             fielder = kind == "E-ADV" ? secondary : nil
@@ -84,16 +85,21 @@ struct GameAnalysisInput: Encodable {
         }
 
         var importance: Int {
+            guard !pending else { return -1 }
             guard let beforeScore, let afterScore else { return kind == "HR" ? 7 : 0 }
             let beforeLead = beforeScore[0] - beforeScore[1]
             let afterLead = afterScore[0] - afterScore[1]
             let runs = (afterScore[0] - beforeScore[0]) + (afterScore[1] - beforeScore[1])
-            return (beforeLead.signum() == afterLead.signum() ? 0 : 12) + max(0, runs) * 5
+            // Scoreless outs with runners in scoring position also matter in a close game.
+            let threat = before.map { $0[3] & 6 != 0 } == true && abs(beforeLead) <= 2
+            let retired = ["K", "K-BUNT", "GO", "FO", "LO", "FF", "IF", "DP", "TP", "CS", "TAG"].contains(kind)
+            let stop = threat && retired && runs == 0 ? 6 : 0
+            return stop + (beforeLead.signum() == afterLead.signum() ? 0 : 12) + max(0, runs) * 5
                 + (kind == "HR" ? 7 : 0) + (kind == "DP" || kind == "TP" ? 5 : 0)
         }
     }
 
-    struct Game: Encodable {
+    struct Game: Codable {
         let mode: GameMode
         let ownHome: Bool?
         let away: [Int]
@@ -127,16 +133,40 @@ struct GameAnalysisInput: Encodable {
     let players: [PlayerLine]
 }
 
+enum GameAnalysisKey: Hashable {
+    case personal(UUID)
+    case draft(UUID)
+    case shared(team: UUID, game: UUID)
+
+    var path: String {
+        switch self {
+        case .personal(let id): "game-analysis/private/" + id.uuidString.lowercased()
+        case .draft(let id): "game-analysis/draft/" + id.uuidString.lowercased()
+        case let .shared(team, game): "game-analysis/matches/\(team.uuidString.lowercased())/\(game.uuidString.lowercased())"
+        }
+    }
+}
+
+struct PostgameSnapshot: Codable {
+    let input: GameAnalysisInput
+    let names: [String: String]
+    let teamNames: [String]
+    let subtitle: String
+}
+
 struct GameAnalysisSource: Identifiable {
     let id = UUID()
+    let reportKey: GameAnalysisKey?
     let input: GameAnalysisInput
     let title: String
     let subtitle: String
     let metrics: [(String, String)]
     let names: [String: String]
     let teamNames: [String]
+    let battingComparison: [[String]]
+    static let battingHeaders = ["球队", "安打 / 打数", "总垒数", "四坏＋触身", "三振"]
 
-    init(single game: StoredGame) {
+    init(single game: StoredGame, reportKey: GameAnalysisKey? = nil) {
         let state = game.state
         var lineups: [(Player, Int)] = []
         for (side, team) in [state.awayTeam, state.homeTeam].enumerated() {
@@ -163,19 +193,35 @@ struct GameAnalysisSource: Identifiable {
                                  pitching: game.rules.gameMode == .coachPitch ? nil : state.pitching[player.id],
                                  fielding: state.fielding[player.id] ?? FieldingLine()))
         }
-        input = GameAnalysisInput(scope: .single, games: [.init(game, people: aliases, eventLimit: 18)], players: players)
-        title = "\(state.awayTeam.shortName) \(state.awayScore)–\(state.homeScore) \(state.homeTeam.shortName)".withAnalysisSpacing
-        subtitle = game.dateText + " · 已结束"
-        metrics = [
-            ("比分（客 / 主）", "\(state.awayScore) / \(state.homeScore)"),
-            ("安打 H（客 / 主）", "\(state.awayHits) / \(state.homeHits)"),
-            ("失误 E（客 / 主）", "\(state.awayErrors) / \(state.homeErrors)")
-        ]
-        names = labels
-        teamNames = [state.awayTeam.shortName, state.homeTeam.shortName]
+        let input = GameAnalysisInput(scope: .single, games: [.init(game, people: aliases, eventLimit: 18)], players: players)
+        let snapshot = PostgameSnapshot(input: input, names: labels, teamNames: [state.awayTeam.shortName, state.homeTeam.shortName],
+                                        subtitle: game.dateText + " · 已结束")
+        let shared = game.sharedTeamID.flatMap { team in game.sharedGameID.map { GameAnalysisKey.shared(team: team, game: $0) } }
+        self.init(snapshot: snapshot, key: reportKey ?? shared ?? .personal(game.id))
+    }
+
+    var snapshot: PostgameSnapshot { .init(input: input, names: names, teamNames: teamNames, subtitle: subtitle) }
+
+    init(snapshot: PostgameSnapshot, key: GameAnalysisKey) {
+        input = snapshot.input
+        names = snapshot.names
+        teamNames = snapshot.teamNames
+        subtitle = snapshot.subtitle
+        reportKey = key
+        let totals = snapshot.input.games[0].totals
+        title = "\(snapshot.teamNames[0]) \(totals[0])–\(totals[3]) \(snapshot.teamNames[1])".withAnalysisSpacing
+        metrics = [("比分（客 / 主）", "\(totals[0]) / \(totals[3])"), ("安打 H（客 / 主）", "\(totals[1]) / \(totals[4])"),
+                   ("失误 E（客 / 主）", "\(totals[2]) / \(totals[5])")]
+        battingComparison = snapshot.teamNames.enumerated().compactMap { side, team in
+            let rows = snapshot.input.players.filter { $0.side == side }.map(\.batting)
+            func total(_ column: Int) -> Int { rows.reduce(0) { $0 + $1[column] } }
+            guard total(0) > 0 else { return nil }
+            return [team, "\(total(2)) / \(total(1))", String(total(3)), String(total(6) + total(7)), String(total(8))]
+        }
     }
 
     init(summary: TeamSeasonStatistics, teamName: String, year: String, filtered: Bool) {
+        reportKey = nil
         let rows = summary.players.filter { $0.gamesPlayed > 0 }.sorted { $0.player.id.uuidString < $1.player.id.uuidString }
         var aliases: [UUID: String] = [:], labels: [String: String] = [:]
         let players = rows.enumerated().map { index, row -> GameAnalysisInput.PlayerLine in
@@ -201,6 +247,7 @@ struct GameAnalysisSource: Identifiable {
         ]
         names = labels
         teamNames = []
+        battingComparison = []
     }
 
     func display(_ text: String) -> String {
@@ -231,6 +278,7 @@ struct GameAnalysisReport: Decodable {
     }
 
     let overview: String
+    let reviewFocus: String?
     let situations: [String]
     let players: [Evaluation]
     let mvp: MVP?
@@ -248,6 +296,40 @@ private enum GameAnalysisFailure: LocalizedError {
 }
 
 extension TeamServiceClient {
+    func postgameReport(_ source: GameAnalysisSource, key: GameAnalysisKey, create: Bool) async throws -> GameAnalysisPDFReport? {
+        struct Status: Decodable {
+            enum State: String, Decodable { case missing, pending, ready, failed }
+            let state: State
+            let report: GameAnalysisReport?
+            let snapshot: PostgameSnapshot?
+            let generatedAt: Double?
+        }
+        _ = try await enroll(deviceName: "iOS")
+        var status: Status
+        if create {
+            if case .shared = key {
+                status = try await request("POST", path: key.path, body: [String: String]())
+            } else {
+                status = try await request("POST", path: key.path, body: source.snapshot)
+            }
+        } else {
+            status = try await request("GET", path: key.path, body: Optional<String>.none)
+        }
+        let deadline = Date().addingTimeInterval(120)
+        while status.state == .pending && Date() < deadline {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            status = try await request("GET", path: key.path, body: Optional<String>.none)
+        }
+        if status.state == .missing { return nil }
+        guard status.state != .pending else { throw GameAnalysisFailure.timeout }
+        guard status.state == .ready, let report = status.report, let snapshot = status.snapshot, let time = status.generatedAt,
+              snapshot.input.scope == .single, snapshot.input.games.count == 1, snapshot.input.games[0].totals.count == 6,
+              snapshot.teamNames.count == 2, snapshot.input.players.allSatisfy({ $0.batting.count == 11 }),
+              Set(report.players.map(\.id)).count == report.players.count else { throw GameAnalysisFailure.provider }
+        return GameAnalysisPDFReport(source: GameAnalysisSource(snapshot: snapshot, key: key), report: report,
+                                     generatedAt: Date(timeIntervalSince1970: time / 1000))
+    }
+
     func generateGameAnalysis(_ input: GameAnalysisInput, id: UUID) async throws -> GameAnalysisReport {
         struct Start: Encodable { let requestID: UUID; let input: GameAnalysisInput }
         struct Status: Decodable {
@@ -297,28 +379,36 @@ struct GameAnalysisPDFReport {
         }
     }
 
+    var generatedAt = Date()
+
     private var disclosure: String {
-        let author = "AI 生成 · 请结合比赛记录核对"
+        let author = source.reportKey == nil ? "AI 生成 · 请结合比赛记录核对"
+            : "AI 生成于 " + ReportPDFCanvas.dateText(generatedAt, includesTime: true) + " · 依据当时的比赛记录"
         return source.input.games.contains(where: \.incomplete)
             ? author + "。部分比赛过程或统计记录不全。"
             : author
     }
 
-    func write() throws -> URL {
+    func document() -> GameAnalysisDocument {
         let data = ReportPDFCanvas.render(kind: source.input.scope.title, title: source.title,
-                                         subtitle: source.subtitle, pageSize: ReportPDFCanvas.portraitPageSize,
+                                         subtitle: source.subtitle, generatedAt: generatedAt, pageSize: ReportPDFCanvas.portraitPageSize,
                                          style: .scorekeeper) { canvas in
             canvas.metrics(source.metrics)
             canvas.paragraph(disclosure, size: 10, muted: true)
             canvas.highlight(title: mvp.title, detail: mvp.detail)
             canvas.section(title: "比赛综述", paragraphs: [source.display(report.overview)])
             canvas.section(title: source.input.scope.situationsTitle, paragraphs: report.situations.map(source.display))
+            if let focus = report.reviewFocus { canvas.section(title: "复盘重点", paragraphs: [source.display(focus)]) }
+            if !source.battingComparison.isEmpty {
+                canvas.table(title: "已记录打席对照", headers: GameAnalysisSource.battingHeaders,
+                             rows: source.battingComparison, weights: [1.4, 1.2, 1, 1.2, 0.8], leftAlignedColumns: [0])
+            }
             for group in playerGroups {
                 canvas.table(title: "球员评价 · " + group.name, headers: ["球员", "评价"], rows: group.rows,
                              weights: [1, 2.5], compact: true, leftAlignedColumns: [0, 1])
             }
         }
-        return try ReportExportFile.write(data, name: source.title + " · " + source.input.scope.title)
+        return GameAnalysisDocument(name: source.title + " · " + source.input.scope.title, pdf: data, plainText: plainText)
     }
 
     var plainText: String {
@@ -328,12 +418,23 @@ struct GameAnalysisPDFReport {
             lines += ["", source.input.scope.situationsTitle]
             lines += report.situations.map { "• " + source.display($0) }
         }
+        if let focus = report.reviewFocus { lines += ["", "复盘重点", source.display(focus)] }
+        if !source.battingComparison.isEmpty {
+            lines += ["", "已记录打席对照", GameAnalysisSource.battingHeaders.joined(separator: "｜")]
+            lines += source.battingComparison.map { $0.joined(separator: "｜") }
+        }
         for group in playerGroups {
             lines += ["", "球员评价 · " + group.name]
             for row in group.rows { lines += ["", row[0], row[1]] }
         }
         return lines.joined(separator: "\n")
     }
+}
+
+struct GameAnalysisDocument {
+    let name: String
+    let pdf: Data
+    let plainText: String
 }
 
 struct GameAnalysisView: View {
@@ -348,6 +449,7 @@ struct GameAnalysisView: View {
     @State private var generation: Task<Void, Never>?
     @State private var error: String?
     @State private var requestID = UUID()
+    @State private var checkingSaved = true
 
     var body: some View {
         Group {
@@ -361,13 +463,16 @@ struct GameAnalysisView: View {
                                 Text(source.title).font(.headline)
                                 Text(source.subtitle).font(.subheadline).foregroundStyle(BMTheme.secondaryText)
                             }
-                            if generation != nil {
+                            if checkingSaved {
+                                ProgressView("正在打开报告…")
+                            } else if generation != nil {
                                 ProgressView("正在分析比赛…")
                             } else {
-                                Text("点击生成后，比赛统计、关键局面和球员代号会经球队服务器发送给第三方 AI 服务 V-API。球员姓名留在本机。")
+                                Text(disclosure)
                                     .foregroundStyle(BMTheme.secondaryText)
+
                                 if let error { Text(error).foregroundStyle(BMTheme.orange) }
-                                Button(error == nil ? "生成比赛分析" : "重新生成") { generate() }
+                                Button(error == nil ? "生成比赛分析" : "重试") { generate() }
                                     .buttonStyle(PrimaryButtonStyle())
                                     .accessibilityIdentifier("generate-game-analysis")
                             }
@@ -385,7 +490,26 @@ struct GameAnalysisView: View {
                 }
             }
         }
+        .task {
+            defer { checkingSaved = false }
+            guard let key = source.reportKey else { return }
+            do {
+                if let saved = try await Self.analysisClient().postgameReport(source, key: key, create: false) {
+                    try Task.checkCancellation()
+                    try open(saved.document())
+                }
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
         .onDisappear { generation?.cancel() }
+    }
+
+    private var disclosure: String {
+        let provider = "生成时，第三方 AI 服务 V-API 只接收比赛统计、关键局面和球员代号。"
+        switch source.reportKey {
+        case .shared: return "球队服务器保存本场报告，有权查看比赛的球队成员可阅读同一份报告。" + provider
+        case .personal, .draft: return "服务器会为本设备保存报告及展示用的队名和球员姓名。" + provider
+        case nil: return provider + "球员姓名留在本机。"
+        }
     }
 
     private func generate() {
@@ -394,11 +518,17 @@ struct GameAnalysisView: View {
         generation = Task { @MainActor in
             defer { generation = nil }
             do {
-                let client = try analysisClient()
-                let result = try await client.generateGameAnalysis(source.input, id: requestID)
-                guard !Task.isCancelled else { return }
-                let report = GameAnalysisPDFReport(source: source, report: result)
-                document = Document(url: try report.write(), plainText: report.plainText)
+                let client = try Self.analysisClient()
+                let report: GameAnalysisPDFReport
+                if let key = source.reportKey {
+                    guard let saved = try await client.postgameReport(source, key: key, create: true) else { throw GameAnalysisFailure.provider }
+                    report = saved
+                } else {
+                    let result = try await client.generateGameAnalysis(source.input, id: requestID)
+                    report = GameAnalysisPDFReport(source: source, report: result)
+                }
+                try Task.checkCancellation()
+                try open(report.document())
             } catch {
                 if !Task.isCancelled {
                     if let failure = error as? GameAnalysisFailure, case .provider = failure { requestID = UUID() }
@@ -408,7 +538,11 @@ struct GameAnalysisView: View {
         }
     }
 
-    private func analysisClient() throws -> TeamServiceClient {
+    private func open(_ ready: GameAnalysisDocument) throws {
+        document = Document(url: try ReportExportFile.write(ready.pdf, name: ready.name), plainText: ready.plainText)
+    }
+
+    private static func analysisClient() throws -> TeamServiceClient {
         #if DEBUG
         if let value = ProcessInfo.processInfo.environment["BM_GAME_ANALYSIS_LOCAL_TEST"], let id = UUID(uuidString: value) {
             return try TeamServiceClient(baseURL: URL(string: "http://127.0.0.1:18843/api/v3")!,
