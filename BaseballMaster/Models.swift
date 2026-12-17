@@ -194,6 +194,8 @@ struct Season: Identifiable, Hashable, Codable {
 }
 
 struct PlayerGameRecord: Identifiable, Equatable, Codable {
+    /// Identity choices confirmed on this device for future backup imports.
+    var backupLinks: [BackupIdentityLink]? = nil
     let id: UUID
     let playerID: UUID
     let seasonID: String
@@ -386,6 +388,8 @@ struct LineupAssignment: Identifiable, Equatable, Codable {
     var playerID: UUID
     var battingOrder: Int
     var position: FieldPosition?
+    /// Actual batter for the non-batting pitcher’s slot, absent in legacy files.
+    var designatedHitterID: UUID? = nil
 
     var id: UUID { playerID }
 }
@@ -399,6 +403,8 @@ struct GameDateRevision: Equatable, Codable {
 }
 
 struct StoredGame: Identifiable, Equatable, Codable {
+    /// Identity choices confirmed on this device for future backup imports.
+    var backupLinks: [BackupIdentityLink]? = nil
     var id: UUID
     let createdAt: Date
     var updatedAt: Date
@@ -583,7 +589,7 @@ extension GameState {
                 let actuallyPitched = event.illegalPitch?.wasThrown
                     ?? (event.category == .pitch
                         || (event.category == .battedBall && !["IBB", "BB"].contains(event.notation ?? ""))
-                        || (event.category == .out && ["K WP/PB", "K-BUNT"].contains(event.notation ?? ""))
+                        || (event.category == .out && (event.notation?.hasPrefix("K ") == true || event.notation == "K-BUNT"))
                         || (event.category == .runner && ["WP", "PB", "WP/PB?"].contains(event.notation ?? "")))
                 if actuallyPitched { include(event.beforeSituation) }
                 // Legacy IP-B does not say whether the ball was physically
@@ -1144,6 +1150,9 @@ struct RunnerDecision: Identifiable, Hashable, Codable {
     let origin: RunnerOrigin
     var destination: RunnerDestination
     var defense: RunnerDefenseCredit?
+    // Missing on legacy or all-or-none timing decisions.
+    var scoredBeforeThirdOut: Bool? = nil
+    var caughtDuringDoubleSteal: Bool? = nil
 
     var advances: Bool {
         guard case .base(let origin) = origin else { return false }
@@ -1307,6 +1316,9 @@ struct ScoringEventRecord: Identifiable, Equatable, Codable {
     var illegalPitch: IllegalPitchRecord? = nil
     var battedBall: BattedBallObservation? = nil
     var defensiveRoute: String? = nil
+    var followUps: [PlayAction]? = nil
+    var runnerPitch: PitchAction? = nil
+    var playRuling: PlayRuling? = nil
 
     /// Pregame setup belongs to the initial lineup, not the recorded game action.
     var isPregameLineupAdjustment: Bool { notation == "PREGAME-LINEUP" }
@@ -1471,6 +1483,7 @@ struct GameState: Equatable, Codable {
     var canResumePrecisely: Bool? = nil
     var recordsLineupSnapshots: Bool? = nil
     var historyJournal: HistoryJournal? = nil
+    var earnedRunHalf: EarnedRunHalf? = nil
     var correctionRevisions: [GameCorrectionRevision]? = nil
     var statisticsIncomplete: Bool? = nil
     var runnerPitcherIDs: [UUID: UUID]? = nil
@@ -1521,9 +1534,11 @@ struct GameState: Equatable, Codable {
         let dh = home ? homeDesignatedHitterID : awayDesignatedHitterID
         let pitcher = home ? activeHomePitcherID : activeAwayPitcherID
         return order.enumerated().map { slot, id in
-            let selectedID = rules.designatedHitterEnabled && !rules.twoWayPlayerEnabled && id == dh ? (pitcher ?? id) : id
+            let separateDH = rules.separateDesignatedHitter && id == dh
+            let selectedID = separateDH ? (pitcher ?? id) : id
             return LineupAssignment(playerID: selectedID, battingOrder: slot + 1,
-                                    position: defense.contains(selectedID) ? team.players.first { $0.id == selectedID }?.primaryPosition : nil)
+                                    position: defense.contains(selectedID) ? team.players.first { $0.id == selectedID }?.primaryPosition : nil,
+                                    designatedHitterID: separateDH ? id : nil)
         }
     }
 
@@ -1600,6 +1615,7 @@ struct LiveLineupDraft {
     let isHomeTeam: Bool
     let allowsTwoWayPlayer: Bool
     let allowsPregameOrderChanges: Bool
+    let isPregame: Bool
     var players: [Player]
     var battingOrderIDs: [UUID]
     var fieldingIDs: [UUID]
@@ -1614,6 +1630,7 @@ struct LiveLineupDraft {
         source = game
         self.isHomeTeam = isHomeTeam
         self.allowsTwoWayPlayer = allowsTwoWayPlayer
+        self.isPregame = isPregame
         self.allowsPregameOrderChanges = isPregame && game.rulesSnapshot?.isSlowPitch == true
         players = (isHomeTeam ? game.homeTeam : game.awayTeam).players
         battingOrderIDs = isHomeTeam ? game.homeBattingOrderIDs : game.awayBattingOrderIDs
@@ -1658,9 +1675,19 @@ struct LiveLineupDraft {
         }
         guard fielders.count < 2 || fielders.contains(where: { $0.primaryPosition == .catcher }) else { return "场上阵容需要一名捕手。" }
         if let dh = designatedHitterID {
-            guard battingOrderIDs.contains(dh), !fieldingIDs.contains(dh) || (allowsTwoWayPlayer && dh == pitcherID) else {
+            let previousPitcher = isHomeTeam ? source.activeHomePitcherID : source.activeAwayPitcherID
+            let previousDH = isHomeTeam ? source.homeDesignatedHitterID : source.awayDesignatedHitterID
+            if !isPregame, !allowsTwoWayPlayer, dh == previousPitcher || pitcherID == previousDH {
+                return "比赛已开始，不能再互换先发投手和 DH。"
+            }
+            let expectedBatters = Set(fieldingIDs).subtracting([pitcherID]).union([dh])
+            guard Set(battingOrderIDs) == expectedBatters,
+                  !fieldingIDs.contains(dh) || (allowsTwoWayPlayer && dh == pitcherID) else {
                 return "DH 与守备身份不一致，请保留原规则下的阵容关系。"
             }
+        } else if (isHomeTeam ? source.homeDesignatedHitterID : source.awayDesignatedHitterID) != nil,
+                  isPregame || Set(battingOrderIDs) != Set(fieldingIDs) {
+            return "取消 DH 后投手必须进入打序，请核对双方身份。"
         }
         guard let batterAnchorID, battingOrderIDs.contains(batterAnchorID) else { return "请保留当前或下一位打者的身份。" }
         if source.isTop != isHomeTeam {
@@ -1726,12 +1753,29 @@ struct LiveLineupDraft {
         let allowed = source.rulesSnapshot?.positions ?? FieldPosition.allCases.filter { $0 != .free }
         guard allowed.contains(position), fieldingIDs.contains(playerID), let index = players.firstIndex(where: { $0.id == playerID }) else { return }
         let previous = players[index].primaryPosition
+        let oldPitcher = pitcherID
         if let other = players.firstIndex(where: { fieldingIDs.contains($0.id) && $0.id != playerID && $0.primaryPosition == position }) {
             players[other].primaryPosition = previous
         }
         players[index].primaryPosition = position
         pitcherID = players.first { fieldingIDs.contains($0.id) && $0.primaryPosition == .pitcher }?.id
-        if let dh = designatedHitterID, fieldingIDs.contains(dh), dh != pitcherID { designatedHitterID = nil }
+        if let dh = designatedHitterID, let oldPitcher, let pitcherID, oldPitcher != pitcherID {
+            if isPregame {
+                if dh == oldPitcher {
+                    designatedHitterID = pitcherID
+                } else {
+                    battingOrderIDs = battingOrderIDs.map { $0 == pitcherID ? oldPitcher : $0 }
+                    batterAnchorID = battingOrderIDs.first
+                }
+            } else {
+                if dh != oldPitcher {
+                    battingOrderIDs = battingOrderIDs.map { $0 == dh ? oldPitcher : $0 }
+                    if batterAnchorID == dh { batterAnchorID = oldPitcher }
+                }
+                designatedHitterID = nil
+                changes.append("原投手改守，取消 DH，投手进入打序")
+            }
+        }
         changes.append("#\(players[index].numberText) \(players[index].name) 改守\(position.fullName)")
     }
 
@@ -1750,12 +1794,14 @@ struct LiveLineupDraft {
     }
 
     @discardableResult
-    mutating func replace(_ outgoingID: UUID, with incomingID: UUID, pitchingOnly: Bool = false) -> Bool {
+    mutating func replace(_ outgoingID: UUID, with incomingID: UUID, pitchingOnly: Bool = false, battingOnly: Bool = false) -> Bool {
         guard let outgoing = player(outgoingID), replacementCandidates(for: outgoingID).contains(where: { $0.id == incomingID }),
               battingOrderIDs.contains(outgoingID) || fieldingIDs.contains(outgoingID),
               let index = players.firstIndex(where: { $0.id == incomingID }) else { return false }
-        let keepsDH = pitchingOnly && allowsTwoWayPlayer && outgoingID == designatedHitterID && outgoingID == pitcherID
-        if fieldingIDs.contains(outgoingID) {
+        let twoWay = allowsTwoWayPlayer && outgoingID == designatedHitterID && outgoingID == pitcherID
+        guard !battingOnly || (!isPregame && twoWay && !pitchingOnly) else { return false }
+        let keepsDH = pitchingOnly && twoWay
+        if !battingOnly && fieldingIDs.contains(outgoingID) {
             players[index].primaryPosition = outgoing.primaryPosition
             fieldingIDs = fieldingIDs.map { $0 == outgoingID ? incomingID : $0 }
         }
@@ -1766,9 +1812,10 @@ struct LiveLineupDraft {
             for base in Base.allCases where runners[base]?.id == outgoingID { runners[base] = players[index] }
             automaticRunnerIDs = automaticRunnerIDs?.map { $0 == outgoingID ? incomingID : $0 }
         }
-        if pitcherID == outgoingID { pitcherID = incomingID }
+        if !battingOnly && pitcherID == outgoingID { pitcherID = incomingID }
         let incoming = players[index]
-        changes.append("#\(incoming.numberText) \(incoming.name) 替换 #\(outgoing.numberText) \(outgoing.name)" + (keepsDH ? "登板，原投手继续 DH" : "，接替本场棒次与守位"))
+        let detail = battingOnly ? "担任 DH，原投手继续投球" : (keepsDH ? "登板，原投手继续 DH" : "，接替本场棒次与守位")
+        changes.append("#\(incoming.numberText) \(incoming.name) 替换 #\(outgoing.numberText) \(outgoing.name)" + detail)
         return true
     }
 }

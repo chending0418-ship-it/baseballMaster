@@ -12,6 +12,24 @@
         <key>CFBundleURLName</key><string>com.jasonchen.baseballmaster.invitation</string>
         <key>CFBundleURLSchemes</key><array><string>baseballmaster</string></array>
     </dict></array>
+    <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+    <key>CFBundleDocumentTypes</key><array><dict>
+        <key>CFBundleTypeName</key><string>BaseballMaster 备份</string>
+        <key>CFBundleTypeRole</key><string>Viewer</string>
+        <key>LSHandlerRank</key><string>Default</string>
+        <key>LSItemContentTypes</key><array>
+            <string>com.jasonchen.baseballmaster.backup</string>
+            <string>com.jasonchen.baseballmaster.android-backup</string>
+        </array>
+    </dict></array>
+    <key>UTImportedTypeDeclarations</key><array><dict>
+        <key>UTTypeIdentifier</key><string>com.jasonchen.baseballmaster.android-backup</string>
+        <key>UTTypeDescription</key><string>BaseballMaster Android 备份</string>
+        <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        <key>UTTypeTagSpecification</key><dict>
+            <key>public.filename-extension</key><array><string>bmandroid</string></array>
+        </dict>
+    </dict></array>
     <key>UTExportedTypeDeclarations</key><array><dict>
         <key>UTTypeIdentifier</key><string>com.jasonchen.baseballmaster.backup</string>
         <key>UTTypeDescription</key><string>BaseballMaster 完整备份</string>

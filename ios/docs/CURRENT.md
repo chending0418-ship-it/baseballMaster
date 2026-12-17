@@ -1,19 +1,21 @@
 # 棒球比赛记录大师 · iOS 当前入口
 
-更新于 2026-12-10。本文件是 iOS 唯一现行状态入口。
+更新于 2026-12-18。本文件是 iOS 唯一现行状态入口。
 
 | 项目 | 当前依据 |
 | --- | --- |
-| 3.1.5 归档与送审 | 2026-12-09 已生成 Build 3 的 [Xcode 归档、Apple Distribution 签名 IPA 与核对回执](releases/3.1.5/Build3-本地归档.md)。12 月 10 日用户确认 Build 3 已上传并提交 App Store 审核。审核结果和上架状态尚未确认。球队服务已部署，[跨端生产验收通过](releases/3.1.5/共享报告生产验收.md)。 |
+| 3.2.0 联调 | [iOS 计划](<plans/3.2.0 发布功能计划.md>) · [PR #89](https://github.com/chending0418-ship-it/baseballMaster/pull/89) · [Android 0.9.0 PR #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)。已实现同球进垒、先发投手与 DH、非空库双向迁移、组合判定及按半局与投手重建自责分。iPhone 517 项单机测试、iPad 123 项专项、两台 Apple 设备各 23 项界面测试通过。另通过一轮双 Apple 设备交接与三轮混合设备交接。实测和限制见 [Build 38 交接记录](<plans/3.2.0 发布功能计划.md#i320-build38>)。 |
+| 3.2.0 分发 | [商店文案与审核说明](releases/3.2.0/APPSTORE-填写清单.md)。[Build 3](releases/3.2.0/Build3-归档与分发.md) 已在 Xcode 归档并核验。双尺寸共 12 张截图。锁屏时无法读取分发签名凭据，尚未上传、提交审核或上架。 |
+| 3.1.5 已上架 | 2026-12-09 已生成 Build 3 的 [Xcode 归档、Apple Distribution 签名 IPA 与核对回执](releases/3.1.5/Build3-本地归档.md)。12 月 10 日用户确认 Build 3 已上传并提交 App Store 审核。12 月 18 日查询[中国区商店](https://apps.apple.com/cn/app/id6802063886)，确认版本 3.1.5 于 12 月 10 日上架。球队服务已部署，[跨端生产验收通过](releases/3.1.5/共享报告生产验收.md)。 |
 | 3.1.4 功能计划 | [3.1.4 发布功能计划](<plans/3.1.4 发布功能计划.md>) 已实现指派、双人记录、赛中补员及中途交接，见[开发 PR #76](https://github.com/chending0418-ship-it/baseballMaster/pull/76)。守备传球布局已按评审图调整。[双机试测指南](releases/3.1.4/双机试测指南.md)。iPhone／iPad 双模拟器代跑得分联调通过；线上双人实录已启用并通过 iPhone／iPad 双模拟器公网验证。3.1.4（1）已上传 TestFlight，13:41 收到 Apple 回执。[测试重点](releases/3.1.4/TestFlight-测试重点.txt)。Android 联调及测试组安装另行跟踪。 |
 | 当前发布 | **用户于 2026-11-05 确认：iOS 3.1.2 已通过审核并上架**。2026-11-23 查看 App Store Connect 时已显示 iOS 3.1.3 可分发。未核对该正式版的上架时间和二进制 Build |
-| 源码配置 | 当前主线工程配置为 3.1.4（Build 1）。3.1.5 的新发布范围、旧候选及后续整合见[版本计划](<plans/3.1.5 发布功能计划.md>)。 |
-| 本版计划 | [3.1.2 发布功能计划](<plans/3.1.2 发布功能计划.md>)；[上版计划](<plans/3.1.1 发布功能计划.md>) |
+| 源码配置 | 工程默认值仍为 3.1.4（Build 1）。3.2.0 使用命令行覆盖为 3.2.0（3）。3.1.5 的新发布范围、旧候选及后续整合见[版本计划](<plans/3.1.5 发布功能计划.md>)。 |
+| 历史计划 | [3.1.2 发布功能计划](<plans/3.1.2 发布功能计划.md>)；[上版计划](<plans/3.1.1 发布功能计划.md>) |
 | 3.1.3 TestFlight 候选 | [3.1.3 发布功能计划](<plans/3.1.3 发布功能计划.md>)。候选分支整合 [PR #67](https://github.com/chending0418-ship-it/baseballMaster/pull/67) 的记分、直播、纠错、统计和滚动改动，以及 [PR #68](https://github.com/chending0418-ship-it/baseballMaster/pull/68) 的[比赛分析与品牌 PDF](plans/比赛分析.md)。整合验收完成。Build 4 加入四垒跑者确认图和守备栏排版调整。用户于 2026-11-17 确认 Build 4 已从 TestFlight 安装，四个主 Tab 仍有卡顿。Build 5 已修正主 Tab 重复刷新与共享比赛的无变化写入，Pro 击球后复用四垒确认图，签名归档已交付，待用户上传及真机复核。线上球队服务已启用比赛分析。 |
 | 3.1.3 Build 6 | 已完成 Release 签名归档。11 月 18 日 13:27（北京时间）上海球队服务已启用球队赛程。公网独立记分员和成员身份验证了发布、查看、改期、取消和重试去重。2026-11-18，用户确认已将 Build 6 上传至 TestFlight。Apple 构建处理、测试组分发及真机安装待确认。见[版本计划 I313-11](<plans/3.1.3 发布功能计划.md>) 与[草稿 PR #71](https://github.com/chending0418-ship-it/baseballMaster/pull/71)。 |
 | 捕手守备统计 | [3.1.3 的 Build 3](<plans/3.1.3 发布功能计划.md>) 已支持捕手阻杀 CCS 和捕逸 PB 的记分、守备统计与 PDF。 |
-| iOS 3.1.5 | **Build 3 已送审。** 范围包括固定转播源修复、投手限额、主屏幕全名和服务器保存的赛后 AI 报告。12 月 3 日追加球队赛程修复，确认双方阵容后先保存，再直接打开本场记录岗位。12 月 6 日已纳入单场文字直播逐人技术统计。记分端发送双方上场球员的打击、投球和失误，观众使用原链接查看。日语版已从本次发布范围剥离，后续版本待定。共享 AI 复盘及配套球队服务已整合进 [#80](https://github.com/chending0418-ship-it/baseballMaster/pull/80)，对应 Android 0.8.7 已接入 [#85](https://github.com/chending0418-ship-it/baseballMaster/pull/85)。12 月 9 日共享报告服务已部署，Android Build 34 已在官网分发。实际 OBS 联调按 12 月 2 日决定跳过。[发布计划与核对结果](<plans/3.1.5 发布功能计划.md>) |
-| iOS 3.2.0 | 语音记分正式转入本版，含开启码、基础版和 Pro 录入、赛前与练习入口、现场准确率和操作效率验收。[发布功能计划](<plans/3.2.0 发布功能计划.md>) |
+| iOS 3.1.5 | **Build 3 已送审，3.1.5 已上架。** 范围包括固定转播源修复、投手限额、主屏幕全名和服务器保存的赛后 AI 报告。12 月 3 日追加球队赛程修复，确认双方阵容后先保存，再直接打开本场记录岗位。12 月 6 日已纳入单场文字直播逐人技术统计。记分端发送双方上场球员的打击、投球和失误，观众使用原链接查看。日语版已从本次发布范围剥离，后续版本待定。共享 AI 复盘及配套球队服务已整合进 [#80](https://github.com/chending0418-ship-it/baseballMaster/pull/80)，对应 Android 0.8.7 已接入 [#85](https://github.com/chending0418-ship-it/baseballMaster/pull/85)。12 月 9 日共享报告服务已部署，Android Build 34 已在官网分发。实际 OBS 联调按 12 月 2 日决定跳过。[发布计划与核对结果](<plans/3.1.5 发布功能计划.md>) |
+| 语音记分 | 按 2026-12-16 计划无限期搁置，移出本版需求和验收。语音历史记录仅供追溯。共用记分引擎和快垒 DP/FLEX 均未纳入本版。 |
 | 3.1.5 送审材料 | 11 月 10 日已上传的 Build 2 含语音。12 月 2 日官网已更新中英文赛后报告隐私说明。共享报告已在生产启用。[官网变更](https://github.com/chending0418-ship-it/baseballmaster.cc/pull/8)[送审清单](releases/3.1.5/APPSTORE-填写清单.md) |
 | 发布资料 | [3.1.2 材料入口](releases/3.1.2/README-先看这里.md)、[正式归档证据](releases/3.1.2/ARCHIVE.md)、[开发与验收](releases/3.1.2/DEVELOPMENT.md)；其中按日期保留的“未上传／未上架”为历史阶段 |
 | 服务状态 | 上海球队服务于 2026-11-17 启用 `game-analysis`。球队健康检查通过，其他服务未重启。部署和在线验收见 3.1.3 计划 |

@@ -333,7 +333,11 @@ struct ScorekeepingView: View {
         } message: {
             Text("\(store.game.awayTeam.shortName) 与 \(store.game.homeTeam.shortName)的先发阵容确认后开始计时。开赛后仍可按现有方式调整阵容。")
         }
-        .gameActionErrorAlert(store)
+        // Presented editors own their validation alerts. A docked Pro editor
+        // shares this view's presentation context.
+        .gameActionErrorAlert(store, enabled: (!showPlayFlowSheet || dockedPlayFlow)
+            && !showRunnerEventSheet && !showSpecialEventSheet && !showCorrectionSheet
+            && !showSubstitutionSheet && situationAmendment == nil)
         .preference(key: RecordingWorkspaceActiveKey.self, value: isDockedRecording)
     }
 
@@ -1092,6 +1096,8 @@ struct ScorePlayFlowSheet: View {
     let illegalPitch: Bool
     let onNeedsCorrection: () -> Void
     @State private var stage: PlayFlowStage = .arrival
+    @State private var followUps: [PlayAction] = []
+    @State private var playRuling: PlayRuling?
 
     init(illegalPitch: Bool = false, onNeedsCorrection: @escaping () -> Void = {}) {
         self.illegalPitch = illegalPitch
@@ -1113,22 +1119,32 @@ struct ScorePlayFlowSheet: View {
                 BattedBallCauseSheet(
                     arrival: arrival,
                     allowsBunting: store.activeRules?.supportsBunting != false,
+                    allowsBattingRulings: !store.isSlowPitch && !store.isCoachPitch && !illegalPitch,
                     hasRunners: store.hasRunners,
-                    hasRunnerOnThird: store.game.baseRunners[.third] != nil,
+                    hasRunnerOnThird: store.game.baseRunners[.third] != nil || store.game.baseRunners[.second] != nil,
                     hasRunnersOnFirstAndSecond: store.game.baseRunners[.first] != nil
                         && store.game.baseRunners[.second] != nil,
                     outs: store.game.outs,
-                    onBack: { stage = .arrival }
-                ) { cause in
-                    if cause.asksForFielder {
-                        stage = .defense(cause, arrival)
-                    } else {
-                        continuePlay(cause: cause, arrival: arrival, defensivePlay: nil)
+                    onBack: { stage = .arrival },
+                    onSelect: { cause in
+                        if cause.asksForFielder {
+                            stage = .defense(cause, arrival)
+                        } else {
+                            continuePlay(cause: cause, arrival: arrival, defensivePlay: nil)
+                        }
+                    },
+                    onContinuation: illegalPitch ? nil : { startContinuation($0, arrival: arrival) },
+                    onReviewHit: illegalPitch || store.isSlowPitch || store.isCoachPitch ? nil : { result in
+                        let cause = ObservationCause(title: result.rawValue, detail: "", outcome: result, asksForFielder: false)
+                        let original: BatterArrival = result == .single ? .first : result == .double ? .second : .third
+                        stage = .runners(cause, original, nil)
                     }
-                }
+                )
 
             case .defense(let cause, let arrival):
-                DefensivePlaySheet(outcome: cause.outcome) { play in
+                DefensivePlaySheet(outcome: cause.outcome, onReview: illegalPitch ? nil : { play in
+                    stage = .runners(cause, arrival, play)
+                }) { play in
                     continuePlay(cause: cause, arrival: arrival, defensivePlay: play)
                 }
 
@@ -1138,9 +1154,17 @@ struct ScorePlayFlowSheet: View {
                         for: cause.outcome,
                         batterDestination: arrival.destination
                     ),
-                    availableDestinations: store.availableDestinations
+                    availableDestinations: store.availableDestinations,
+                    fielders: store.activeFielders,
+                    followUps: illegalPitch ? nil : $followUps,
+                    outcome: cause.outcome,
+                    playRuling: illegalPitch ? nil : $playRuling,
+                    defense: defensivePlay
                 ) { decisions in
-                    if store.playNeedsTimingDecision(cause.outcome, decisions: decisions) {
+                    let final = PlayAction.finalDecisions(decisions, followUps: followUps)
+                    let fallback = followUps.isEmpty ? store.playNeedsTimingDecision(cause.outcome, decisions: decisions)
+                        : store.followUpNeedsTiming(final)
+                    if store.battingNeedsTiming(cause.outcome, decisions: final, playRuling: playRuling, fallback: fallback) {
                         stage = .timing(cause, arrival, defensivePlay, decisions)
                     } else {
                         if recordOutcome(cause.outcome, defensivePlay: defensivePlay, decisions: decisions) {
@@ -1158,11 +1182,12 @@ struct ScorePlayFlowSheet: View {
                 }
 
             case .timing(let cause, _, let defensivePlay, let decisions):
-                ThirdOutTimingSheet(title: cause.outcome.rawValue) { runCounts in
+                let final = PlayAction.finalDecisions(decisions, followUps: followUps)
+                ThirdOutTimingSheet(title: cause.outcome.rawValue, final: final) { runCounts, count in
                     if recordOutcome(
                         cause.outcome,
                         defensivePlay: defensivePlay,
-                        decisions: decisions,
+                        decisions: RunnerDecision.timed(decisions, final: final, first: count),
                         timingRunCounts: runCounts
                     ) {
                         dismiss()
@@ -1171,6 +1196,21 @@ struct ScorePlayFlowSheet: View {
             }
         }
         .gameActionErrorAlert(store)
+    }
+
+    private func startContinuation(_ outcome: PlayOutcome, arrival: BatterArrival) {
+        let hit: BatterArrival = outcome == .triple ? .third : outcome == .double ? .second : .first
+        let from = outcome == .triple ? 3 : outcome == .double ? 2 : 1
+        let to: Int = switch arrival {
+        case .out: -1
+        case .first, .second: 2
+        case .third: 3
+        case .score: 4
+        }
+        followUps = [PlayAction(kind: to == -1 ? .tagOut : .fieldingError,
+                                legs: [AdvanceLeg(origin: 0, from: from, to: to)])]
+        let cause = ObservationCause(title: outcome.rawValue, detail: "", outcome: outcome, asksForFielder: false)
+        stage = .runners(cause, hit, nil)
     }
 
     private func continuePlay(
@@ -1187,7 +1227,7 @@ struct ScorePlayFlowSheet: View {
             return
         }
         let needsRunnerConfirmation = store.hasRunners
-            || [.fieldersChoice, .runnerTagOut, .doublePlay, .triplePlay, .infieldFly, .sacrificeBunt, .sacrificeFly].contains(cause.outcome)
+            || [.error, .fieldersChoice, .runnerTagOut, .doublePlay, .triplePlay, .infieldFly, .sacrificeBunt, .sacrificeFly].contains(cause.outcome)
         if needsRunnerConfirmation {
             stage = .runners(cause, arrival, defensivePlay)
         } else {
@@ -1206,7 +1246,8 @@ struct ScorePlayFlowSheet: View {
             return store.recordIllegalPitch(nil, wasThrown: true, outcome: outcome, defensivePlay: defensivePlay,
                                             decisions: decisions, timingRunCounts: timingRunCounts)
         }
-        return store.applyPlay(outcome, defensivePlay: defensivePlay, decisions: decisions, timingRunCounts: timingRunCounts)
+        return store.applyPlay(outcome, defensivePlay: defensivePlay, decisions: decisions,
+                               timingRunCounts: timingRunCounts, followUps: followUps, playRuling: playRuling)
     }
 
 }
@@ -1299,8 +1340,15 @@ struct DefensivePlaySheet: View {
     @Environment(\.dismiss) private var dismiss
     let outcome: PlayOutcome
     var onBack: (() -> Void)? = nil
+    var onReview: ((DefensivePlay) -> Void)? = nil
     let onSelect: (DefensivePlay) -> Void
     @State private var showCustomRoute = false
+    @State private var reviewRuling = false
+
+    private func select(_ play: DefensivePlay) {
+        if reviewRuling, let onReview { onReview(play) }
+        else { onSelect(play) }
+    }
 
     private var plays: [DefensivePlay] {
         switch outcome {
@@ -1333,11 +1381,18 @@ struct DefensivePlaySheet: View {
                         .font(.system(size: 13))
                         .foregroundStyle(BMTheme.secondaryText)
 
+                    if onReview != nil, !store.isCoachPitch, !store.isSlowPitch,
+                       !store.hasRunners || store.halfEndingRunnerOutCount(for: outcome) != nil {
+                        Toggle("选好守备后核对判罚或申诉", isOn: $reviewRuling)
+                            .font(.subheadline)
+                            .accessibilityIdentifier("defense-review-ruling")
+                    }
+
                     if outcome == .error {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 10) {
                             ForEach(store.availableFieldPositions) { position in
                                 Button {
-                                    onSelect(.error(at: position))
+                                    select(.error(at: position))
                                 } label: {
                                     VStack(spacing: 6) {
                                         Text(position.shortName)
@@ -1361,7 +1416,7 @@ struct DefensivePlaySheet: View {
                                     if play.id == "OTHER" {
                                         showCustomRoute = true
                                     } else {
-                                        onSelect(play)
+                                        select(play)
                                     }
                                 } label: {
                                     VStack(spacing: 6) {
@@ -1399,7 +1454,7 @@ struct DefensivePlaySheet: View {
         .sheet(isPresented: $showCustomRoute) {
             CustomDefensiveRouteSheet(outcome: outcome) { play in
                 showCustomRoute = false
-                onSelect(play)
+                select(play)
             }
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
@@ -1502,6 +1557,7 @@ struct CustomDefensiveRouteSheet: View {
 
 struct RunnerResolutionSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: GameStore
     @State private var decisions: [RunnerDecision]
     @State private var passedBallCatcherID: UUID?
     @State private var selectedRunnerID: UUID?
@@ -1512,7 +1568,28 @@ struct RunnerResolutionSheet: View {
     let fielders: [Player]
     let errorResponsibility: Binding<RunnerErrorResponsibility?>?
     let defenseKind: RunnerEventKind?
+    let followUps: Binding<[PlayAction]>?
+    let outcome: PlayOutcome?
+    let pitchEntry: Binding<RunnerPitchEntry>?
+    let playRuling: Binding<PlayRuling?>?
+    let defense: DefensivePlay?
     let onConfirm: ([RunnerDecision]) -> Void
+
+    private var actions: [PlayAction] { followUps?.wrappedValue ?? [] }
+    private var finalDecisions: [RunnerDecision] {
+        let final = PlayAction.finalDecisions(decisions, followUps: actions)
+        return playRuling?.wrappedValue?.awarded(final) ?? final
+    }
+    private var canAttachRunnerPitch: Bool {
+        guard !store.isCoachPitch, !store.isSlowPitch, let defenseKind else { return false }
+        guard let first = actions.first else { return defenseKind.acceptsSamePitch }
+        return !first.pickoff || first.route.first == 2
+    }
+    private var followUpIssue: String? {
+        guard !actions.isEmpty else { return nil }
+        return PlayAction.validationError(actions, initial: decisions, outs: store.game.outs,
+                                          fielders: fielders, outcome: outcome, runnerKind: defenseKind)
+    }
 
     init(
         decisions: [RunnerDecision],
@@ -1522,6 +1599,11 @@ struct RunnerResolutionSheet: View {
         fielders: [Player] = [],
         errorResponsibility: Binding<RunnerErrorResponsibility?>? = nil,
         defenseKind: RunnerEventKind? = nil,
+        followUps: Binding<[PlayAction]>? = nil,
+        outcome: PlayOutcome? = nil,
+        pitchEntry: Binding<RunnerPitchEntry>? = nil,
+        playRuling: Binding<PlayRuling?>? = nil,
+        defense: DefensivePlay? = nil,
         onConfirm: @escaping ([RunnerDecision]) -> Void
     ) {
         _decisions = State(initialValue: decisions)
@@ -1536,6 +1618,11 @@ struct RunnerResolutionSheet: View {
         self.fielders = fielders
         self.errorResponsibility = errorResponsibility
         self.defenseKind = defenseKind
+        self.followUps = followUps
+        self.outcome = outcome
+        self.pitchEntry = pitchEntry
+        self.playRuling = playRuling
+        self.defense = defense
         let catchers = fielders.filter { $0.primaryPosition == .catcher }
         _passedBallCatcherID = State(initialValue: catchers.count == 1 ? catchers.first?.id : nil)
         self.onConfirm = onConfirm
@@ -1545,32 +1632,50 @@ struct RunnerResolutionSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    RunnerBoardOverview(decisions: decisions, selectedRunnerID: $selectedRunnerID,
+                    RunnerBoardOverview(decisions: finalDecisions, selectedRunnerID: $selectedRunnerID,
                                         showsPreview: showsPreview)
 
-                    if let errorResponsibility {
+                    if let errorResponsibility, actions.isEmpty {
                         BMCard { RunnerErrorPicker(fielders: fielders, selection: errorResponsibility) }
+                    }
+                    if defenseKind == .doubleSteal && decisions.contains(where: { $0.destination == .out }) {
+                        Text("双盗中有人到垒前被传杀，该跑者记盗垒失败，其余跑者保留去向，不记盗垒。").font(.footnote)
                     }
                     if defenseKind == .passedBall {
                         BMCard { RunnerPassedBallPicker(fielders: fielders, catcherID: $passedBallCatcherID) }
                     }
 
-                    if !showsPreview, let selectedRunnerID,
+                    if !showsPreview, actions.isEmpty, let selectedRunnerID,
                        let index = decisions.firstIndex(where: { $0.id == selectedRunnerID }) {
                         runnerEditor($decisions[index])
                             .id(selectedRunnerID)
                     }
 
-                    if decisions.filter({ $0.destination == .score }).count > 1 {
+                    if canAttachRunnerPitch, let pitchEntry {
+                        RunnerPitchPicker(selection: pitchEntry)
+                    }
+                    if let followUps, defenseKind == nil || !actions.isEmpty {
+                        FollowUpEditor(decisions: $decisions, followUps: followUps, fielders: fielders,
+                                       runnerKind: defenseKind, errorResponsibility: errorResponsibility,
+                                       outcome: outcome, selectedRunner: selectedRunnerID)
+                    }
+
+                    if let playRuling, let outcome {
+                        BattingRulingEditor(game: store.game, outcome: outcome, decisions: $decisions,
+                                            playRuling: playRuling, followUps: actions, defense: defense)
+                    }
+
+                    if finalDecisions.filter({ $0.destination == .score }).count > 1 {
                         BMCard {
                             VStack(alignment: .leading) {
                                 Text("按实际回本垒顺序排列；设有上限时只计有效得分").font(.footnote)
-                                ForEach(decisions.filter { $0.destination == .score }) { scorer in
+                                ForEach(finalDecisions.filter { $0.destination == .score }) { scorer in
                                     HStack {
                                         Text(scorer.player.compactName)
                                         Spacer()
                                         Button("提前") {
-                                            let indices = decisions.indices.filter { decisions[$0].destination == .score }
+                                            let final = finalDecisions
+                                            let indices = final.indices.filter { final[$0].destination == .score }
                                             if let current = decisions.firstIndex(where: { $0.id == scorer.id }),
                                                let prior = indices.last(where: { $0 < current }) { decisions.swapAt(current, prior) }
                                         }.buttonStyle(.borderless)
@@ -1591,18 +1696,31 @@ struct RunnerResolutionSheet: View {
                 .background(BMTheme.background)
             }
             .safeAreaInset(edge: .bottom) {
-                Button(confirmTitle) {
-                    onConfirm(defenseKind == .passedBall
-                              ? RunnerDecision.assigningPassedBall(to: decisions, catcherID: passedBallCatcherID)
-                              : decisions)
+                VStack(spacing: 6) {
+                    if let followUps, actions.isEmpty, let defenseKind,
+                       defenseKind != .defensiveErrorAdvance || (!store.isCoachPitch && !store.isSlowPitch) {
+                        // Always keep the optional runner action above the fixed confirmation
+                        // button, even on compact phones where the diamond fills the sheet.
+                        FollowUpEditor(decisions: $decisions, followUps: followUps, fielders: fielders,
+                                       runnerKind: defenseKind, errorResponsibility: errorResponsibility,
+                                       selectedRunner: selectedRunnerID)
+                    }
+                    if let followUpIssue {
+                        Text(followUpIssue).font(.footnote).foregroundStyle(BMTheme.orange)
+                    }
+                    Button(confirmTitle) {
+                        onConfirm(defenseKind == .passedBall
+                                  ? RunnerDecision.assigningPassedBall(to: decisions, catcherID: passedBallCatcherID)
+                                  : decisions)
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .accessibilityIdentifier("confirm-runners")
+                    .disabled(confirmDisabled)
+                    .opacity(confirmDisabled ? 0.45 : 1)
                 }
-                .buttonStyle(PrimaryButtonStyle())
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
                 .background(BMTheme.background)
-                .accessibilityIdentifier("confirm-runners")
-                .disabled(confirmDisabled)
-                .opacity(confirmDisabled ? 0.45 : 1)
             }
             .bmScreenBackground()
             .navigationTitle(title)
@@ -1612,11 +1730,15 @@ struct RunnerResolutionSheet: View {
                     Button("返回") { dismiss() }
                 }
             }
+            .onChange(of: canAttachRunnerPitch) { available in
+                if !available { pitchEntry?.wrappedValue = .independent }
+            }
         }
     }
 
     private var confirmDisabled: Bool {
-        !RunnerBaseLayout(decisions: decisions).conflictingBases.isEmpty || (errorResponsibility.map { $0.wrappedValue == nil } ?? false)
+        followUpIssue != nil || !RunnerBaseLayout(decisions: finalDecisions).conflictingBases.isEmpty
+            || (actions.isEmpty && (errorResponsibility.map { $0.wrappedValue == nil } ?? false))
             || (defenseKind == .caughtStealing && !decisions.contains { $0.destination == .out || $0.defense != nil })
             || (defenseKind == .passedBall && !decisions.contains(where: \.advances))
     }
@@ -1633,7 +1755,7 @@ struct RunnerResolutionSheet: View {
                     selection.wrappedValue.defense = nil
                 }
 
-                if defenseKind == .caughtStealing {
+                if defenseKind == .caughtStealing || (defenseKind == .doubleSteal && decision.destination == .out) {
                     RunnerCaughtStealingPicker(decision: selection, fielders: fielders)
                 }
             }
@@ -1785,7 +1907,7 @@ private struct RunnerBaseDiamond: View {
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
-            let markerWidth = min(144, (width - 44) / 2.65)
+            let markerWidth = min(144, max(0, (width - 44) / 2.65))
             let offset = min(106, max(0, (width - markerWidth) / 2 - 10))
             let vertical = max(offset, scaledVerticalSpacing)
             let center = CGPoint(x: width / 2, y: proxy.size.height / 2)
@@ -2381,13 +2503,14 @@ struct TiebreakRunnerSheet: View {
 
 private struct GameActionErrorAlertModifier: ViewModifier {
     @ObservedObject var store: GameStore
+    let enabled: Bool
 
     func body(content: Content) -> some View {
         content.alert(
             "无法保存这次记录",
             isPresented: Binding(
-                get: { store.actionErrorMessage != nil },
-                set: { if !$0 { store.actionErrorMessage = nil } }
+                get: { enabled && store.actionErrorMessage != nil },
+                set: { if enabled && !$0 && store.actionErrorMessage != nil { store.actionErrorMessage = nil } }
             )
         ) {
             Button("知道了", role: .cancel) { store.actionErrorMessage = nil }
@@ -2398,8 +2521,8 @@ private struct GameActionErrorAlertModifier: ViewModifier {
 }
 
 extension View {
-    func gameActionErrorAlert(_ store: GameStore) -> some View {
-        modifier(GameActionErrorAlertModifier(store: store))
+    func gameActionErrorAlert(_ store: GameStore, enabled: Bool = true) -> some View {
+        modifier(GameActionErrorAlertModifier(store: store, enabled: enabled))
     }
 
     func pitcherChangeConfirmation(_ store: GameStore, isLineupEditor: Bool = false,
@@ -2432,6 +2555,7 @@ private struct PitcherChangeConfirmationModifier: ViewModifier {
                     .accessibilityIdentifier("cancel-pitcher-change")
             } message: { value in
                 Text("\(value.teamName)\n原投手：\(value.previous.lineupSelectionText)\n新投手：\(value.candidate.lineupSelectionText)\n\n请核对场上实际投手。确认后才能继续记录；取消不改变记录。"
+                     + (value.cancelsDH ? "\n原投手改守，确认后本队取消 DH，投手进入打序。" : "")
                      + (store.activeRules?.pitcherInningsLimit.map { "\n本场限制 \($0) 个登板局，到限只提醒，仍可继续记分。确认登板即计入该局；换局自动沿用时，实际投球才计新局。同一局只计一次，统计 IP 按实际出局数累计。" } ?? ""))
             }
             .onDisappear { if pending != nil { store.cancelPitcherChange() } }

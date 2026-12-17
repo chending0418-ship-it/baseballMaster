@@ -1686,11 +1686,13 @@ final class GameStoreTests: XCTestCase {
         let lineup = Array(store.currentTeam!.players.prefix(9)).enumerated().map { index, player in
             LineupAssignment(playerID: player.id, battingOrder: index + 1, position: FieldPosition.allCases[index])
         }
+        var explicit = lineup
+        explicit[0].designatedHitterID = store.currentTeam!.players[9].id
         _ = store.startNewGame(
             opponent: opponent,
             isHome: false,
             rules: GameRules(usesDesignatedHitter: true, allowsTwoWayPlayer: false),
-            lineup: lineup
+            lineup: explicit, opponentLineup: testDHLineup(opponent)
         )
         let pitcherID = try XCTUnwrap(store.game.awayFieldingPlayerIDs?.first)
         let dhID = try XCTUnwrap(store.game.awayDesignatedHitterID)
@@ -3311,6 +3313,13 @@ extension GameStoreTests {
 
 // V1.1.1: identities, roster order and jersey labels are independent of participation.
 extension GameStoreTests {
+    private func testDHLineup(_ team: Team) -> [LineupAssignment] {
+        team.players.prefix(9).enumerated().map {
+            LineupAssignment(playerID: $0.element.id, battingOrder: $0.offset + 1,
+                             position: FieldPosition.allCases[$0.offset], designatedHitterID: $0.offset == 0 ? team.players[9].id : nil)
+        }
+    }
+
     private func v111Store(rules: GameRules) -> GameStore {
         let store = GameStore(persistenceURL: nil)
         let lineup = Array(store.currentTeam!.players.prefix(9)).enumerated().map {
@@ -3318,7 +3327,10 @@ extension GameStoreTests {
         }
         store.opponentTeams[0].players.append(Player(name: "测试替补甲", number: 44, primaryPosition: .pitcher))
         store.opponentTeams[0].players.append(Player(name: "测试替补乙", number: 63, primaryPosition: .catcher))
-        store.startNewGame(opponent: store.opponentTeams[0], isHome: false, rules: rules, lineup: lineup)
+        let opponent = store.opponentTeams[0]
+        store.startNewGame(opponent: opponent, isHome: false, rules: rules,
+                           lineup: rules.separateDesignatedHitter ? testDHLineup(store.currentTeam!) : lineup,
+                           opponentLineup: rules.separateDesignatedHitter ? testDHLineup(opponent) : nil)
         return store
     }
 
@@ -3541,8 +3553,10 @@ extension GameStoreTests {
 
     func testV111DraftSubstitutionPreservesTraditionalDHAndAutomaticRunner() throws {
         let store = GameStore(persistenceURL: nil)
-        let lineup = Array(store.currentTeam!.players.prefix(9)).enumerated().map { LineupAssignment(playerID: $0.element.id, battingOrder: $0.offset + 1, position: FieldPosition.allCases[$0.offset]) }
-        store.startNewGame(opponent: store.opponentTeams[0], isHome: false, rules: GameRules(usesDesignatedHitter: true), lineup: lineup)
+        var opponent = store.opponentTeams[0]
+        opponent.players.append(Player(name: "对手 DH", number: 99, primaryPosition: .rightField))
+        store.startNewGame(opponent: opponent, isHome: false, rules: GameRules(usesDesignatedHitter: true),
+                           lineup: testDHLineup(store.currentTeam!), opponentLineup: testDHLineup(opponent))
         let runner = store.currentBatter
         store.applyPlay(.single); store.game.automaticRunnerIDs = [runner.id]
         var draft = store.lineupDraft(forHomeTeam: false)
@@ -6738,7 +6752,16 @@ extension GameStoreTests {
             store.openGame(id: copied.id)
             let correctedDate = ISO8601DateFormatter().date(from: "2023-12-31T10:00:00Z")!
             XCTAssertTrue(store.updateCompletedGameDate(id: copied.id, playedAt: correctedDate, timeZoneID: "UTC", expectedRevision: copied.revision ?? 0))
-            await coordinator.waitForSync(); await coordinator.synchronize(teamID: created.teamID); await sync.synchronize(teamID: created.teamID)
+            // As in testV30SharedMatchFinalDateCorrectionAndHistoricalPermissionsStayIndependent,
+            // only an explicit legacy write should change the other member’s archive.
+            await coordinator.waitForSync()
+            XCTAssertTrue(coordinator.state.pending.isEmpty)
+            let corrected = try XCTUnwrap(store.activeStoredGame)
+            XCTAssertEqual(corrected.yearID, "2023")
+            await sync.synchronize(teamID: created.teamID)
+            XCTAssertEqual(other.games.first?.yearID, "2025")
+            try await writeLegacyMatch(corrected, match: remote, coordinator: coordinator)
+            await coordinator.synchronize(teamID: created.teamID); await sync.synchronize(teamID: created.teamID)
             XCTAssertEqual(other.games.first?.yearID, "2023"); XCTAssertEqual(other.games.first?.sharedPlayerLinks, copied.sharedPlayerLinks)
             XCTAssertEqual(store.games.first { $0.id == original.id }, original)
         }
@@ -6946,7 +6969,12 @@ extension GameStoreTests {
         dirty.state.batting[player.id, default: BattingLine()].atBats += 20
         dirty.playedAt = ISO8601DateFormatter().date(from: "2021-01-01T12:00:00Z")!
         dirty.revision = (dirty.revision ?? 0) + 1
-        try store.installSharedCopy(dirty)
+        // Incoming shared payloads are now replayed before installation. Simulate
+        // a pre-existing dirty local cache directly, as an upgrade would find it.
+        XCTAssertThrowsError(try store.installSharedCopy(dirty))
+        let dirtyIndex = try XCTUnwrap(store.games.firstIndex { $0.id == sharedCopyID })
+        try store.persistenceStore.upsertGame(dirty)
+        store.games[dirtyIndex] = dirty
         XCTAssertEqual(store.seasonStatistics(for: cloud, seasonID: original.yearID).batting, expected.batting)
         XCTAssertEqual(store.completedStatisticsGames(teamID: cloud.id, seasonID: "2021").count, 0)
         XCTAssertEqual(TeamSeasonPDFReport(store: store, team: cloud, seasonID: original.yearID).summary.batting, expected.batting)
@@ -10473,6 +10501,80 @@ extension GameStoreTests {
 
 extension GameStoreTests {
     /// Run simultaneously on two simulators with verify-scheduled-scoring.py.
+    // Android verify-scheduled-lineup.py --same-play supplies a temporary team on loopback.
+    @MainActor func testV320AndroidSamePlayHandoff() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["BM320_SAMEPLAY"] == "1", let credential = env["BM314_DEVICE"],
+              let port = env["BM314_PORT"].flatMap(Int.init), (1...65535).contains(port),
+              let team = env["BM314_TEAM"].flatMap(UUID.init(uuidString:)) else {
+            throw XCTSkip("由 Android 与 iOS 双模拟器同球交接测试启动")
+        }
+        let client = try TeamServiceClient(baseURL: URL(string: "http://127.0.0.1:\(port)/api/v3")!,
+                                           vault: V30MemoryTeamCredential(value: credential))
+        let store = GameStore(persistenceURL: nil)
+        store.teamSharing = TeamSharingStore(service: client, storage: V30DirectoryMemoryStorage())
+        await store.teamSharing.connect()
+        func until(_ predicate: () async throws -> Bool) async throws {
+            for _ in 0..<180 {
+                if try await predicate() { return }
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+            throw TeamServiceError.message("等待 Android 交接超时")
+        }
+        try await until {
+            await store.refreshTeamSchedules()
+            return store.visibleTeamSchedules.first?.scoring?.openingReady == true
+        }
+        let notice = try XCTUnwrap(store.visibleTeamSchedules.first)
+        let key = ScheduleMatchKey(team: team, game: notice.id)
+        try await store.enterScheduledScore(key)
+        let opening = try await store.scoringStatus(key)
+        try await store.scoringWrite(key, "confirmOpening", ScheduleWrite(epoch: opening.access.epoch, version: opening.version))
+        _ = try await store.scoringStatus(key)
+        let pitcher = try XCTUnwrap(store.game.activeHomePitcherID)
+        let dh = try XCTUnwrap(store.game.homeDesignatedHitterID)
+        XCTAssertEqual(store.game.homeBattingOrderIDs.count, 9)
+        XCTAssertEqual(store.game.homeBattingOrderIDs.dropFirst(3).first, dh)
+        XCTAssertFalse(store.game.homeBattingOrderIDs.contains(pitcher))
+        store.recordIntentionalWalk()
+        _ = try await store.synchronizeScheduledScore(key)
+        try await until {
+            _ = try await store.synchronizeScheduledScore(key)
+            return store.game.baseRunners[.first]?.chineseName == "临场代跑"
+        }
+        let late = try XCTUnwrap(store.game.baseRunners[.first])
+        let move = RunnerDecision(player: late, origin: .base(.first), destination: .base(.second))
+        let mistake = PlayAction(kind: .throwingError, legs: [.init(origin: 1, from: 2, to: 4)],
+                                 route: [2, 5], targetBase: 3, errorPosition: 2)
+        XCTAssertTrue(store.recordRunnerEvent(.wildPitch, decisions: [move], followUps: [mistake], runnerPitch: .ball),
+                      store.actionErrorMessage ?? "")
+        XCTAssertEqual(store.game.homeErrors, 1)
+        XCTAssertEqual(store.game.balls, 1)
+        XCTAssertEqual(store.game.scoringEvents?.last?.followUps, [mistake])
+        _ = try await store.synchronizeScheduledScore(key)
+        let events = store.game.scoringEvents ?? []
+        let log = store.game.playLog
+        try await until { try await store.scoringStatus(key).access.transfer != nil }
+        let transfer = try await store.scoringStatus(key)
+        try await store.releaseScheduledScore(key, status: transfer)
+        try await until {
+            let status = try await store.scoringStatus(key)
+            return status.access.hasCheckpoint == true && status.access.role == "scorer"
+        }
+        try await store.enterScheduledScore(key)
+        XCTAssertEqual(Array(store.game.playLog.prefix(log.count)), log)
+        XCTAssertEqual(Array((store.game.scoringEvents ?? []).prefix(events.count)), events)
+        XCTAssertEqual(store.game.activeHomePitcherID, pitcher)
+        XCTAssertEqual(store.game.homeDesignatedHitterID, dh)
+        XCTAssertEqual(store.game.homeErrors, 1)
+        XCTAssertEqual(store.game.awayScore, 1)
+        XCTAssertEqual(store.battingLine(for: late).runs, 1)
+        XCTAssertEqual(store.game.balls, 2)
+        store.recordPitch(.calledStrike)
+        XCTAssertEqual(store.game.strikes, 1)
+        _ = try await store.synchronizeScheduledScore(key)
+    }
+
     @MainActor func testV314LiveScoringOnTwoSimulators() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let credential = env["BM314_DEVICE"], let port = env["BM314_PORT"],

@@ -4670,3 +4670,26 @@ extension BaseballMasterUITests {
         }
     }
 }
+
+extension BaseballMasterUITests {
+    func testV320SwapTenPlayerPitcherAndDHFromPregame() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--starting-dh-preview"]
+        app.launch()
+        let swap = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'swap-p-dh-'")).firstMatch
+        let pitcher = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'starting-pitcher-'")).firstMatch
+        XCTAssertTrue(swap.waitForExistence(timeout: 8))
+        XCTAssertTrue(pitcher.label.contains("飞鹰球员18"), pitcher.label)
+        swap.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS '第 4 棒 DH'")).firstMatch.exists)
+        alert.buttons["确认"].tap()
+        XCTAssertTrue(pitcher.label.contains("飞鹰球员7"), pitcher.label)
+        XCTAssertTrue(app.buttons["confirm-lineup"].isEnabled)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "十人先发互换后"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

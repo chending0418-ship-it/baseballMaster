@@ -15,13 +15,17 @@ private enum AppLaunchArguments {
 struct BaseballMasterApp: App {
     @StateObject private var store: GameStore
     @StateObject private var launchScreen: LaunchScreenController
+    @State private var openedBackup: BackupMergeRequest?
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let isPreviewRun = AppLaunchArguments.values.contains { $0.hasSuffix("-preview") }
         let initialStore: GameStore
         #if DEBUG
-        if AppLaunchArguments.values.contains("--live-production-persistent-test") {
+        if AppLaunchArguments.values.contains("--backup-merge-preview") {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MergeFixture-\(UUID())")
+            initialStore = GameStore(persistenceURL: folder.appendingPathComponent("BaseballMaster.sqlite"))
+        } else if AppLaunchArguments.values.contains("--live-production-persistent-test") {
             // An isolated on-disk synthetic match exercises normal Keychain/relaunch behavior.
             let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             let runID = AppLaunchArguments.values.first(where: { $0.hasPrefix("--live-integration-store=") })?.split(separator: "=").last.flatMap { UUID(uuidString: String($0)) }
@@ -58,8 +62,15 @@ struct BaseballMasterApp: App {
         WindowGroup {
             AppLaunchContainer(controller: launchScreen, requiresDataRecovery: store.requiresDataRecovery) { LaunchRouterView() }
                 .environmentObject(store)
+                .sheet(item: $openedBackup) { request in
+                    BackupMergeSheet(request: request).environmentObject(store)
+                }
                 .onOpenURL { url in
                     launchScreen.dismiss()
+                    if url.isFileURL, ["bmbackup", "bmandroid"].contains(url.pathExtension.lowercased()) {
+                        openedBackup = BackupMergeRequest(url: url)
+                        return
+                    }
                     if let token = DevicePairingLink.token(from: url.absoluteString) {
                         store.selectedTab = 1
                         store.teamSharing.incomingPairing = DevicePairingLink.url(token).absoluteString
@@ -131,6 +142,8 @@ struct LaunchRouterView: View {
                 V11ScorekeepingFixture(mode: .standard, fullBases: true)
             } else if arguments.contains("--v11-navigation-preview") {
                 V11ScorekeepingFixture(mode: .standard, fullBases: true, showsHome: true)
+            } else if arguments.contains("--backup-merge-preview") {
+                BackupMergeFixture()
             } else if arguments.contains("--backup-preview") {
                 NavigationStack { BackupManagementView() }
             } else if arguments.contains("--poster-preview") {
@@ -221,6 +234,8 @@ struct LaunchRouterView: View {
                 NavigationStack {
                     OpponentTeamsView()
                 }
+            } else if arguments.contains("--starting-dh-preview") {
+                StartingDHFixture()
             } else if arguments.contains("--lineup-preview") {
                 NavigationStack {
                     LineupSelectionView(
@@ -604,6 +619,44 @@ private struct V23DevelopmentFixture: View {
                 }
                 store.startNewGame(opponent: other, isHome: false, rules: rules, lineup: assignments(own, 12), opponentLineup: assignments(other, 11))
             }
+            ready = true
+        }
+    }
+}
+#endif
+
+#if DEBUG
+private struct StartingDHFixture: View {
+    @EnvironmentObject private var store: GameStore
+    @State private var ready = false
+
+    private func order(_ team: Team) -> [LineupAssignment] {
+        let positions: [FieldPosition] = [.centerField, .shortstop, .firstBase, .pitcher, .thirdBase, .catcher, .secondBase, .leftField, .rightField]
+        return positions.enumerated().map { index, role in
+            LineupAssignment(playerID: team.players[index].id, battingOrder: index + 1, position: role,
+                             designatedHitterID: role == .pitcher ? team.players[9].id : nil)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            if ready, let away = store.currentTeam, let home = store.opponentTeams.first {
+                ObservedGameLineupView(awayTeam: away, homeTeam: home, rules: GameRules(usesDesignatedHitter: true),
+                                       ourTeamID: away.id, initialAwayLineup: order(away), initialHomeLineup: order(home))
+            } else { ProgressView() }
+        }
+        .task {
+            guard !ready else { return }
+            func team(_ name: String, numbers: [Int]) -> Team {
+                Team(name: name, shortName: name, city: "", players: numbers.map {
+                    Player(name: "\(name)球员\($0)", number: $0, primaryPosition: .rightField)
+                })
+            }
+            let numbers = [2, 9, 15, 18, 5, 6, 8, 13, 21, 7]
+            let away = team("飞鹰", numbers: numbers)
+            store.teams = [away]
+            store.currentTeam = away
+            store.opponentTeams = [team("猎隼", numbers: numbers + [12])]
             ready = true
         }
     }

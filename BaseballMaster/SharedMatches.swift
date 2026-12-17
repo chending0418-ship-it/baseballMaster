@@ -313,6 +313,7 @@ struct SharedMatchFile: SharedMatchStorage {
         if let wireID = match(localID: game.id)?.wireLocalID { clean.id = wireID }
         clean.sharedTeamID = nil; clean.sharedGameID = nil
         clean.sharedPlayerLinks = nil; clean.historySourceID = nil
+        clean.backupLinks = nil
         clean.publicationState = nil; clean.pendingPublicationRevisions = nil
         clean.postgameUploadTeamID = nil
         clean.postgameTargetConfigured = nil

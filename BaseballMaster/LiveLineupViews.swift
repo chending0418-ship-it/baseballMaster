@@ -13,6 +13,7 @@ struct LiveLineupEditor: View {
     @State private var replacement: LineupReplacement?
     @State private var saved = false
     @State private var confirmExit = false
+    @State private var proposedDH: Player?
     @State private var returnAfterPitcherConfirmation = false
 
     var body: some View {
@@ -31,6 +32,13 @@ struct LiveLineupEditor: View {
                         ForEach(draft.bench) { player in
                             Button("加入打序 · \(player.compactName)") { draft.addExtraHitter(player.id) }
                         }
+                    }
+                }
+                if draft.isPregame, !draft.allowsTwoWayPlayer, draft.designatedHitterID != nil,
+                   let p = draft.pitcherID, let pitcher = draft.player(p) {
+                    Section("先发投手 P · 不打击") {
+                        playerMenu(pitcher)
+                        Button("投手和 DH 互换") { proposedDH = pitcher }
                     }
                 }
                 Section("打序 · 长按右侧把手拖动") {
@@ -59,7 +67,7 @@ struct LiveLineupEditor: View {
                     .onMove { offsets, destination in draft.moveBatters(from: offsets, to: destination) }
                 }
                 let defenseOnly = draft.fieldingIDs.filter { !draft.battingOrderIDs.contains($0) }
-                if !defenseOnly.isEmpty {
+                if !defenseOnly.isEmpty && !(draft.isPregame && !draft.allowsTwoWayPlayer && draft.designatedHitterID != nil) {
                     Section("只参与守备") {
                         ForEach(defenseOnly, id: \.self) { id in
                             if let player = draft.player(id) { playerMenu(player) }
@@ -115,12 +123,13 @@ struct LiveLineupEditor: View {
                 NavigationStack {
                     List {
                         Section {
-                            Text(selection.pitchingOnly ? "新投手接管投球，原投手继续担任 DH。" : "新球员接管原球员的棒次、守位和垒位。")
+                            Text(selection.battingOnly ? "新球员接替 DH 棒次，原投手继续投球。" :
+                                 (selection.pitchingOnly ? "新投手接管投球，原投手继续担任 DH。" : "新球员接管原球员的棒次、守位和垒位。"))
                                 .font(.footnote)
                         }
                         ForEach(draft.replacementCandidates(for: selection.player.id)) { player in
                             Button {
-                                if draft.replace(selection.player.id, with: player.id, pitchingOnly: selection.pitchingOnly) {
+                                if draft.replace(selection.player.id, with: player.id, pitchingOnly: selection.pitchingOnly, battingOnly: selection.battingOnly) {
                                     replacement = nil
                                 }
                             } label: { playerLabel(player, active: false) }
@@ -131,6 +140,15 @@ struct LiveLineupEditor: View {
                     .navigationTitle("替换 \(selection.player.name)")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { replacement = nil } } }
+                }
+            }
+            .alert("确认调整先发？", isPresented: Binding(get: { proposedDH != nil }, set: { if !$0 { proposedDH = nil } }),
+                   presenting: proposedDH) { player in
+                Button("确认") { draft.swapStartingDH(with: player.id); proposedDH = nil }
+                Button("取消", role: .cancel) { proposedDH = nil }
+            } message: { player in
+                if let dh = draft.designatedHitterID.flatMap(draft.player) {
+                    Text("\(player.compactName) 担任 DH，\(dh.compactName) 接替\(player.primaryPosition.fullName)。")
                 }
             }
             .interactiveDismissDisabled(draft.hasChanges)
@@ -196,7 +214,12 @@ struct LiveLineupEditor: View {
             }
             Button("更正姓名／号码") { editingPlayer = player }
             Button("换人（接替棒次与守位）") { replacement = LineupReplacement(player: player, pitchingOnly: false) }
-            if draft.allowsTwoWayPlayer, player.id == draft.pitcherID, player.id == draft.designatedHitterID {
+            if draft.isPregame, !draft.allowsTwoWayPlayer, draft.designatedHitterID != nil,
+               draft.fieldingIDs.contains(player.id), player.id != draft.pitcherID {
+                Button("指定打击 DH") { proposedDH = player }
+            }
+            if !draft.isPregame, draft.allowsTwoWayPlayer, player.id == draft.pitcherID, player.id == draft.designatedHitterID {
+                Button("只换 DH（保留原投手）") { replacement = LineupReplacement(player: player, pitchingOnly: false, battingOnly: true) }
                 Button("只换投手（原投手继续 DH）") { replacement = LineupReplacement(player: player, pitchingOnly: true) }
             }
             if draft.source.rulesSnapshot?.isSlowPitch == true && !draft.fieldingIDs.contains(player.id) {
@@ -286,6 +309,7 @@ private struct LineupReplacement: Identifiable {
     let id = UUID()
     let player: Player
     let pitchingOnly: Bool
+    var battingOnly = false
 }
 
 private struct MatchPlayerProfileEditor: View {
