@@ -29,7 +29,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Use only with the Build 31 disposable simulator and the adb-reversed analysis fixture. */
+/** Runs on a disposable simulator connected to the local analysis fixture via adb reverse. */
 @RunWith(AndroidJUnit4::class)
 class AnalysisNativeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -44,13 +44,14 @@ class AnalysisNativeTest {
     @Test fun nativeAnalysisHonorsConsentAndTheThreeRecordedScopes() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedAnalysis") == "true")
         assertTrue(BuildConfig.DEBUG)
-        assertEquals(31, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt())
+        val expectedBuild = InstrumentationRegistry.getArguments().getString("expectedBuild")?.toLong() ?: 31L
+        assertEquals(expectedBuild, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
         Configurator.getInstance().setWaitForIdleTimeout(450).setWaitForSelectorTimeout(2_000)
         val games = seed()
         val before = libraryRows()
         val token = TeamSecrets.random()
         val transport = TeamTransport { method, path, body ->
-            if (path == "game-analysis" && method == "POST") submissions.add(requireNotNull(body))
+            if ((path == "game-analysis" || path.startsWith("game-analysis/private/")) && method == "POST") submissions.add(requireNotNull(body))
             if (path.startsWith("game-analysis/") && method == "GET") polls.add(path)
             request(method, path, token, body)
         }
@@ -64,10 +65,11 @@ class AnalysisNativeTest {
         click("tab-0")
         click("game-${games.single.id}")
         click("result-open-game-analysis")
+        await("game-analysis-privacy")
         shot("single-consent")
         click("close-game-analysis")
         assertTrue(submissions.isEmpty())
-        assertNull(session.snapshot().deviceID)
+        assertNotNull(session.snapshot().deviceID)
         click("result-open-game-analysis")
         generate("single", matchingGames = 1)
         click("report-preview-share")
@@ -83,6 +85,10 @@ class AnalysisNativeTest {
         shot("single-share-text")
         device.pressBack()
         await("report-preview-close")
+        click("report-preview-close")
+        click("result-open-game-analysis")
+        await("game-analysis-pdf-summary")
+        assertEquals(1, submissions.size)
         click("report-preview-close")
         click("close-game-results")
         if (!device.hasObject(By.res("tab-2"))) device.pressBack()
@@ -103,6 +109,36 @@ class AnalysisNativeTest {
         assertEquals(before, libraryRows())
     }
 
+    @Test fun readsOfficialAnalysisGeneratedByIOS() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("crossPlatformAnalysis") == "true")
+        // The iOS integration case enrolls this second, synthetic device in its fixture team.
+        val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 63 })
+        val transport = TeamTransport { method, path, body ->
+            if (method == "POST" && path.startsWith("game-analysis")) submissions.add(requireNotNull(body))
+            request(method, path, token, body)
+        }
+        val session = TeamDirectorySession(TeamDirectoryClient(transport),
+            TeamDirectoryFile(File(context.noBackupFilesDir, "postgame-reader/${UUID.randomUUID()}"),
+                { Base64.getUrlDecoder().decode(token) }), "Android fixture")
+        val deviceID = session.analysisDevice()
+        val team = session.refresh().teams.last { it.name == "双端复盘联调" }
+        val match = session.matches(team.id).single()
+        val target = PostgameTarget(match.id, team.id)
+        val saved = session.postgameStatus(deviceID, target, false)
+        assertEquals(AnalysisState.ready, saved.state)
+        val snapshot = requireNotNull(saved.snapshot)
+        val game = snapshot.input.games.single()
+        assertEquals(listOf(1, 0), listOf(game.totals[0], game.totals[3]))
+        assertTrue(requireNotNull(saved.generatedAt) > 0)
+        val report = requireNotNull(saved.report)
+        val mvp = snapshot.names.getValue(requireNotNull(report.mvp).id)
+        val document = runBlocking { requireNotNull(session.savedAnalysis(target, null, false)) }
+        assertTrue(document.plainText().contains(mvp))
+        assertTrue(document.plainText().contains(report.overview))
+        assertTrue(document.write(context).length() > 0)
+        assertTrue(submissions.isEmpty())
+    }
+
     private fun generate(scope: String, matchingGames: Int) {
         val previous = submissions.size
         await("game-analysis-privacy")
@@ -112,7 +148,8 @@ class AnalysisNativeTest {
         val body = submissions.last()
         assertEquals(scope, body.input.getValue("scope").jsonPrimitive.content)
         assertEquals(matchingGames, body.input.getValue("games").jsonArray.size)
-        val wire = body.toString()
+        val wire = body.input.toString()
+        if (scope == "single") assertTrue(body.getValue("names").jsonObject.values.any { it.toString().contains("陈昊") })
         listOf("青岛", "北京", "陈昊", "赵一鸣", "Asia/Shanghai", "2024-02-29").forEach { assertFalse(wire.contains(it)) }
         File(evidence, "$scope-wire.json").writeText(wire)
         val cache = File(context.cacheDir, "reports").walkTopDown().filter { it.isFile && it.name.endsWith(".pdf") &&
@@ -199,7 +236,7 @@ class AnalysisNativeTest {
     private fun await(tag: String, timeout: Long = 8_000) = assertTrue("Expected $tag", device.wait(Until.hasObject(By.res(tag)), timeout))
     private fun awaitSharesheet() = assertTrue("Expected Android Sharesheet",
         device.wait(Until.hasObject(By.pkg("com.android.intentresolver")), 6_000) ||
-            device.wait(Until.hasObject(By.pkg("android").textContains("分享")), 6_000))
+            device.wait(Until.hasObject(By.res("android", "chooser_header")), 6_000))
     private fun clickShareChoice(title: String) {
         NativeUi.find(device, By.text(title)).click()
         // The resolver runs in a system process and cannot answer the app-only tree refresh signal.

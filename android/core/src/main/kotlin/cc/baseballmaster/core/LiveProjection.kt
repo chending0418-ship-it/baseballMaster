@@ -15,7 +15,7 @@ object LiveProjection {
         put("balls",s.balls);put("strikes",s.strikes);put("outs",s.outs)
         put("halfEnded",ended);put("bases",buildJsonArray {if(!ended) s.bases.forEachIndexed {i,id -> if(id!=null) add(i+1)}})
     }
-    fun create(g: Game): JsonObject {
+    fun create(g: Game, includeBoxScore: Boolean = false): JsonObject {
         require(!g.practice && !g.isScheduled && g.revision in 0..100_000) {"本场暂不能生成文字直播资料"}
         require(!g.isFinal || g.endedAt!=null)
         val people=(g.home.players+g.away.players).associateBy {it.id}
@@ -53,6 +53,31 @@ object LiveProjection {
             }
         }
         return buildJsonObject {
+            if (includeBoxScore) put("boxScore", buildJsonObject {
+                put("isComplete", !g.statisticsIncomplete && !g.incompletePrefix)
+                val sacrifices = g.entries.filter { it.outcome == Outcome.sacrificeFly || it.outcome == Outcome.sacrificeBunt }
+                    .groupBy { it.batterID }
+                for ((side, team) in listOf("home" to g.home, "away" to g.away)) {
+                    val pitcherID = if (side == "home") g.homePitcherID else g.awayPitcherID
+                    put(side, buildJsonArray {
+                        for (row in ReportStatisticsProjection.gameParticipants(g, team.id)) {
+                            add(buildJsonObject {
+                                put("player", person(row.player))
+                                put("batting", GameJson.encodeToJsonElement(row.batting))
+                                put("errors", row.fielding.errors)
+                                val recorded = sacrifices[row.player.id].orEmpty()
+                                if (recorded.size == row.batting.sacrifices) {
+                                    put("sacrificeFlies", recorded.count { it.outcome == Outcome.sacrificeFly })
+                                }
+                                if (g.rules.mode != GameMode.coachPitch &&
+                                    (row.player.id == pitcherID || row.player.id in g.pitching)) {
+                                    put("pitching", GameJson.encodeToJsonElement(row.pitching))
+                                }
+                            })
+                        }
+                    })
+                }
+            })
             put("schema",1);put("gameID",g.id);put("revision",g.revision);put("mode",g.rules.mode.name);put("isFinal",g.isFinal)
             put("endedAt",g.endedAt?.let(::JsonPrimitive) ?: JsonNull)
             put("inning",g.inning);put("isTop",g.isTop);put("balls",g.balls);put("strikes",g.strikes);put("outs",g.outs)
