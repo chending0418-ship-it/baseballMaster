@@ -902,6 +902,11 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         // mark a hit runner unearned just because they moved an extra base on an error.
         val errorRuns = c.followUps.filter { it.kind.isError }.flatMap { it.legs }
             .filter { it.to == 4 }.map { it.origin }.toSet()
+        // Keep the same responsibility history as iOS until this player bats again
+        // or the half ends. A runner who only advanced on an error is not included.
+        if (errorRuns.isNotEmpty()) {
+            g.unearnedRunnerIDs += c.decisions.orEmpty().filter { it.origin in errorRuns }.map { it.playerID }
+        }
         if (g.isTop) {
             g.awayRuns += scorers.size
             g.awayRunsByInning = addInning(g.awayRunsByInning, scorers.size)
@@ -913,9 +918,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             bat(pid).runs++
             pit(g.runnerPitcherIDs[pid] ?: oldPitcher.id).apply {
                 runs++
-                if (earned && pid !in g.unearnedRunnerIDs && pid !in g.automaticRunnerIDs &&
-                    c.decisions.orEmpty().none { it.playerID == pid && it.origin in errorRuns })
-                    earnedRuns++
+                if (earned && pid !in g.unearnedRunnerIDs && pid !in g.automaticRunnerIDs) earnedRuns++
             }
         }
     }

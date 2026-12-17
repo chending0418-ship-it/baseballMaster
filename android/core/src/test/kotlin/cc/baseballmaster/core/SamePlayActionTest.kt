@@ -449,6 +449,49 @@ class SamePlayActionTest {
         }
     }
 
+    @Test fun swiftHistoryReplaysOriginalDecisionsWithFollowUpsAndAnOptionalPitch() {
+        val empty = seed()
+        val second = empty.play(Outcome.double)
+        for ((before, input) in listOf(
+            empty to empty.single(misplay(AdvanceLeg(0, 1, 3))),
+            second to second.loose(passed = false),
+            second to second.pickoff().copy(includesPitch = true),
+        )) {
+            val finished = MatchEngine.apply(before, input)
+            val encoded = AppleBackupEnvelope.inspect(AppleExportPrototype.encode(finished))
+            val stored = encoded.snapshot.getValue("games").jsonArray.single().jsonObject
+            val state = stored.getValue("state").jsonObject
+            val journal = state.getValue("historyJournal").jsonObject
+            val operations = journal.getValue("operations").jsonArray
+            // Swift writes the initial decision in the command, then adds the route and pitch as siblings.
+            val operation = operations.last().jsonObject
+            val initial = input.copy(followUps = emptyList(), includesPitch = false, pitch = null)
+            val action = AppleHistoryCommandCodec.encodeAction(initial, before, finished, input.decisions!!)
+            val fields = buildJsonObject {
+                put("command", action)
+                put("followUps", GameJson.encodeToJsonElement(input.followUps))
+                input.pitch?.let { put("runnerPitch", it.title) }
+            }
+            fun replay(details: JsonObject): Game {
+                val ops = JsonArray(operations.dropLast(1) + JsonObject(operation + details))
+                val source = JsonObject(journal + ("operations" to ops))
+                val body = JsonObject(state + ("historyJournal" to source))
+                return AppleReplayPrototype.replay(JsonObject(stored + ("state" to body)))
+            }
+            val restored = replay(fields)
+            assertEquals(finished.situation(), restored.situation())
+            assertEquals(input.followUps, restored.journal.last().command.followUps)
+            assertEquals(input.pitch, restored.journal.last().command.pitch)
+            assertEquals(finished.pitching, restored.pitching)
+            assertEquals(finished.reportFielding, restored.reportFielding)
+            val responsible = if (input.kind == "runner") setOf(second.bases[1]!!) else emptySet()
+            assertEquals(responsible, restored.unearnedRunnerIDs)
+            assertThrows(IllegalArgumentException::class.java) {
+                replay(JsonObject(fields - "followUps"))
+            }
+        }
+    }
+
     /** Kotlin encoder and decoder only. These synthetic examples are inputs for later native iOS checks. */
     @Test fun prototypeSnapshotsAndSyntheticCasesKeepOriginalAndFinalDecisions() {
         val start = 1_790_000_000_001L

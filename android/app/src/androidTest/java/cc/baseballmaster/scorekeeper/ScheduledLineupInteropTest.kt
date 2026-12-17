@@ -18,7 +18,7 @@ import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The other device runs the iOS 3.1.4 scoring test against the same ephemeral service. */
+/** The other device runs the corresponding iOS scoring test against the same ephemeral service. */
 @RunWith(AndroidJUnit4::class)
 class ScheduledLineupInteropTest {
     private inline fun <T> LocalDatabase.withDatabase(block: (LocalDatabase) -> T): T = try { block(this) } finally { close() }
@@ -132,9 +132,18 @@ class ScheduledLineupInteropTest {
             }
             return
         }
-        fun team(id: String, name: String) = Team(id, name, (1..9).map { Player(UUID.randomUUID().toString(),"队员$it",it.toString()) })
-        val game = MatchFactory.create(UUID.randomUUID().toString(), team(UUID.randomUUID().toString(),"主队"), team(teamID,"客队"),
-            Rules(), teamID, System.currentTimeMillis() + 3600000L)
+        val samePlay = args.getString("samePlay") == "1"
+        val starters = if (samePlay) 10 else 9
+        fun team(id: String, name: String) = Team(id, name, (1..starters).map { Player(UUID.randomUUID().toString(),"队员$it",it.toString()) })
+        val initial = MatchFactory.create(UUID.randomUUID().toString(), team(UUID.randomUUID().toString(),"主队"), team(teamID,"客队"),
+            Rules(designatedHitter = samePlay), teamID, System.currentTimeMillis() + 3600000L)
+        val game = if (samePlay) {
+            val home = StartingDhLineup.from(initial, true).moveDhTo(4)
+            val swapped = home.choosePitcher(home.dh)
+            val away = StartingDhLineup.from(initial, false).moveDhTo(4)
+            initial.copy(homeOrder = swapped.order, homePositions = swapped.positions,
+                homePitcherID = swapped.pitcher, homeDesignatedHitterID = swapped.dh, awayOrder = away.order)
+        } else initial
         android.publishSchedule(teamID,game.id,game.scheduledAt!!,game.away.name,game.home.name,"双端验证")
         val notice = android.teamSchedules().notices.single()
         val unassigned = android.scoringDetail(notice)
@@ -183,8 +192,8 @@ class ScheduledLineupInteropTest {
         val scored = await { it.receipt?.applied == true && it.frame?.editingView(game.id)?.awayRuns == 1 }
         val players = scored.frame!!.editingView(game.id).away.players
         assertEquals("00",players.single { it.id == late.id }.number)
-        assertEquals(10,players.size)
-        assertEquals(9,game.away.players.size)
+        assertEquals(starters + 1,players.size)
+        assertEquals(starters,game.away.players.size)
         if (args.getString("handoff") == "1") runBlocking {
             if (args.getString("roundtrip") != "1") {
                 val currentGame = scored.frame!!.editingView(game.id)
@@ -204,7 +213,9 @@ class ScheduledLineupInteropTest {
             val originalIDs = LocalDatabase.open(context,dbName).withDatabase { db ->
                 val writer = ScheduleWriter(db,android)
                 dropReply = "received"
-                assertTrue(runCatching { writer.enter(notice) }.exceptionOrNull() is java.io.IOException)
+                val lostReceipt = runCatching { writer.enter(notice) }.exceptionOrNull()
+                if (lostReceipt != null && lostReceipt !is java.io.IOException) throw lostReceipt
+                assertTrue("The first receipt should be lost", lostReceipt is java.io.IOException)
                 val recovered = ScheduleWriter(db,session()).enter(notice)
                 val expected = if (args.getString("roundtrip") == "1") listOf("intentionalWalk","lineup","runner")
                     else listOf("pitch","intentionalWalk","lineup","runner","pitch","lineup","pitch")
@@ -212,6 +223,21 @@ class ScheduledLineupInteropTest {
                 assertEquals(1,recovered.awayRuns)
                 assertEquals(1,recovered.batting[late.id]?.runs)
                 assertTrue(recovered.bases.all { it == null })
+                if (samePlay) {
+                    assertEquals(game.homePitcherID, recovered.homePitcherID)
+                    assertEquals(game.homeDesignatedHitterID, recovered.homeOrder!![3])
+                    assertEquals(game.awayDesignatedHitterID, recovered.awayDesignatedHitterID)
+                    assertEquals(1, recovered.homeErrors)
+                    assertEquals(1, recovered.balls)
+                    assertEquals(1, recovered.totalPitches)
+                    assertEquals(setOf(late.id), recovered.unearnedRunnerIDs)
+                    val action = recovered.journal.last().command
+                    assertTrue(action.hasRunnerPitch)
+                    assertEquals(PitchAction.ball, action.pitch)
+                    assertEquals(2, action.decisions!!.single().destination)
+                    assertEquals(PlayAction(ActionKind.throwingError, listOf(AdvanceLeg(1,2,4)), listOf(2,5), 3, 2),
+                        action.followUps.single())
+                }
                 recovered.journal.map { it.id }
             }
             LocalDatabase.open(context,dbName).withDatabase { db ->
@@ -219,10 +245,11 @@ class ScheduledLineupInteropTest {
                 val continued = writer.enter(notice)
                 val next = GameRepository(db,writerIdentity=android::snapshot).pitch(continued.id,PitchAction.ball,continued.revision)
                 assertEquals(originalIDs,next.journal.dropLast(1).map { it.id })
-                assertEquals(1,next.balls)
+                val expectedBalls = if (samePlay) 2 else 1
+                assertEquals(expectedBalls,next.balls)
                 writer.sync(notice)
                 val synced = android.scoringDetail(notice,false)
-                assertEquals(1,synced.frame!!.editingView(game.id).balls)
+                assertEquals(expectedBalls,synced.frame!!.editingView(game.id).balls)
                 if (args.getString("roundtrip") == "1") {
                     android.assignScorers(notice,synced.access.epoch,partner,null)
                     writer.release(notice)

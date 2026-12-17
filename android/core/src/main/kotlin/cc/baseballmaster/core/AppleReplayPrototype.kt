@@ -193,6 +193,20 @@ internal object AppleReplayPrototype {
             else -> error("暂不支持历史操作 $kind")
         }
     }
+
+    // iOS 3.2 keeps the initial decisions inside command and the remainder on the operation.
+    // Replay both before comparing scores, fielding and runner ownership with the source.
+    private fun Command.withOperationDetails(op: JsonObject): Command {
+        val actions = op.optional("followUps")?.let { GameJson.decodeFromJsonElement<List<PlayAction>>(it) }.orEmpty()
+        val attached = op.optional("runnerPitch")?.let { value ->
+            PitchAction.entries.single { it.title == value.jsonPrimitive.content }
+        }
+        if (actions.isEmpty() && attached == null) return this
+        val sourceKind = op.getValue("command").jsonObject.keys.single()
+        require(sourceKind == "runner" || sourceKind == "play" && attached == null) { "连续处理与原始操作不符" }
+        return copy(followUps = actions, pitch = attached, includesPitch = attached != null)
+    }
+
     /** Read supported journals from a validated checkpoint, including saved
      * legacy prefixes. No persisted source mutation or edit permission occurs.
      */
@@ -243,7 +257,7 @@ internal object AppleReplayPrototype {
             val runnerPairs = sourceContext.array("runners"); require(runnerPairs.size % 2 == 0)
             val runners = MutableList<String?>(3) { null }
             runnerPairs.chunked(2).forEach { pair -> val base = pair[0].jsonPrimitive.int; require(base in 1..3 && runners[base - 1] == null); runners[base - 1] = id(pair[1].jsonPrimitive.content) }
-            val decoded = command(op,eventOwners,stored.takeIf { schedule })
+            val decoded = command(op,eventOwners,stored.takeIf { schedule }).withOperationDetails(op)
             val action = if (decoded.kind == "lineup") {
                 val wire = op.getValue("command").jsonObject.getValue("lineup").jsonObject.getValue("_0").jsonObject
                 val home = requireNotNull(decoded.homeSide)
