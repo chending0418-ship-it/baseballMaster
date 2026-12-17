@@ -67,6 +67,20 @@ internal class TeamBroadcastCoordinator(
         }
     }
 
+    /** Protect only the new IDs. An active, unrelated broadcast keeps its original selection. */
+    internal suspend fun protectMergedGames(ids: Set<String>) {
+        // A refresh can itself be reading Room. Do not wait on it inside the import transaction.
+        if (!lock.tryLock()) throw MergeBlocked("转播状态正在刷新，请稍后再试。")
+        try {
+            if (restoring || ids.any { it.equals(selection?.gameID, true) }) throw MergeBlocked("请先核对所选比赛的转播绑定。")
+            val protected = restoredGames + ids
+            check(preferences.edit().putStringSet("restored-games", protected).commit()) { "无法保存导入比赛的转播保护" }
+            restoredGames = protected
+        } finally {
+            lock.unlock()
+        }
+    }
+
     suspend fun clearBinding() = lock.withLock {
         restoring = true
         restoreReview = true

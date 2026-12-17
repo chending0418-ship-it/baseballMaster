@@ -173,6 +173,14 @@ internal object AppleExportPrototype {
         require(replay.canSave) { replay.conflict ?: "历史不能重放" }
         val replayed = requireNotNull(replay.game)
         val operationIndex = g.journal.mapIndexed { i,op -> op.id to i }.toMap()
+        // The embedded Android command is compared to the wire date to the millisecond.
+        // Subtract before converting to Double only for these snapshots, preserving legacy dates.
+        fun eventTime(id: String, ms: Long): Double {
+            val command = g.journal[operationIndex.getValue(id)].command
+            val typed = command.needsPlaySnapshot ||
+                scheduledWriter && command.kind in setOf("configure", "method", "activate", "tiebreak")
+            return if (typed) (ms - 978307200000L) / 1000.0 else date(ms)
+        }
         require(replayed.inning == g.inning && replayed.isTop == g.isTop && replayed.balls == g.balls && replayed.strikes == g.strikes && replayed.outs == g.outs && replayed.bases == g.bases && replayed.homeRunsByInning == g.homeRunsByInning && replayed.awayRunsByInning == g.awayRunsByInning && replayed.batting == g.batting && replayed.pitching == g.pitching && replayed.fielding == g.fielding && replayed.runnerPitcherIDs == g.runnerPitcherIDs) { "历史重放与当前比赛不一致" }
         val groups = AppearanceProjection.build(g)
         val groupID = groups.associate { it.id to generated("${g.id}/appearance/${it.id}") }
@@ -181,13 +189,13 @@ internal object AppleExportPrototype {
             put("id", groupID.getValue(a.id)); put("inning", a.inning); put("isTop", a.isTop); put("batterIDs", idArray(a.batterIDs)); put("completed", a.complete); put("interrupted", a.interrupted)
         }) } }
         val logs = buildJsonArray { g.entries.forEach { e -> add(buildJsonObject {
-            put("id", generated("${g.id}/log/${e.id}")); put("inning", e.inning); put("isTop", e.isTop); put("text", e.text); put("timestamp", date(e.at)); put("isIncomplete", e.incomplete)
+            put("id", generated("${g.id}/log/${e.id}")); put("inning", e.inning); put("isTop", e.isTop); put("text", e.text); put("timestamp", eventTime(e.id, e.at)); put("isIncomplete", e.incomplete)
         }) } }
         val events = buildJsonArray { g.entries.forEach { e ->
             val i = operationIndex.getValue(e.id)
             require(e.id == g.journal[i].id && (scheduledWriter || e.kind in listOf("pitch", "play", "runner", "hitByPitch", "intentionalWalk", "foulBunt", "endHalf", "skipTB", "finish", "suspend", "reopen", "pitcher", "batter", "pinchRunner", "fielder", "position")))
             add(buildJsonObject {
-                put("id", uid(e.id)); put("logEntryID", generated("${g.id}/log/${e.id}")); put("inning", e.inning); put("isTop", e.isTop); put("timestamp", date(e.at))
+                put("id", uid(e.id)); put("logEntryID", generated("${g.id}/log/${e.id}")); put("inning", e.inning); put("isTop", e.isTop); put("timestamp", eventTime(e.id, e.at))
                 val passedBall = e.decisions.firstNotNullOfOrNull { it.runnerDefense as? RunnerDefenseCredit.PassedBall }
                 val confirmedSteal = e.notation == "caughtStealing" && e.decisions.any { it.runnerDefense != null }
                 put("category", when (e.kind) { "pitch" -> "pitch"; "play" -> "battedBall"; "runner" -> if (confirmedSteal) "out" else "runner"; "hitByPitch", "intentionalWalk", "foulBunt" -> "pitch"; "pitcher", "batter", "pinchRunner", "fielder", "position", "lineup", "doubleSwitch" -> "substitution"; else -> "game" })
@@ -210,9 +218,9 @@ internal object AppleExportPrototype {
         val operations = buildJsonArray { g.journal.forEachIndexed { i, op -> add(buildJsonObject {
             val event = requireNotNull(states[i+1].entries.lastOrNull { it.id == op.id }) { "历史操作缺少对应事件" }
             val command = when {
-                !scheduledWriter -> historyCommand(op,event,states[i])
+                !scheduledWriter && !op.command.needsPlaySnapshot -> historyCommand(op,event,states[i])
                 op.command.kind == "scheduleSnapshot" -> buildJsonObject { put("unavailable",requireNotNull(op.command.scheduleSnapshot).fields) }
-                op.command.kind in setOf("configure","method","activate","tiebreak") -> {
+                op.command.kind in setOf("configure","method","activate","tiebreak") || op.command.needsPlaySnapshot -> {
                     // Swift's snapshot command preserves an action with no native Swift enum case.
                     // Store its typed Android input inside Data so a second handoff can replay it too.
                     fun wire(index: Int, includeCommand: Boolean): String {
@@ -230,7 +238,7 @@ internal object AppleExportPrototype {
                 else -> AppleHistoryCommandCodec.encodeAction(op.command, states[i], states[i+1], event.decisions,
                     events.firstOrNull { it.jsonObject["id"]?.jsonPrimitive?.content.equals(op.command.eventID,true) }?.jsonObject)
             }
-            put("id", uid(op.id)); put("command",command); put("context",context(states[i])); put("timestamp",date(op.command.at)); put("title",event.text)
+            put("id", uid(op.id)); put("command",command); put("context",context(states[i])); put("timestamp",eventTime(op.id, op.command.at)); put("title",event.text)
             val visible = op.id in visibleEvents
             put("eventIDs",idArray(if (visible) listOf(op.id) else emptyList()))
             put("logIDs",buildJsonArray { if (visible) add(generated("${g.id}/log/${op.id}")) })

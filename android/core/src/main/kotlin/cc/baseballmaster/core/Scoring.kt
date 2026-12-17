@@ -369,6 +369,14 @@ data class Command(
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val scheduleSnapshot: ScheduleSnapshot? = null,
+    // Decisions describe the initial result. Later actions belong to this same journal record.
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val followUps: List<PlayAction> = emptyList(),
+    // An explicitly attached pitch stays with the runner event after removing a later action.
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val includesPitch: Boolean = false,
 )
 
 @Serializable
@@ -423,14 +431,19 @@ data class PitchEntry(
     val runnerOwnersBefore: Map<String, String> = emptyMap(),
     val unearnedBefore: Set<String> = emptySet(),
     val automaticBefore: Set<String> = emptySet(),
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val followUps: List<PlayAction> = emptyList(),
 ) {
+    val requiresHistoryReview: Boolean
+        get() = catcherAttributionPending || followUps.any { it.pending }
     val catcherAttributionPending: Boolean
         get() = kind == "runner" && when (notation) {
             "caughtStealing", "CS" -> decisions.any { it.destination == -1 && it.runnerDefense == null }
             "passedBall", "PB" -> decisions.none { it.runnerDefense is RunnerDefenseCredit.PassedBall }
             else -> false
         }
-    val needsReview: Boolean get() = incomplete || catcherAttributionPending
+    val needsReview: Boolean get() = incomplete || requiresHistoryReview
 }
 
 @Serializable

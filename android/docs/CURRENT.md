@@ -1,9 +1,10 @@
 # 棒球比赛记录大师 · Android 当前入口
 
-更新于 2026-12-16。本文件是 Android 唯一现行状态入口。
+更新于 2026-12-17。本文件是 Android 唯一现行状态入口。
 
 | 项目 | 当前依据 |
 | --- | --- |
+| 0.9.0 开发中 | **候选 Build 36**，基于 [0.8.8](https://github.com/chending0418-ship-it/baseballMaster/pull/87) 的 `1725dc7`。已实现首批同球连续动作、先发投手与 DH 分选互换、Android 本机备份预览及安全新增。390 项 JVM 和 6 项 Android 12 手机模拟器测试通过。其余判例和双向迁移未完成。iOS 3.2.0 在独立对话开发和联调。[进度与对照样例](<plans/0.9.0 发布功能计划.md#android-090-progress>)。未发布。 |
 | 0.8.8 官网紧急修复 | **Build 35**。官网 0.8.7 覆盖升级、原始库留存、长记录读取和异常隔离已通过模拟器验证。已于北京时间 12 月 16 日 20:01 发布至[官网下载](https://baseballmaster.cc/scorekeeper#download)，实际故障设备待验证。[版本计划与安装包](<plans/0.8.8 发布功能计划.md>) |
 | 0.8.7 本地签名 | 2026-12-09 已出 Build 34 官网渠道 Release 签名包，从官网下载的 Build 33 覆盖升级后，比赛和球队数据逐行一致，原场次可续记。[产物及升级回执](releases/0.8.7-Build34-覆盖升级.md)。经生产跨端验收，此包已发布至官网。 |
 | 0.8.7 生产验收 | iOS 3.1.5 生成 1∶0 完赛报告，Android 0.8.7（34）普通队员在最终签名包直接打开 PDF。正文、18 名球员评价、快照和生成时间完全一致。[版本计划及证据](<plans/0.8.7 发布功能计划.md#website-build34>) |
@@ -16,7 +17,7 @@
 | 0.8.5 Build 30 球队赛程验收 | 球队赛程对照 iOS 3.1.3 Build 6，两端各自实际发布、改期、取消，并在另一端用普通成员核对。核心和应用 338 项通过。最终 APK、逐项截图与同库流畅度回执见 [Build 30 版本计划](<plans/0.8.5 发布功能计划.md#android-build30>)。 |
 | 0.8.5 Build 31 官网构建 | 新增在线分析三种范围和四路球队固定 OBS 源。关联球队开赛自动启用空闲来源，已有比赛需确认切换。347 项 JVM 测试通过，模拟器覆盖 Build 30 保留 48 场比赛和 2 支球队。[验收明细及双端实拍](<plans/0.8.5 发布功能计划.md#android-build31>)。 |
 | iOS 3.1.3 功能对齐 | [Android 三项服务接入清单](<plans/0.8.5 发布功能计划.md#ios313-services>)：球队赛程已在 Build 30 完成双向联调，Build 31 新增单场、全年与勾选场次在线分析，以及球队四路固定 OBS 浏览器源。[Build 31 联调及截图](<plans/0.8.5 发布功能计划.md#android-build31>)。 |
-| 平台边界 | 完整跨端互导及正式赛后归档上传仍由 [Android 总计划](plans/ANDROID-APK.md) 跟踪。0.8.3 的正式共享统计使用已有球队服务读取接口 |
+| 平台边界 | 双向备份和合并导入恢复开发，见 [0.9.0 计划](<plans/0.9.0 发布功能计划.md#ios320-04>)。正式赛后归档上传仍由 [Android 总计划](plans/ANDROID-APK.md) 跟踪。0.8.3 的正式共享统计使用已有球队服务读取接口 |
 | iOS／服务 | [iOS CURRENT](../../ios/docs/CURRENT.md)，共享服务由 iOS／服务工作区维护 |
 
 阶段一文档与契约归位已通过 [PR #49](https://github.com/chending0418-ship-it/baseballMaster/pull/49) 采用。历史归档记录保留在 [维护说明](../../docs/maintenance/2026-11-05-docs-contracts-stage1.md)。

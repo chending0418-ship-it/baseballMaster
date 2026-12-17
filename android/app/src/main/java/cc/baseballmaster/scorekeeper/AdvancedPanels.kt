@@ -267,7 +267,7 @@ private fun ReviewEditor(game: Game, busy: Boolean, close: () -> Unit, initialEv
                 .forEach { e ->
                     CardBlock {
                         Text("${e.inning}局${if(e.isTop)"上"else"下"} · ${e.text}")
-                        TextButton({ if (e.catcherAttributionPending) openHistory(e.id) else selected = e.id },
+                        TextButton({ if (e.requiresHistoryReview) openHistory(e.id) else selected = e.id },
                             Modifier.testTag("review-event-${e.id}")) { Text("复核记录") }
                     }
                 }

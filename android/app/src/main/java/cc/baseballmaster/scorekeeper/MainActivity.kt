@@ -589,6 +589,21 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         done()
     }
 
+    internal suspend fun previewDeviceMerge(bytes: ByteArray) = withContext(Dispatchers.IO) {
+        check(!recoveryRequired && !loading && skippedTeams + skippedGames == 0) { "请先核对本机资料" }
+        TeamArchiveRoomStore.checkLegacyForMerge(repository, getApplication())
+        repository.previewDeviceMerge(bytes, currentTeamID)
+    }
+
+    internal suspend fun mergeDeviceBackup(bytes: ByteArray, preview: DeviceMergePreview, selected: Set<String>) =
+        withContext(Dispatchers.IO) {
+            check(!recoveryRequired && !loading && skippedTeams + skippedGames == 0) { "请先核对本机资料" }
+            TeamArchiveRoomStore.checkLegacyForMerge(repository, getApplication())
+            live.checkMergeBindings(selected)
+            repository.mergeDeviceBackup(bytes, currentTeamID, preview, selected, getApplication<Application>().noBackupFilesDir,
+                protectBroadcasts = fixedBroadcast::protectMergedGames)
+        }
+
     internal suspend fun deviceBackupBytes(): ByteArray = withContext(Dispatchers.IO) {
         repository.migrateLegacyTeamArchives(getApplication())
         repository.exportDeviceBackup(currentTeamID)

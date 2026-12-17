@@ -6,7 +6,7 @@ object MatchFactory {
             scheduledSetupPending = true, ourTeamID = ourTeamID, createdAt = System.currentTimeMillis())
             .also { it.validate() }
 
-    /** Same default batting/defensive participation as iOS configuredParticipation. */
+    /** Initial suggestions only. Pregame confirmation saves the selected order and positions. */
     fun create(
         id: String,
         home: Team,
@@ -17,34 +17,37 @@ object MatchFactory {
         practice: Boolean = false,
         scheduleVenue: String? = null,
     ): Game {
-        require(home.players.size >= rules.fielders && away.players.size >= rules.fielders) {
+        val separateDh = rules.dhEnabled && !rules.twoWayEnabled
+        fun starters(team: Team): List<String> {
+            val players = if (separateDh) team.players.filterNot { it.archived } else team.players
+            return players.take(if (separateDh) 10 else rules.fielders).map { it.id }
+        }
+        val homeIDs = starters(home)
+        val awayIDs = starters(away)
+        if (separateDh) StartingDhLineup.rosterIssue(homeIDs.size, awayIDs.size)?.let { throw IllegalArgumentException(it) }
+        require(homeIDs.size >= rules.fielders && awayIDs.size >= rules.fielders) {
             "双方至少需要 ${rules.fielders} 名球员"
         }
-        fun positions(team: Team) =
-            team.players.take(rules.fielders).mapIndexed { i, p -> i + 1 to p.id }.toMap()
-        fun order(team: Team): List<String> {
-            val ids = team.players.take(rules.fielders).map { it.id }.toMutableList()
-            if (rules.dhEnabled && !rules.twoWayEnabled)
-                team.players.getOrNull(rules.fielders)?.let { ids[0] = it.id }
-            return ids
+        fun positions(ids: List<String>) = ids.take(rules.fielders).mapIndexed { i, id -> i + 1 to id }.toMap()
+        fun order(ids: List<String>) = if (separateDh) listOf(ids.last()) + ids.subList(1, 9) else ids
+        fun dh(ids: List<String>): String? = when {
+            separateDh -> ids.last()
+            rules.twoWayEnabled -> ids.first()
+            else -> null
         }
-        fun dh(team: Team): String? =
-            if (!rules.dhEnabled) null
-            else if (rules.twoWayEnabled) team.players.first().id
-            else team.players.getOrNull(rules.fielders)?.id
         return Game(
                 id,
                 home,
                 away,
                 rules,
-                homeOrder = order(home),
-                awayOrder = order(away),
-                homePositions = positions(home),
-                awayPositions = positions(away),
-                homePitcherID = home.players.first().id,
-                awayPitcherID = away.players.first().id,
-                homeDesignatedHitterID = dh(home),
-                awayDesignatedHitterID = dh(away),
+                homeOrder = order(homeIDs),
+                awayOrder = order(awayIDs),
+                homePositions = positions(homeIDs),
+                awayPositions = positions(awayIDs),
+                homePitcherID = homeIDs.first(),
+                awayPitcherID = awayIDs.first(),
+                homeDesignatedHitterID = dh(homeIDs),
+                awayDesignatedHitterID = dh(awayIDs),
                 homeRunsByInning = List(rules.innings) { 0 },
                 awayRunsByInning = List(rules.innings) { 0 },
                 ourTeamID = ourTeamID,

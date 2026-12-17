@@ -134,7 +134,8 @@ internal object AppleReplayPrototype {
                 val snapshot = AppleWireJson.parse(Base64.getDecoder().decode(fields.text("_2"))).jsonObject
                 val input = snapshot["androidScheduleCommand"]
                 if (input != null) GameJson.decodeFromJsonElement<Command>(input).also {
-                    require(it.kind in setOf("configure","method","activate","tiebreak") && it.at == at)
+                    require((it.kind in setOf("configure","method","activate","tiebreak") ||
+                        it.kind in setOf("play", "runner") && it.needsPlaySnapshot) && it.at == at)
                 } else {
                     val source = requireNotNull(stored) { "此历史快照需要完整交接档案" }
                     val before = AppleWireJson.parse(Base64.getDecoder().decode(fields.text("_1"))).jsonObject

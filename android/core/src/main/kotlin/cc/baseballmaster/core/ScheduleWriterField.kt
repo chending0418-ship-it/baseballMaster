@@ -16,9 +16,13 @@ internal fun lineupCommand(value: JsonObject, old: Team, oldOrder: List<String>,
     require(byID.size == players.size && byID.keys.containsAll(prior.keys))
     val positions = value.ids("fieldingIDs").associateBy { byID.getValue(it).position }
     val order = value.ids("battingIDs")
+    // A pregame P/DH swap may also move the DH to a different batting slot.
+    // Only infer same-slot replacements. The engine still validates all in-game changes.
+    val dh = value.uuid("dhID")
     val replacements = oldOrder.filter { it !in order }.associateWith { order[oldOrder.indexOf(it)] }
+        .filterValues { incoming -> dh == null || dh in positions.values || incoming !in oldOrder }
     return Command("lineup", homeSide = value.getValue("isHome").jsonPrimitive.boolean,
-        order = order, positions = positions, playerID = value.uuid("anchorID"), designatedHitterID = value.uuid("dhID"),
+        order = order, positions = positions, playerID = value.uuid("anchorID"), designatedHitterID = dh,
         lineupReplacements = replacements, benchAdditions = players.filter { it.id !in prior },
         playerUpdates = players.mapNotNull { p -> prior[p.id]?.let { oldPlayer ->
             oldPlayer.copy(name=p.name, englishName=p.englishName, chineseName=p.chineseName,

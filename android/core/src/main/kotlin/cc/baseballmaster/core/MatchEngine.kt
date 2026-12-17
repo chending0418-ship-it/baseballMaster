@@ -161,9 +161,10 @@ object MatchEngine {
     }
 
     fun needsTiming(game: Game, command: Command): Boolean {
-        val ds = command.decisions ?: return false
+        val ds = command.finalDecisions()
         if (game.outs + ds.count { it.destination == -1 } < 3 || ds.none { it.destination == 4 })
             return false
+        if (command.followUps.any { it.kind == ActionKind.tagOut }) return true
         return when (command.kind) {
             "play",
             "illegal" ->
@@ -339,6 +340,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
     }
 
     fun run(): Game {
+        c.validateActions(g)
         if (c.kind == "scheduleSnapshot") return requireNotNull(c.scheduleSnapshot).replay(g,c,id)
         require(c.kind == "lineup" || c.benchAdditions.isEmpty() && !c.matchOnlyProfiles && c.playerUpdates.isNullOrEmpty() && c.lineupReplacements.isNullOrEmpty()) { "球员资料和替补映射只能随阵容保存" }
         require(c.runnerErrorResponsibility == null || c.kind == "runner" && c.runnerKind == "defensiveErrorAdvance") {
@@ -460,6 +462,11 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             }
             "runner" -> {
                 start()
+                if (c.hasRunnerPitch) {
+                    require(g.rules.mode == GameMode.standard && c.pitch != PitchAction.foul) { "请核对原投球" }
+                    pitch(requireNotNull(c.pitch), true)
+                    require(notation in setOf("B", "C", "S")) { "结束打席的投球不能直接补入跑垒" }
+                }
                 runner(c.runnerKind ?: error("请选择跑垒事件"))
             }
             "illegal" -> {
@@ -675,7 +682,8 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             c.kind in listOf("pitch", "play", "hitByPitch", "foulBunt", "droppedThirdStrike") ||
                 (c.kind == "illegal" && c.wasThrown) ||
                 c.kind == "runner" &&
-                    c.runnerKind in listOf("wildPitch", "passedBall", "uncertainLooseBall")
+                    (c.runnerKind in listOf("wildPitch", "passedBall", "uncertainLooseBall") ||
+                        c.hasRunnerPitch)
         )
             g.openingPitchRecorded = true
         if (
@@ -707,6 +715,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             runnerOwnersBefore = ownersBefore,
             unearnedBefore = unearnedBefore,
             automaticBefore = automaticBefore,
+            followUps = c.followUps,
         )
         if (g.rules.mode != GameMode.coachPitch)
             g.includeMoundAppearance(entry.moundAppearance(c, alreadyPlaying))
@@ -889,6 +898,10 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
 
     private fun credit(res: Pair<List<String>, Int>, earned: Boolean) {
         val scorers = res.first
+        // An error that brought a runner home affects this run only. Do not permanently
+        // mark a hit runner unearned just because they moved an extra base on an error.
+        val errorRuns = c.followUps.filter { it.kind.isError }.flatMap { it.legs }
+            .filter { it.to == 4 }.map { it.origin }.toSet()
         if (g.isTop) {
             g.awayRuns += scorers.size
             g.awayRunsByInning = addInning(g.awayRunsByInning, scorers.size)
@@ -900,7 +913,8 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             bat(pid).runs++
             pit(g.runnerPitcherIDs[pid] ?: oldPitcher.id).apply {
                 runs++
-                if (earned && pid !in g.unearnedRunnerIDs && pid !in g.automaticRunnerIDs)
+                if (earned && pid !in g.unearnedRunnerIDs && pid !in g.automaticRunnerIDs &&
+                    c.decisions.orEmpty().none { it.playerID == pid && it.origin in errorRuns })
                     earnedRuns++
             }
         }
@@ -915,8 +929,9 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
 
     private fun play(o: Outcome) {
         c.observation?.validate(g.rules)
-        val ds = c.decisions ?: MatchEngine.suggested(g, o)
-        validate(ds, true)
+        val initial = c.decisions ?: MatchEngine.suggested(g, o)
+        validate(initial, true)
+        val ds = if (c.followUps.isEmpty()) initial else c.finalDecisions().also { validate(it, true) }
         require(!(g.rules.mode == GameMode.slowPitch && o == Outcome.sacrificeBunt)) { "成人慢垒不适用触击" }
         when (o) {
             Outcome.infieldFly ->
@@ -984,7 +999,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             }
         }
         val thirds = g.outs + ds.count { it.destination == -1 } >= 3
-        val timing =
+        val timing = if (c.followUps.isNotEmpty()) MatchEngine.needsTiming(g, c) else
             thirds &&
                 ds.any { it.destination == 4 } &&
                 (if (obs?.fielding != null)
@@ -1026,7 +1041,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                 }
         if (
             thirds &&
-                ((g.outs == 2 && ds.any { it.origin == 0 && it.destination == -1 }) ||
+                ((g.outs == 2 && initial.any { it.origin == 0 && it.destination == -1 }) ||
                     (obs?.fielding == null &&
                         o in
                             listOf(
@@ -1036,20 +1051,21 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                                 Outcome.triplePlay,
                                 Outcome.pendingOut,
                             ))) ||
-                (o == Outcome.runnerTagOut || obs?.fielding != null) && c.timingRunCounts == false
+                (o == Outcome.runnerTagOut || obs?.fielding != null || timing) && c.timingRunCounts == false
         )
             res = emptyList<String>() to res.second
         if (o !in listOf(Outcome.error, Outcome.pendingOut, Outcome.pending, Outcome.other))
             b.runsBattedIn +=
                 res.first.count { pid ->
-                    ds.first { it.playerID == pid }.cause !in
-                        listOf("relay", "error", "award", "pending")
+                    val move = initial.first { it.playerID == pid }
+                    move.destination == 4 && move.cause !in listOf("relay", "error", "award", "pending")
                 }
         credit(res, o !in listOf(Outcome.error, Outcome.pendingOut, Outcome.pending))
+        val initialOuts = initial.count { it.destination == -1 }
         val defense =
             obs?.fielding?.let { main ->
-                val extra = ds.filter { it.destination == -1 && it.fielding?.status == "recorded" }
-                val mainOuts = (res.second - extra.size).coerceAtLeast(0)
+                val extra = initial.filter { it.destination == -1 && it.fielding?.status == "recorded" }
+                val mainOuts = (initialOuts - extra.size).coerceAtLeast(0)
                 val catch =
                     o in
                         listOf(
@@ -1072,7 +1088,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
                         (assists + extra.flatMap { it.fielding!!.route.dropLast(1) }).distinct(),
                 )
             } ?: c.fielding
-        defensive(defense, o, res.second)
+        defensive(defense, o, initialOuts)
         if (o == Outcome.error && obs?.fielding != null && defense?.errorPosition == null) {
             if (g.isTop) g.homeErrors++ else g.awayErrors++
         }
@@ -1094,6 +1110,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             o in listOf(Outcome.other, Outcome.pendingOut, Outcome.pending) ||
                 obs?.fielding?.status == "pending" ||
                 ds.any { it.cause == "pending" || it.fielding?.status == "pending" }
+        followUps(res.first)
         walkOff()
         advance()
         registerOuts(res.second)
@@ -1133,6 +1150,21 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         }
     }
 
+    private fun followUps(scorers: List<String>) {
+        if (c.followUps.isEmpty()) return
+        for (action in c.followUps) {
+            if (action.kind.isError) {
+                if (g.isTop) g.homeErrors++ else g.awayErrors++
+                action.errorPosition?.let { field(g.fieldingPositions.getValue(it)).errors++ }
+                if (action.pending) incomplete = true
+            } else if (action.kind == ActionKind.tagOut) {
+                field(g.fieldingPositions.getValue(action.route.last())).putouts++
+                action.route.dropLast(1).distinct().forEach { field(g.fieldingPositions.getValue(it)).assists++ }
+            }
+        }
+        title += " · " + c.followUpText(g, participants, scorers)
+    }
+
     private fun runner(kind: String) {
         require(ScoringOptions.runnerAllowed(g.rules.mode, kind)) { "此模式不适用该跑垒事件" }
         val stolen = listOf("stolenBase", "doubleSteal", "delayedSteal")
@@ -1162,9 +1194,12 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         ) {
             "此模式不适用该跑垒事件"
         }
-        val ds = c.decisions ?: MatchEngine.suggestedRunner(g, kind)
-        require(ds.isNotEmpty()) { "没有跑者变化" }
-        validate(ds, false)
+        val initial = c.decisions ?: MatchEngine.suggestedRunner(g, kind)
+        require(initial.isNotEmpty()) { "没有跑者变化" }
+        validate(initial, false)
+        val ds = if (c.followUps.isEmpty()) initial else c.finalDecisions().also { validate(it, false) }
+        if (c.followUps.isNotEmpty() && MatchEngine.needsTiming(g, c))
+            require(c.timingRunCounts != null) { "请确认得分与第三出局的先后" }
         val responsibility = c.runnerErrorResponsibility
         val errorFielder = responsibility?.fielderID?.let { id ->
             requireNotNull(participants.firstOrNull { it.playerID == id }) { "请选择当时在场的失误责任人" }
@@ -1179,9 +1214,9 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         if ((kind == "forceOut" && g.outs + res.second >= 3) || c.timingRunCounts == false)
             res = emptyList<String>() to res.second
         if (kind in stolen)
-            ds.filter { it.destination != 0 && it.destination != -1 }
+            initial.filter { it.destination != 0 && it.destination != -1 }
                 .forEach { bat(it.playerID).stolenBases++ }
-        val catcherSummary = runnerDefense(kind, ds)
+        val catcherSummary = runnerDefense(kind, initial)
         if (kind == "caughtStealing")
             ds.filter { it.destination == -1 || it.runnerDefense is RunnerDefenseCredit.CaughtStealing }
                 .forEach { bat(it.playerID).caughtStealing++ }
@@ -1194,6 +1229,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         decisions = ds
         notation = kind
         title = ScoringOptions.runnerEvents.getValue(kind)
+        if (c.hasRunnerPitch) title = "${c.pitch!!.title} · $title"
         if (catcherSummary.isNotEmpty()) title += " · " + catcherSummary.joinToString("；")
         if (errorFielder != null) {
             val position = ScoringOptions.positions[errorFielder.position - 1]
@@ -1207,7 +1243,9 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
             else -> false
         }
         if (catcherPending) title += " · 守备归属待确认"
-        incomplete = catcherPending || kind == "uncertainLooseBall" || kind == "defensiveErrorAdvance" && errorFielder == null
+        incomplete = catcherPending || kind == "uncertainLooseBall" ||
+            kind == "defensiveErrorAdvance" && errorFielder == null && c.followUps.isEmpty()
+        followUps(res.first)
         walkOff()
         registerOuts(res.second)
     }
@@ -1749,7 +1787,7 @@ internal class Session(val g: Game, val c: Command, val id: String, private val 
         val index = g.entries.indexOfFirst { it.id == c.eventID && it.incomplete }
         require(index >= 0 && c.text.isNotBlank()) { "请选择待确认事件并填写复核说明" }
         val event = g.entries[index]
-        require(!event.catcherAttributionPending) { "请从历史纠错核对当时的捕手及守备归属" }
+        require(!event.requiresHistoryReview) { "请从历史纠错核对当时的捕手及守备归属" }
         val resolved = c.outcome
         if (event.outcome in listOf(Outcome.pending, Outcome.pendingOut, Outcome.other)) {
             require(

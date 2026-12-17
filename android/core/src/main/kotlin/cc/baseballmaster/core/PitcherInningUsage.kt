@@ -13,7 +13,7 @@ internal fun PitchEntry.moundAppearance(command: Command?, alreadyPlaying: Boole
     val actuallyPitched = when (kind) {
         in physicalPitchKinds -> true
         "illegal" -> command?.wasThrown == true
-        "runner" -> notation in loosePitches
+        "runner" -> notation in loosePitches || command?.hasRunnerPitch == true
         else -> false
     }
     return if (actuallyPitched) before else null

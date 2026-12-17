@@ -85,6 +85,15 @@ internal class TeamArchiveRoomStore(context: Context) : AutoCloseable {
                 output.write(buffer, 0, n)
             }
         }
+        /** Merge preview is read-only. The ordinary backup path can first migrate any old archives. */
+        suspend fun checkLegacyForMerge(repository: GameRepository, context: Context) {
+            if (!File(context.filesDir, "team-archives").exists()) return
+            val old = legacyStore(context).list()
+            val saved = repository.teamArchiveRows().mapTo(hashSetOf()) { it.id }
+            if (old.unreadableCount != 0 || old.items.any { it.id !in saved })
+                throw MergeBlocked("有旧球队档案尚未纳入本机备份，请先使用「备份本机」核对并保存。")
+        }
+
         suspend fun migrateLegacy(repository: GameRepository, context: Context) = repository.migrateLegacyTeamArchives(legacyStore(context))
     }
 }

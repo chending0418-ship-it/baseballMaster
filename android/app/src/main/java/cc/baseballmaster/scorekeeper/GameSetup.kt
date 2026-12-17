@@ -164,6 +164,16 @@ internal fun NewGameDialog(
             }
         }
     }
+    val dhRosterIssue = if (!basicSchedule && rules?.dhEnabled == true && !rules.twoWayEnabled) {
+        fun Team.activeCount() = players.count { !it.archived }
+        if (recordType == "spectator") {
+            StartingDhLineup.rosterIssue(spectatorHome?.activeCount(), spectatorAway?.activeCount())
+        } else {
+            val ours = own?.activeCount()
+            val theirs = previous?.activeCount() ?: roster.takeIf { it.isNotBlank() }?.lineSequence()?.count { it.isNotBlank() }
+            if (ownHome) StartingDhLineup.rosterIssue(ours, theirs) else StartingDhLineup.rosterIssue(theirs, ours)
+        }
+    } else null
     val ready = (if(recordType == "spectator") spectatorAway != null && spectatorHome != null && spectatorAway.id != spectatorHome.id
          else own != null && (previous != null || opponentName.isNotBlank() && (basicSchedule || roster.isNotBlank()))) &&
         (basicSchedule || rules != null) &&
@@ -213,7 +223,7 @@ internal fun NewGameDialog(
     ProductPage(
         title = if(initialSchedule == null) "新比赛" else "赛前设置",
         busy = busy || sourceBusy,
-        actionEnabled = ready,
+        actionEnabled = ready && dhRosterIssue == null,
         actionTag = if (canPublishNow) "publish-team-schedule" else "start-game",
         actionLabel = when {
             canPublishNow -> "发布到球队赛程"
@@ -223,7 +233,9 @@ internal fun NewGameDialog(
         onBack = dismiss,
         modal = false,
         onAction = { submit(canPublishNow) },
-        actionSummary = if (canPublishNow) {
+        actionSummary = if (dhRosterIssue != null) {
+            { Text(dhRosterIssue, Modifier.testTag("setup-dh-roster-issue"), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+        } else if (canPublishNow) {
             {
                 OutlinedButton({ submit(false) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("start-game"),
                     enabled = ready && !busy && !sourceBusy, shape = MaterialTheme.shapes.medium) {

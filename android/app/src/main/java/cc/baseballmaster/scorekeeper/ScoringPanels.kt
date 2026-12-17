@@ -279,7 +279,7 @@ internal fun ScoringPanels(game: Game, model: ScorekeeperViewModel, requestedPan
         when {
             directHistoryID != null -> HistoryEditor(game, model, close, initialEventID = directHistoryID)
             directReviewID != null -> {
-                if (game.entries.any { it.id == directReviewID && it.catcherAttributionPending }) {
+                if (game.entries.any { it.id == directReviewID && it.requiresHistoryReview }) {
                     HistoryEditor(game, model, close, initialEventID = directReviewID)
                 } else {
                     AdvancedPanel(game, model, close, initialPage = "review", initialEventID = directReviewID,
@@ -292,7 +292,9 @@ internal fun ScoringPanels(game: Game, model: ScorekeeperViewModel, requestedPan
                 game.ruleNotices(System.currentTimeMillis()).forEach { notice -> CardBlock { Text(notice, fontSize = 14.sp) } }
             }
             "play" -> PlayEditor(snapshot, model.busy, close, onNeedsCorrection = { panel = "correction" }, save = save)
-            "runner" -> ProductRunnerEditor(snapshot, model.busy, close, save = save)
+            "runner" -> ProductRunnerEditor(snapshot, model.busy, close, replacePrevious = { replacement ->
+                model.correct(snapshot.cursor - 1, replacement, "补入上一球的跑垒和传接", baseRevision = snapshot.revision, done = close)
+            }, save = save)
             "amend-observation" -> {
                 val index = snapshot.journal.take(snapshot.cursor).indexOfLast { it.command.kind == "play" }
                 if (index >= 0) {
@@ -1357,8 +1359,8 @@ private fun HistoryResponsibilityEditor(
             )
         },
     ) {
-        if (record.command.runnerErrorResponsibility != null) {
-            Text("这球已计一次球队失误。修改责任人请返回后选择「编辑」。", fontSize = 12.sp)
+        if (record.command.runnerErrorResponsibility != null || record.command.followUps.any { it.kind.isError }) {
+            Text("这球已计入球队失误。修改责任人请返回后选择「编辑」。", fontSize = 12.sp)
         } else {
             Text("补记失误不会增加打席或投球；责任未确认时标记统计可能不完整。", fontSize = 12.sp)
             before.fieldingTeam.players

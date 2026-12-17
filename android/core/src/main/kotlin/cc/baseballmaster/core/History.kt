@@ -390,7 +390,8 @@ object History {
                 val recordsReceiverError = original.decisions.orEmpty().any {
                     it.advancesFromBase && it.runnerDefense is RunnerDefenseCredit.CaughtStealing
                 }
-                require((original.runnerErrorResponsibility == null && !recordsReceiverError) || record.additionalErrors.isEmpty()) {
+                require((original.runnerErrorResponsibility == null && !recordsReceiverError &&
+                    original.followUps.none { it.kind.isError }) || record.additionalErrors.isEmpty()) {
                     "这球已有补记失误。请先清除补记，再确认这次跑垒失误的责任人"
                 }
                 val beforeCancel =

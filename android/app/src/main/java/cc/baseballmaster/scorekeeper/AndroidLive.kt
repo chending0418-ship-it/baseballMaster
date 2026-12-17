@@ -45,5 +45,15 @@ internal class AndroidLive(context: Context,private val local: GameRepository,pr
     fun start(game: Game) {scope.launch {mutex.withLock {execute {coordinator.start(game)}};requestSync()}}
     fun close(id: String) {scope.launch {mutex.withLock {execute {coordinator.close(id)}};requestSync()}}
     fun retry(id: String) {scope.launch {mutex.withLock {execute {coordinator.retry(id)}};requestSync()}}
+    // Merging must never reuse a surviving credential, or close another game's broadcast.
+    internal suspend fun checkMergeBindings(ids: Set<String>) = mutex.withLock {
+        checkNoLiveBinding(coordinator.bindings(), ids)
+    }
+
     suspend fun prepareForRestore() = withContext(Dispatchers.IO) {coordinator.prepareForRestore()}
+}
+
+internal fun checkNoLiveBinding(bindings: List<LiveBinding>, ids: Set<String>) {
+    val selected = ids.mapTo(hashSetOf()) { it.lowercase() }
+    if (bindings.any { it.gameID.lowercase() in selected }) throw MergeBlocked("所选比赛仍有直播绑定，请核对后再导入。")
 }
