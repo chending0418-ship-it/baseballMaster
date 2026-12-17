@@ -52,6 +52,10 @@ enum BackupGameVersion {
         let to = later.count > earlier.count ? later[earlier.count].previousJournal : right
         guard sameOpening(from, to) else { return .conflict }
         if earlier.count == later.count && from.operations == to.operations {
+            // Room updates the row timestamp on a restore even when no
+            // scoring or roster data changed. Ignore that write time only
+            // after proving the opening, revision chain and operations match.
+            y.updatedAt = x.updatedAt
             // Checkpoint dictionaries may be serialized in a different order.
             x.state.historyJournal = nil
             y.state.historyJournal = nil
@@ -66,6 +70,26 @@ enum BackupGameVersion {
 
     @MainActor
     static func validateIncoming(_ game: StoredGame) throws {
+        _ = try validatedHalf(game, reconstructing: false)
+    }
+
+    // A partner can replay the rules without storing Swift's derived half-inning
+    // cache. Restore only that cache after matching the score, credits and events.
+    @MainActor
+    static func restoringHalf(_ game: StoredGame) throws -> StoredGame {
+        guard game.status != .scheduled, let journal = game.state.historyJournal, !journal.legacyPrefix,
+              journal.operations.last?.earnedRunVersion == 1 else { return game }
+        if game.state.earnedRunHalf != nil {
+            try validateIncoming(game)
+            return game
+        }
+        var result = game
+        result.state.earnedRunHalf = try validatedHalf(game, reconstructing: true)
+        return result
+    }
+
+    @MainActor
+    private static func validatedHalf(_ game: StoredGame, reconstructing: Bool) throws -> EarnedRunHalf? {
         let state = game.state
         let invalid = LocalDataError.invalid("逐球回放与比赛记录不符，本机资料未修改。")
         guard validChain(state), (0..<(Int.max - 1)).contains(game.revision ?? 0) else { throw invalid }
@@ -74,7 +98,7 @@ enum BackupGameVersion {
                   state.batting.isEmpty, state.pitching.isEmpty, state.fielding.isEmpty, state.baseRunners.isEmpty,
                   state.homeScore == 0, state.awayScore == 0, state.inning == 1, state.isTop, state.outs == 0,
                   state.balls == game.rules.startingBalls, state.strikes == game.rules.startingStrikes else { throw invalid }
-            return
+            return nil
         }
         guard game.status != .scheduled else { throw invalid }
         for segment in (state.correctionRevisions ?? []).map(\.previousJournal) + [journal] {
@@ -83,7 +107,7 @@ enum BackupGameVersion {
             opening.state = start
             opening.status = .ongoing
             try LocalBackup.validate(.init(teams: [], currentTeamID: nil, seasons: [], playerGameRecords: [], games: [opening]))
-            guard !segment.legacyPrefix, (start.scoringEvents ?? []).isEmpty,
+            guard !segment.legacyPrefix, (start.scoringEvents ?? []).isEmpty, start.earnedRunHalf == nil,
                   start.homeBattingOrderIDs.indices.contains(start.homeBatterIndex),
                   start.awayBattingOrderIDs.indices.contains(start.awayBatterIndex) else { throw invalid }
         }
@@ -100,7 +124,8 @@ enum BackupGameVersion {
                   event.primaryPlayerID == actual.primaryPlayerID, event.secondaryPlayerID == actual.secondaryPlayerID,
                   event.plateAppearanceBatterID == actual.plateAppearanceBatterID,
                   event.resolvedOutcome == actual.resolvedOutcome, event.runnerMovements == actual.runnerMovements,
-                  (event.followUps ?? []) == (actual.followUps ?? []), event.runnerPitch == actual.runnerPitch else { throw invalid }
+                  (event.followUps ?? []) == (actual.followUps ?? []), event.runnerPitch == actual.runnerPitch,
+                  event.playRuling == actual.playRuling else { throw invalid }
         }
         guard result.conflict == nil, replay.historyScoreEquivalent(to: state),
               replay.homeDesignatedHitterID == state.homeDesignatedHitterID,
@@ -108,11 +133,13 @@ enum BackupGameVersion {
               replay.homeFieldingPlayerIDs == state.homeFieldingPlayerIDs,
               replay.awayFieldingPlayerIDs == state.awayFieldingPlayerIDs,
               replay.runnerPitcherIDs == state.runnerPitcherIDs,
+              reconstructing || replay.earnedRunHalf == state.earnedRunHalf,
               Set(replay.unearnedRunnerIDs ?? []) == Set(state.unearnedRunnerIDs ?? []),
               replay.walkResponsiblePitcherID == state.walkResponsiblePitcherID,
               replay.strikeoutResponsibleBatterID == state.strikeoutResponsibleBatterID,
               replay.homeTeam == state.homeTeam, replay.awayTeam == state.awayTeam,
               replay.pendingDecision == state.pendingDecision,
               replay.plateAppearancePitchCount == state.plateAppearancePitchCount else { throw invalid }
+        return replay.earnedRunHalf
     }
 }

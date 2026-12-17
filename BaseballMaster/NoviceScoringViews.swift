@@ -104,13 +104,21 @@ struct ObservationCause: Identifiable {
             case .third: .triple
             default: .single
             }
-            return [
+            var values = [
                 ObservationCause(title: "正常打上垒", detail: "守备没有明显失误", outcome: hit, asksForFielder: false),
                 ObservationCause(title: "守备没处理好", detail: "漏接、漏传或传球失误", outcome: .error, asksForFielder: true),
                 ObservationCause(title: "杀了其他跑者", detail: "守备选择让打者上垒", outcome: .fieldersChoice, asksForFielder: true),
                 ObservationCause(title: "触杀其他跑者", detail: "打者安全，其他跑者被触杀", outcome: .runnerTagOut, asksForFielder: true),
                 ObservationCause(title: "我不确定", detail: "先保存垒况，赛后再确认", outcome: .pending, asksForFielder: false)
             ]
+
+            if arrival == .first && hasRunners && outs < 2 {
+                values.append(ObservationCause(title: "触击后失误上垒", detail: "牺牲触击成立，打者本应出局", outcome: .sacrificeBunt, asksForFielder: false))
+                if hasRunnerOnThird {
+                    values.append(ObservationCause(title: "高飞球漏接，跑者得分", detail: "即使接住也能合法得分，保留牺牲高飞", outcome: .sacrificeFly, asksForFielder: false))
+                }
+            }
+            return values
 
         case .score:
             return [
@@ -188,6 +196,7 @@ struct BattedBallObservationSheet: View {
 struct BattedBallCauseSheet: View {
     let arrival: BatterArrival
     var allowsBunting = true
+    var allowsBattingRulings = true
     let hasRunners: Bool
     let hasRunnerOnThird: Bool
     let hasRunnersOnFirstAndSecond: Bool
@@ -195,6 +204,7 @@ struct BattedBallCauseSheet: View {
     let onBack: () -> Void
     let onSelect: (ObservationCause) -> Void
     var onContinuation: ((PlayOutcome) -> Void)?
+    var onReviewHit: ((PlayOutcome) -> Void)? = nil
 
     var body: some View {
         NavigationStack {
@@ -221,13 +231,33 @@ struct BattedBallCauseSheet: View {
                     if let onContinuation {
                         hitContinuation(onContinuation)
                     }
+                    if allowsBattingRulings, !hasRunners, arrival != .out, let onReviewHit {
+                        if arrival == .first {
+                            Button("一垒安打后传球出界或判罚") { onReviewHit(.single) }
+                                .buttonStyle(SecondaryButtonStyle())
+                                .accessibilityIdentifier("hit-ruling-review")
+                        } else {
+                            Menu {
+                                Button("一垒安打") { onReviewHit(.single) }
+                                Button("二垒安打") { onReviewHit(.double) }
+                                if arrival != .second { Button("三垒安打") { onReviewHit(.triple) } }
+                            } label: {
+                                Label("安打后传球出界或判罚", systemImage: "chevron.down")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .accessibilityIdentifier("hit-ruling-review")
+                        }
+                    }
                     ForEach(ObservationCause.options(
                         for: arrival,
                         hasRunners: hasRunners,
                         hasRunnerOnThird: hasRunnerOnThird,
                         hasRunnersOnFirstAndSecond: hasRunnersOnFirstAndSecond,
                         outs: outs
-                    ).filter { allowsBunting || $0.outcome != .sacrificeBunt }) { cause in
+                    ).filter {
+                        (allowsBunting || $0.outcome != .sacrificeBunt)
+                            && (allowsBattingRulings || arrival != .first || ![.sacrificeBunt, .sacrificeFly].contains($0.outcome))
+                    }) { cause in
                         Button {
                             onSelect(cause)
                         } label: {
@@ -320,6 +350,7 @@ struct RunnerEventFlowSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: GameStore
     @State private var selectedKind: RunnerEventKind?
+    @State private var pitchRulingEntry: PitchRulingEntry?
     @State private var pendingTimingDecisions: [RunnerDecision]?
     @State private var errorResponsibility: RunnerErrorResponsibility?
     @State private var followUps: [PlayAction] = []
@@ -328,7 +359,9 @@ struct RunnerEventFlowSheet: View {
 
     var body: some View {
         Group {
-            if let selectedKind, let pendingTimingDecisions {
+            if let pitchRulingEntry {
+                PitchRulingSheet(pitchRulingEntry, store: store)
+            } else if let selectedKind, let pendingTimingDecisions {
                 let final = PlayAction.finalDecisions(pendingTimingDecisions, followUps: followUps)
                 ThirdOutTimingSheet(title: selectedKind.shortTitle, final: final) { runCounts, count in
                     save(selectedKind, decisions: RunnerDecision.timed(pendingTimingDecisions, final: final, first: count), timing: runCounts)
@@ -371,7 +404,7 @@ struct RunnerEventFlowSheet: View {
     }
 
     private func save(_ kind: RunnerEventKind, decisions: [RunnerDecision], timing: Bool? = nil) {
-        let pitch = followUps.isEmpty ? .independent : pitchEntry
+        let pitch = followUps.isEmpty && !kind.acceptsSamePitch ? .independent : pitchEntry
         if pitch.amendsLast, store.game.scoringEvents?.last?.id != precedingEventID {
             store.actionErrorMessage = "上一球已变化，请退出后重新选择要补入的投球。"
             return
@@ -381,6 +414,24 @@ struct RunnerEventFlowSheet: View {
                                    followUps: followUps, runnerPitch: pitch.pitch, amendLastPitch: pitch.amendsLast) {
             dismiss()
         }
+    }
+
+    private func eventButton(title: String, detail: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(BMTheme.navy)
+                Spacer()
+                if let detail {
+                    Text(detail).font(.system(size: 11, weight: .bold)).foregroundStyle(BMTheme.green)
+                }
+                Image(systemName: "chevron.right").foregroundStyle(BMTheme.secondaryText)
+            }
+            .padding(.horizontal, 15)
+            .frame(minHeight: 54)
+            .background(BMTheme.surface, in: RoundedRectangle(cornerRadius: 13))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("runner-event-\(detail ?? title)")
     }
 
     private var runnerEventMenu: some View {
@@ -408,28 +459,18 @@ struct RunnerEventFlowSheet: View {
                                     .font(.system(size: 13, weight: .black))
                                     .foregroundStyle(BMTheme.secondaryText)
                                 ForEach(store.allowedRunnerEvents.filter { $0.group == group }) { kind in
-                            Button {
-                                precedingEventID = store.game.scoringEvents?.last?.id
-                                selectedKind = kind
-                            } label: {
-                                HStack {
-                                    Text(kind.title)
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundStyle(BMTheme.navy)
-                                    Spacer()
-                                    Text(kind.shortTitle)
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(BMTheme.green)
-                                    Image(systemName: "chevron.right")
-                                        .foregroundStyle(BMTheme.secondaryText)
+                                    eventButton(title: kind.title, detail: kind.shortTitle) {
+                                        precedingEventID = store.game.scoringEvents?.last?.id
+                                        selectedKind = kind
+                                    }
                                 }
-                                .padding(.horizontal, 15)
-                                .frame(minHeight: 54)
-                                .background(BMTheme.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: 13))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("runner-event-\(kind.shortTitle)")
+                                if !store.isCoachPitch && !store.isSlowPitch {
+                                    let entry: PitchRulingEntry = switch group {
+                                    case .advance: .indifference
+                                    case .looseBall: .looseBall
+                                    case .out: .rundown
+                                    }
+                                    eventButton(title: entry.title) { pitchRulingEntry = entry }
                                 }
                             }
                         }
@@ -710,7 +751,7 @@ struct SpecialEventSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: GameStore
     let onRequestCorrection: () -> Void
-    @State private var resolvingDroppedThirdStrike = false
+    @State private var pitchRulingEntry: PitchRulingEntry?
     @State private var choosingViolationCategory = false
     @State private var selectedViolationCategory: ViolationCategory?
     @State private var resolvingViolation: ViolationKind?
@@ -734,17 +775,8 @@ struct SpecialEventSheet: View {
                     }
                 }
                 .id(resolvingViolation.id)
-            } else if resolvingDroppedThirdStrike {
-                RunnerResolutionSheet(
-                    decisions: store.droppedThirdStrikeDecisions(),
-                    availableDestinations: store.availableDestinations,
-                    title: "三振后球没接住",
-                    confirmTitle: "确认这次三振"
-                ) { decisions in
-                    if store.recordDroppedThirdStrike(decisions: decisions) {
-                        dismiss()
-                    }
-                }
+            } else if let pitchRulingEntry {
+                PitchRulingSheet(pitchRulingEntry, store: store)
             } else if let selectedViolationCategory {
                 violationList(selectedViolationCategory)
             } else if choosingViolationCategory {
@@ -755,7 +787,7 @@ struct SpecialEventSheet: View {
                 specialEventMenu
             }
         }
-        .gameActionErrorAlert(store)
+        .gameActionErrorAlert(store, enabled: adjudicatingViolation == nil)
     }
 
     private var specialEventMenu: some View {
@@ -774,16 +806,22 @@ struct SpecialEventSheet: View {
                         store.recordIntentionalWalk()
                         dismiss()
                     } }
+                    if !store.isCoachPitch, !store.isSlowPitch, store.game.balls == 3 {
+                        specialButton("第四坏球漏接", detail: "保送和暴投或捕逸造成的额外进垒一起记录",
+                                      icon: "figure.baseball", id: "special-fourth-ball") {
+                            pitchRulingEntry = .walk
+                        }
+                    }
                     specialButton(
                         "三振，但捕手没接住",
                         detail: store.canReachOnDroppedThirdStrike ? "打者仍可能跑上一垒" : "当前一垒有人且不足两出局，打者应直接出局",
                         icon: "exclamationmark.circle.fill",
                         id: "special-dropped-third"
                     ) {
-                        resolvingDroppedThirdStrike = true
+                        pitchRulingEntry = .strikeout
                     }
-                    .disabled(!store.canReachOnDroppedThirdStrike)
-                    .opacity(store.canReachOnDroppedThirdStrike ? 1 : 0.45)
+                    .disabled(store.isCoachPitch || store.isSlowPitch)
+                    .opacity(store.isCoachPitch || store.isSlowPitch ? 0.45 : 1)
 
                     specialButton(
                         "两好球后触击界外",
@@ -986,6 +1024,7 @@ struct SpecialEventSheet: View {
             .overlay {
                 RoundedRectangle(cornerRadius: 14).stroke(BMTheme.line, lineWidth: 1)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)

@@ -589,7 +589,7 @@ extension GameState {
                 let actuallyPitched = event.illegalPitch?.wasThrown
                     ?? (event.category == .pitch
                         || (event.category == .battedBall && !["IBB", "BB"].contains(event.notation ?? ""))
-                        || (event.category == .out && ["K WP/PB", "K-BUNT"].contains(event.notation ?? ""))
+                        || (event.category == .out && (event.notation?.hasPrefix("K ") == true || event.notation == "K-BUNT"))
                         || (event.category == .runner && ["WP", "PB", "WP/PB?"].contains(event.notation ?? "")))
                 if actuallyPitched { include(event.beforeSituation) }
                 // Legacy IP-B does not say whether the ball was physically
@@ -1318,6 +1318,7 @@ struct ScoringEventRecord: Identifiable, Equatable, Codable {
     var defensiveRoute: String? = nil
     var followUps: [PlayAction]? = nil
     var runnerPitch: PitchAction? = nil
+    var playRuling: PlayRuling? = nil
 
     /// Pregame setup belongs to the initial lineup, not the recorded game action.
     var isPregameLineupAdjustment: Bool { notation == "PREGAME-LINEUP" }
@@ -1482,6 +1483,7 @@ struct GameState: Equatable, Codable {
     var canResumePrecisely: Bool? = nil
     var recordsLineupSnapshots: Bool? = nil
     var historyJournal: HistoryJournal? = nil
+    var earnedRunHalf: EarnedRunHalf? = nil
     var correctionRevisions: [GameCorrectionRevision]? = nil
     var statisticsIncomplete: Bool? = nil
     var runnerPitcherIDs: [UUID: UUID]? = nil

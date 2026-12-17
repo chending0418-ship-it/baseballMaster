@@ -54,6 +54,11 @@ final class BackupVersionTests: XCTestCase {
         let next = try XCTUnwrap(sender.activeStoredGame)
         XCTAssertEqual(BackupGameVersion.compare(local: first, incoming: next), .continuation)
         XCTAssertEqual(BackupGameVersion.compare(local: next, incoming: first), .older)
+        var reexport = next
+        reexport.updatedAt = next.updatedAt.addingTimeInterval(600)
+        XCTAssertEqual(BackupGameVersion.compare(local: next, incoming: reexport), .identical)
+        reexport.state.balls += 1
+        XCTAssertEqual(BackupGameVersion.compare(local: next, incoming: reexport), .conflict)
         var fork = next
         fork.state.historyJournal?.operations[0].command = .pitch(.calledStrike)
         XCTAssertEqual(BackupGameVersion.compare(local: first, incoming: fork), .conflict)

@@ -68,6 +68,8 @@ enum AndroidGameReplay {
             let action, outcome: String?
             let before, after: Situation?
             let followUps: [PlayAction]?
+            let playRuling: PlayRuling?
+            let earnedRunVersion: Int?
             struct Move: Decodable {
                 let playerID: UUID
                 let runnerDefense: Decision.Defense?
@@ -76,9 +78,17 @@ enum AndroidGameReplay {
 
             func matches(_ record: Record) -> Bool {
                 let input = record.command
+                // The command retains the original hit. The entry shows the result
+                // after an interference award or the winning run limits its value.
+                var credited = input.outcome
+                if input.playRuling?.battingCall == "interferenceAward" { credited = nil }
+                else if let bases = input.playRuling?.walkOffBases {
+                    guard (1...4).contains(bases) else { return false }
+                    credited = ["single", "double", "triple", "homeRun"][bases - 1]
+                }
                 guard id == record.id, kind == input.kind, at == input.at, action == input.pitch,
-                      (input.kind != "play" || outcome == input.outcome),
-                      (followUps ?? []) == (input.followUps ?? []) else { return false }
+                      earnedRunVersion == input.earnedRunVersion, (input.kind != "play" || outcome == credited),
+                      playRuling == input.playRuling, (followUps ?? []) == (input.followUps ?? []) else { return false }
                 // Android entries contain the final destination after all throws. Credit
                 // for a passed ball or caught stealing remains on the initial decision.
                 if kind == "runner" {
@@ -164,6 +174,7 @@ enum AndroidGameReplay {
         let playerID: UUID
         let origin, destination: Int
         let runnerDefense: Defense?
+        let caughtDuringDoubleSteal, scoredBeforeThirdOut: Bool?
         let cause: BattedBallRunnerCause
         let fielding: BattedBallFielding?
         let route: [FieldPosition]
@@ -186,7 +197,10 @@ enum AndroidGameReplay {
             case 4: to = .score
             default: to = .base(try required(Base(rawValue: destination)))
             }
-            return RunnerDecision(player: player, origin: from, destination: to, defense: try runnerDefense?.convert())
+            var result = RunnerDecision(player: player, origin: from, destination: to, defense: try runnerDefense?.convert())
+            result.caughtDuringDoubleSteal = caughtDuringDoubleSteal
+            result.scoredBeforeThirdOut = scoredBeforeThirdOut
+            return result
         }
     }
 
@@ -211,6 +225,8 @@ enum AndroidGameReplay {
         let adjudication: Adjudication?
         let runnerErrorResponsibility: Responsibility?
         let followUps: [PlayAction]?
+        let playRuling: PlayRuling?
+        let earnedRunVersion: Int?
         let playerID, replacementID, secondPlayerID, secondReplacementID, designatedHitterID: UUID?
         let position, secondPosition: Int?
         let runnerBases: [Base]
@@ -223,15 +239,16 @@ enum AndroidGameReplay {
 
         func ball() throws -> BattedBallObservation? {
             var result = observation
-            let details = (decisions ?? []).compactMap { move -> BattedBallRunnerDetail? in
-                guard move.cause != .hit || move.fielding != nil || !move.route.isEmpty || move.errorPosition != nil else { return nil }
+            // A Pro observation is either a complete set of runner decisions or
+            // absent. Keep ordinary hit advances alongside any special decision.
+            let details = (decisions ?? []).map { move -> BattedBallRunnerDetail in
                 var defense = move.fielding
                 if defense == nil && (!move.route.isEmpty || move.errorPosition != nil) {
                     defense = BattedBallFielding(status: move.route.isEmpty ? .pending : .recorded, route: move.route, errorPosition: move.errorPosition)
                 }
                 return BattedBallRunnerDetail(playerID: move.playerID, cause: move.cause, fielding: defense)
             }
-            if !details.isEmpty {
+            if details.contains(where: { $0.cause != .hit || $0.fielding != nil }) {
                 if result == nil { result = BattedBallObservation() }
                 result?.runnerDetails = details
             }
@@ -563,6 +580,8 @@ enum AndroidGameReplay {
             if op.inserted || op.edited { op.correctedAt = editedAt[op.id] ?? op.timestamp }
             op.battedBall = try input.ball()
             op.followUps = input.followUps
+            op.playRuling = input.playRuling
+            op.earnedRunVersion = input.earnedRunVersion
             if input.kind == "runner", let pitch = input.pitch, input.includesPitch == true || input.followUps?.isEmpty == false {
                 op.runnerPitch = try named(PitchAction.self, pitch)
             }
@@ -581,7 +600,7 @@ enum AndroidGameReplay {
             worker.historyReplayDate = op.timestamp
             worker.actionErrorMessage = nil
             try worker.executeHistoryCommand(op.command, context: op.context, aliases: &aliases, observation: op.battedBall,
-                                             followUps: op.followUps ?? [], runnerPitch: op.runnerPitch)
+                                             followUps: op.followUps ?? [], runnerPitch: op.runnerPitch, playRuling: op.playRuling, earnedRunVersion: op.earnedRunVersion)
             if let message = worker.actionErrorMessage { throw Failure.invalid(message) }
             let eventOffset = zip(before.scoringEvents ?? [], worker.game.scoringEvents ?? []).prefix { $0.id == $1.id }.count
             let logOffset = zip(before.playLog, worker.game.playLog).prefix { $0.id == $1.id }.count
@@ -643,6 +662,7 @@ enum AndroidGameReplay {
                       sameTime(op.timestamp, record.command.at),
                       order.indices.contains(context.batterIndex), order[context.batterIndex] == record.batterID,
                       record.bases == Base.allCases.map({ context.runners[$0] }),
+                      record.command.playRuling == op.playRuling, record.command.earnedRunVersion == op.earnedRunVersion,
                       (record.command.followUps ?? []) == (op.followUps ?? []) else { throw mismatch }
                 switch op.command {
                 case .pitch(let pitch):

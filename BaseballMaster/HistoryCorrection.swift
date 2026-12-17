@@ -176,6 +176,8 @@ struct HistoryOperation: Equatable, Codable, Identifiable {
     var battedBall: BattedBallObservation? = nil
     var followUps: [PlayAction]? = nil
     var runnerPitch: PitchAction? = nil
+    var playRuling: PlayRuling? = nil
+    var earnedRunVersion: Int? = nil
 
     init(command: HistoryCommand, before: GameState, timestamp: Date = Date(), inserted: Bool = false) {
         self.command = command; context = HistoryContext(before); self.timestamp = timestamp
@@ -268,12 +270,15 @@ extension GameStore {
             var operation = HistoryOperation(command: command, before: original, timestamp: events.first?.timestamp ?? Date())
             operation.battedBall = events.first(where: { $0.category == .battedBall })?.battedBall
             // A first pitch can be preceded by PLAY or RESUME within the same transaction.
-            let play = events.first { $0.followUps != nil || $0.runnerPitch != nil }
+            let play = events.first { $0.followUps != nil || $0.runnerPitch != nil || $0.playRuling != nil }
             operation.followUps = play?.followUps
             operation.runnerPitch = play?.runnerPitch
+            operation.playRuling = play?.playRuling
+            operation.earnedRunVersion = 1
             operation.title = events.last?.title ?? command.title
             operation.eventIDs = events.map(\.id); operation.logIDs = events.compactMap(\.logEntryID)
             operation.nextAppearanceID = game.currentPlateAppearanceID
+            reconcileEarnedRuns(operation, before: original)
             journal.operations.append(operation)
             game.historyJournal = journal
         } catch {
@@ -346,7 +351,7 @@ extension GameStore {
                     worker.historyReplayDate = op.timestamp
                     worker.actionErrorMessage = nil
                     try worker.executeHistoryCommand(op.command, context: op.context, aliases: &aliases, observation: op.battedBall,
-                                                     followUps: op.followUps ?? [], runnerPitch: op.runnerPitch)
+                                                     followUps: op.followUps ?? [], runnerPitch: op.runnerPitch, playRuling: op.playRuling, earnedRunVersion: op.earnedRunVersion)
                     if let error = worker.actionErrorMessage { throw HistoryCorrectionError.invalid(error) }
                     let eventOffset = zip(originalEvents, worker.game.scoringEvents ?? []).prefix { $0.id == $1.id }.count
                     let logOffset = zip(before.playLog, worker.game.playLog).prefix { $0.id == $1.id }.count
@@ -356,6 +361,11 @@ extension GameStore {
                     if eventOffset < (worker.game.scoringEvents?.count ?? 0), let title = worker.game.scoringEvents?.last?.title { output.journal.operations[index].title = title }
                     output.journal.operations[index].correctedAt = op.correctedAt
                     output.journal.operations[index].context = HistoryContext(before)
+                    if op.playRuling != nil || op.earnedRunVersion == 1 {
+                        let recorded = worker.game.scoringEvents?.dropFirst(eventOffset).compactMap(\.playRuling).first
+                        guard op.playRuling == nil || recorded != nil else { throw HistoryCorrectionError.invalid("补充判定无法还原，请重新核对。") }
+                        output.journal.operations[index].playRuling = recorded
+                    }
                     if op.battedBall != nil {
                         output.journal.operations[index].battedBall = worker.game.scoringEvents?.dropFirst(eventOffset).first(where: { $0.category == .battedBall })?.battedBall
                     }
@@ -364,7 +374,7 @@ extension GameStore {
                     output.journal.operations[index].nextAppearanceID = worker.game.currentPlateAppearanceID
                     output.journal.operations[index].acceptsNewContext = false
                     let originalOperation = game.historyJournal?.operations.first { $0.id == op.id }
-                    let directlyChanged = originalOperation.map { $0.command != op.command || $0.followUps != op.followUps || $0.runnerPitch != op.runnerPitch || $0.errors != op.errors || $0.statisticsRuling != op.statisticsRuling || $0.battedBall != op.battedBall || op.acceptsNewContext } ?? (op.edited || op.inserted)
+                    let directlyChanged = originalOperation.map { $0.command != op.command || $0.followUps != op.followUps || $0.runnerPitch != op.runnerPitch || $0.playRuling != op.playRuling || $0.errors != op.errors || $0.statisticsRuling != op.statisticsRuling || $0.battedBall != op.battedBall || op.acceptsNewContext } ?? (op.edited || op.inserted)
                     if directlyChanged { output.changes.append("\(op.location) · \(op.command.title)\(op.inserted ? "（补录）" : "（更正）")") }
                 } catch {
                     output.game = worker.game
@@ -503,7 +513,13 @@ extension GameStore {
 @MainActor
 extension GameStore {
     func executeHistoryCommand(_ command: HistoryCommand, context: HistoryContext, aliases: inout [UUID: UUID], observation: BattedBallObservation? = nil,
-                               followUps: [PlayAction] = [], runnerPitch: PitchAction? = nil) throws {
+                               followUps: [PlayAction] = [], runnerPitch: PitchAction? = nil, playRuling: PlayRuling? = nil,
+                               earnedRunVersion: Int? = nil) throws {
+        historyEarnedRunVersion = earnedRunVersion
+        defer { historyEarnedRunVersion = nil }
+        if playRuling?.supports(command) == false {
+            throw HistoryCorrectionError.invalid("补充判定与当时的记录类型不符，或需要更新版本。")
+        }
         if !followUps.isEmpty || runnerPitch != nil {
             switch command {
             case .play where runnerPitch == nil, .runner: break
@@ -568,18 +584,18 @@ extension GameStore {
         case .swapOpeningSides: result = swapOpeningSides()
         case .pitch(let action):
             guard canRecordAction else { throw HistoryCorrectionError.invalid("当前需要先确认换边或结束决定。") }
-            recordPitch(action)
+            result = recordPitch(action, playRuling: playRuling)
         case .illegalPitch(let action, let thrown, let outcome, let defense, let moves, let timing, let penalty):
             result = recordIllegalPitch(action, wasThrown: thrown, outcome: outcome, defensivePlay: defense,
                                        decisions: try moves.map { try decisions($0) }, timingRunCounts: timing, penaltyApplied: penalty, observation: mappedObservation)
         case .play(let outcome, let defense, let moves, let timing):
-            result = applyPlay(outcome, defensivePlay: defense, decisions: try decisions(moves), timingRunCounts: timing, observation: mappedObservation, followUps: followUps)
+            result = applyPlay(outcome, defensivePlay: defense, decisions: try decisions(moves), timingRunCounts: timing, observation: mappedObservation, followUps: followUps, playRuling: playRuling)
         case .runner(let kind, let moves, let timing, let responsibility):
-            result = recordRunnerEvent(kind, decisions: try decisions(moves), timingRunCounts: timing, errorResponsibility: responsibility, followUps: followUps, runnerPitch: runnerPitch)
+            result = recordRunnerEvent(kind, decisions: try decisions(moves), timingRunCounts: timing, errorResponsibility: responsibility, followUps: followUps, runnerPitch: runnerPitch, playRuling: playRuling)
         case .hitByPitch: recordHitByPitch()
         case .intentionalWalk: recordIntentionalWalk()
         case .foulBunt: recordFoulBuntStrikeout()
-        case .droppedThirdStrike(let moves): result = recordDroppedThirdStrike(decisions: try decisions(moves))
+        case .droppedThirdStrike(let moves): result = recordDroppedThirdStrike(decisions: try decisions(moves), playRuling: playRuling)
         case .pitcher(let id):
             let incoming = try player(id), old = game.currentPitcher.id
             guard availablePitchers.contains(where: { $0.id == id }), old != id else { throw HistoryCorrectionError.invalid("换上的投手在此时点不可用或已经登板。") }
@@ -695,13 +711,17 @@ extension GameStore {
         guard game != before else { throw HistoryCorrectionError.invalid("操作未生效，请核对球员、守位及比赛阶段。") }
     }
 
-    func applyHistoryStatistics(_ op: HistoryOperation, before: GameState) throws {
-        let offset = zip(before.scoringEvents ?? [], game.scoringEvents ?? []).prefix { $0.id == $1.id }.count
+    func applyHistoryStatistics(_ op: HistoryOperation, before original: GameState) throws {
+        let offset = zip(original.scoringEvents ?? [], game.scoringEvents ?? []).prefix { $0.id == $1.id }.count
         let isErrorPlay: Bool
         if case .play(let outcome, _, _, _) = op.command { isErrorPlay = outcome == .error }
         else if case .additionalErrors = op.command { isErrorPlay = true }
         else { isErrorPlay = false }
         if let ruling = op.statisticsRuling {
+            let adjudication: ViolationAdjudication?
+            if op.earnedRunVersion == 1, !isCoachPitch, !isSlowPitch, case .adjudication(_, let award) = op.command { adjudication = award }
+            else { adjudication = nil }
+            let before = adjudication?.previousPlayDisposition == .cancel ? (historyCancelledActionState ?? original) : original
             if case .play(let outcome, _, _, _) = op.command, [.pending, .pendingOut, .other].contains(outcome) {
                 throw HistoryCorrectionError.invalid("请先确认实际击球结果，再确认打点与自责分责任。")
             }
@@ -710,17 +730,40 @@ extension GameStore {
             let batter = before.currentBatter.id
             let oldRBI = before.batting[batter, default: BattingLine()].runsBattedIn
             game.batting[batter, default: BattingLine()].runsBattedIn = oldRBI + ruling.runsBattedIn
+            // Count only effective runs by TB runners, preserving their owner
+            // even if there was a pitching change or this play ended the half.
+            var automaticRuns: [UUID: Int] = [:]
+            if op.earnedRunVersion == 1 {
+                for id in Set(before.automaticRunnerIDs ?? []) where
+                    (game.batting[id]?.runs ?? 0) > (before.batting[id]?.runs ?? 0) {
+                    let owner = before.runnerPitcherIDs?[id] ?? before.currentPitcher.id
+                    automaticRuns[owner, default: 0] += 1
+                }
+            }
             for (id, earned) in ruling.earnedRuns {
                 let allowed = game.pitching[id, default: PitchingLine()].runs - before.pitching[id, default: PitchingLine()].runs
                 guard before.fieldingTeam.players.contains(where: { $0.id == id }), (0...max(0, allowed)).contains(earned) else {
                     throw HistoryCorrectionError.invalid("自责分不能超过该投手在本事件的失分。")
                 }
+                if let automatic = automaticRuns[id], earned > max(0, allowed - automatic) {
+                    throw HistoryCorrectionError.invalid("TB 自动跑者得分不能计入该投手的自责分。")
+                }
                 game.pitching[id, default: PitchingLine()].earnedRuns = before.pitching[id, default: PitchingLine()].earnedRuns + earned
+            }
+            if let adjudication, let scorers = game.scoringEvents?.dropFirst(offset).first(where: { $0.category == .violation })?.effectiveScorerIDs {
+                let allocation = AdjudicationEarnedRuns(adjudication, before: before, scorers: scorers)
+                if allocation.needsReview, ruling.earnedRuns.values.reduce(0, +) != allocation.total {
+                    throw HistoryCorrectionError.invalid("请将本次判罚的 \(allocation.total) 分自责分逐投手分配。")
+                }
             }
             let allowedIDs = Set(before.battingTeam.players.map(\.id))
             guard Set(ruling.unearnedRunnerIDs).isSubset(of: allowedIDs) else { throw HistoryCorrectionError.invalid("非自责跑者不属于当时进攻方。") }
             game.unearnedRunnerIDs = Array(Set(game.unearnedRunnerIDs ?? []).union(ruling.unearnedRunnerIDs)).sorted { $0.uuidString < $1.uuidString }
             for i in offset..<(game.scoringEvents?.count ?? 0) {
+                if adjudication?.isFinalRuling == false, game.scoringEvents?[i].category == .violation {
+                    game.scoringEvents?[i].reviewNote = "投手责任已复核，裁判宣判待确认。"
+                    continue
+                }
                 if op.followUps?.contains(where: \.pending) == true { continue }
                 if case .runner(.defensiveErrorAdvance, _, _, .pending?) = op.command,
                    game.scoringEvents?[i].notation == RunnerEventKind.defensiveErrorAdvance.notation { continue }
@@ -735,6 +778,10 @@ extension GameStore {
                 if let id = game.scoringEvents?[i].logEntryID, let j = game.playLog.firstIndex(where: { $0.id == id }) { game.playLog[j].isIncomplete = true }
             }
         }
+        guard op.earnedRunVersion == nil || op.earnedRunVersion == 1 else {
+            throw HistoryCorrectionError.invalid("此版本不能还原该场的自责分判定。")
+        }
+        reconcileEarnedRuns(op, before: original)
     }
 
     func applyHistoryErrors(_ credits: [HistoryErrorCredit], context: HistoryContext, aliases: [UUID: UUID], fieldingState: GameState? = nil) throws {

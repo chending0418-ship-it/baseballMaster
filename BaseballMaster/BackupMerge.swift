@@ -11,8 +11,8 @@ struct BackupMergeSource {
     let seasonCount: Int
     let ongoingCount: Int
 
-    init(backup: LocalBackup) throws {
-        let data = try backup.snapshot()
+    @MainActor init(backup: LocalBackup) throws {
+        let data = try backup.playableSnapshot(forMergePreview: true)
         self.init(name: "iPhone / iPad 格式", createdAt: backup.createdAt, snapshot: data, unavailable: [],
                   teamCount: data.teams.count + data.opponentTeams.count,
                   playerCount: (data.teams + data.opponentTeams).reduce(0) { $0 + $1.players.count },

@@ -38,8 +38,8 @@ enum AndroidSourceReturn {
         var recovered = Set<String>()
         for source in sources {
             guard LocalBackup.digest(source.original) == source.id else { throw invalid }
-            let initial = try decoder.decode(LocalBackup.self, from: source.original).snapshot()
-            let latest = try decoder.decode(LocalBackup.self, from: source.current).snapshot()
+            let initial = try decoder.decode(LocalBackup.self, from: source.original).playableSnapshot()
+            let latest = try decoder.decode(LocalBackup.self, from: source.current).playableSnapshot()
             guard initial.games.count == source.gameCount, initial.games.map(\.id) == latest.games.map(\.id),
                   initial.teams == latest.teams, initial.opponentTeams == latest.opponentTeams,
                   initial.currentTeamID == latest.currentTeamID, initial.archivedTeams == latest.archivedTeams,

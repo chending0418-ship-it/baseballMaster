@@ -105,3 +105,86 @@ final class BackupIdentityTests: XCTestCase {
         XCTAssertNil(separate.identity.resolved.snapshot.playerGameRecords[0].backupLinks)
     }
 }
+
+extension BackupIdentityTests {
+    func testConfirmedPlayersAndPitcherRemapHalfInningAcrossMergeRestartAndCorrection() throws {
+        let db = destination()
+        let receiver = GameStore(persistenceURL: db)
+        let team = try XCTUnwrap(receiver.currentTeam)
+        let localPitcher = receiver.opponentTeams[0].players[0]
+        var away = team, home = receiver.opponentTeams[0]
+        func visitor(_ player: Player, _ number: Int) -> Player {
+            Player(name: player.name, number: number, primaryPosition: player.primaryPosition)
+        }
+        away.players[0] = visitor(team.players[0], 76)
+        away.players[1] = visitor(team.players[1], 77)
+        home.players[0] = visitor(localPitcher, 78)
+        let sender = GameStore(persistenceURL: nil)
+        sender.teams = [away]
+        sender.currentTeam = away
+        sender.opponentTeams = [home]
+        func lineup(_ team: Team) -> [LineupAssignment] {
+            team.players.prefix(9).enumerated().map {
+                LineupAssignment(playerID: $0.element.id, battingOrder: $0.offset + 1, position: FieldPosition.allCases[$0.offset])
+            }
+        }
+        XCTAssertNotNil(sender.startNewGame(opponent: home, isHome: false, rules: GameRules(),
+                                            lineup: lineup(away), opponentLineup: lineup(home)))
+        let incomingPitcher = home.players[0].id
+        XCTAssertEqual(sender.currentPitcher.id, incomingPitcher)
+        XCTAssertTrue(sender.applyPlay(.triple))
+        let passed = RunnerDecision.assigningPassedBall(
+            to: sender.suggestedRunnerEventDecisions(for: .passedBall), catcherID: home.players[1].id)
+        XCTAssertTrue(sender.recordRunnerEvent(.passedBall, decisions: passed))
+        XCTAssertTrue(sender.applyPlay(.error, defensivePlay: .error(at: .shortstop)))
+        var draft = try sender.makeCorrectionDraft()
+        let last = try XCTUnwrap(draft.journal.operations.indices.last)
+        draft.journal.operations[last].statisticsRuling = HistoryStatisticsRuling(
+            runsBattedIn: 0, earnedRuns: [incomingPitcher: 0], unearnedRunnerIDs: [away.players[1].id])
+        draft.journal.operations[last].edited = true
+        XCTAssertTrue(sender.saveCorrection(draft), sender.actionErrorMessage ?? "")
+
+        let id = try XCTUnwrap(sender.activeGameID)
+        let packet = try source(sender)
+        let links = [away.players[0].id: team.players[0].id, away.players[1].id: team.players[1].id,
+                     incomingPitcher: localPitcher.id]
+        XCTAssertTrue(try receiver.previewMerge(packet).additions.isEmpty)
+        let preview = try receiver.previewMerge(packet, choices: .init(links: links))
+        XCTAssertEqual(preview.additions, [id])
+        try receiver.mergeBackup(preview, selecting: [id])
+        try receiver.persistenceStore.close()
+
+        let reopened = GameStore(persistenceURL: db)
+        defer { try? reopened.persistenceStore.close() }
+        let restored = try XCTUnwrap(reopened.games.first { $0.id == id })
+        let half = try XCTUnwrap(restored.state.earnedRunHalf)
+        let runner = team.players[1].id
+        XCTAssertEqual(half.missedOuts, [localPitcher.id: 1])
+        XCTAssertEqual(half.retired, [runner: [localPitcher.id]])
+        XCTAssertEqual(half.cleanBases, [runner: 0])
+        XCTAssertEqual(half.excluded, [runner])
+        XCTAssertEqual(half.earlyRuns.first?.pitcher, localPitcher.id)
+        XCTAssertEqual(half.earlyRuns.first?.eventIndex, sender.game.earnedRunHalf?.earlyRuns.first?.eventIndex)
+        XCTAssertEqual(restored.state.scoringEvents?.map(\.id), sender.game.scoringEvents?.map(\.id))
+        XCTAssertEqual(restored.state.historyJournal?.operations.map(\.id), sender.game.historyJournal?.operations.map(\.id))
+        if case .play(_, _, let decisions, _)? = restored.state.historyJournal?.operations.last?.command {
+            XCTAssertEqual(decisions.first?.id, runner)
+            XCTAssertEqual(decisions.first?.player.id, runner)
+        } else { XCTFail("Missing batter decision after merge") }
+        XCTAssertEqual(restored.state.historyJournal?.operations.last?.statisticsRuling?.earnedRuns, [localPitcher.id: 0])
+        try BackupGameVersion.validateIncoming(restored)
+        let duplicate = try reopened.previewMerge(packet)
+        XCTAssertTrue(duplicate.identity.issues.isEmpty)
+        XCTAssertEqual(duplicate.rows.first?.status, .duplicate)
+        XCTAssertEqual(reopened.currentTeam, team)
+        reopened.openGame(id: id)
+        XCTAssertTrue(reopened.applyPlay(.homeRun))
+        XCTAssertEqual(reopened.game.pitching[localPitcher.id]?.runs, 3)
+        XCTAssertEqual(reopened.game.pitching[localPitcher.id]?.earnedRuns, 2)
+        XCTAssertNil(reopened.game.pitching[incomingPitcher])
+        let replay = reopened.previewCorrection(try reopened.makeCorrectionDraft())
+        XCTAssertNil(replay.conflict)
+        XCTAssertTrue(replay.game.historyScoreEquivalent(to: reopened.game))
+        XCTAssertEqual(replay.game.earnedRunHalf, reopened.game.earnedRunHalf)
+    }
+}

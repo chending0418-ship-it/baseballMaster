@@ -8,17 +8,10 @@ final class SamePlayUITests: XCTestCase {
     }
 
     private func reveal(_ element: XCUIElement) {
-        if !element.exists { XCTAssertTrue(element.waitForExistence(timeout: 5)) }
-        let scrollContent = ["action-", "follow-", "remove-follow-up-", "runner-destination-", "runner-pitch"]
-            .contains { element.identifier.hasPrefix($0) }
-        for _ in 0..<8 {
-            if element.isHittable && (!scrollContent || (element.frame.minY > 140 && element.frame.maxY < app.frame.maxY - 105)) { break }
-            let above = element.frame.midY < app.frame.midY
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.35 : 0.70))
-            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.65 : 0.40))
-            start.press(forDuration: 0.05, thenDragTo: end)
-        }
-        XCTAssertTrue(element.isHittable, element.debugDescription)
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        let tracked = ["action-", "follow-", "remove-follow-up-", "runner-destination-", "runner-pitch",
+                       "add-follow-up", "add-pickoff"].contains { element.identifier.hasPrefix($0) }
+        app.revealScoringControl(element, inEditor: tracked)
     }
 
     private func tap(_ element: XCUIElement) {
@@ -121,5 +114,44 @@ final class SamePlayUITests: XCTestCase {
         assertSummary("捕手传二垒牵制", "E2", "二垒 → 三垒 → 得分")
         press("confirm-runners")
         assertPitchCount(2)
+    }
+}
+
+
+extension XCUIApplication {
+    /// SwiftUI may report a button behind a safeAreaInset as hittable. Use
+    /// the sheet's actual bounds and footer, including the iPad form sheet.
+    func revealScoringControl(_ element: XCUIElement, inEditor: Bool, lazyID: String? = nil,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        if !inEditor && element.isHittable { return }
+        let screen = frame
+        let id = lazyID ?? element.identifier
+        let scroll = scrollViews.containing(.any, identifier: id).firstMatch
+        let viewport = inEditor && scroll.exists ? scroll.frame.intersection(screen) : screen
+        var top = viewport.minY + 76
+        var bottom = viewport.maxY - 12
+        if inEditor {
+            let confirm = buttons["confirm-runners"].firstMatch
+            if confirm.exists {
+                top = viewport.minY + 106
+                bottom = min(bottom, confirm.frame.minY - 8)
+            } else {
+                let save = buttons["confirm-situation-play"].firstMatch
+                if save.exists { bottom = min(bottom, save.frame.minY - 40) }
+            }
+        }
+        let middle = (top + bottom) / 2
+        let offset = min(140, max(30, (bottom - top) * 0.20))
+        for _ in 0..<8 {
+            let found = lazyID == nil || element.exists
+            let rect = found ? element.frame : CGRect(x: viewport.midX, y: bottom + 1, width: 0, height: 0)
+            if found && element.isHittable && (!inEditor || (rect.midY >= top && rect.midY <= bottom)) { return }
+            let x = min(0.85, max(0.15, (rect.midX - screen.minX) / screen.width))
+            let distance = rect.midY < middle ? -offset : offset
+            let start = coordinate(withNormalizedOffset: CGVector(dx: x, dy: (middle + distance - screen.minY) / screen.height))
+            let end = coordinate(withNormalizedOffset: CGVector(dx: x, dy: (middle - distance - screen.minY) / screen.height))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTFail("Control outside visible content (y \(top)...\(bottom)): \(element.debugDescription)", file: file, line: line)
     }
 }

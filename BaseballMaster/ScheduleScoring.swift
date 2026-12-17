@@ -329,7 +329,7 @@ extension GameStore {
             struct Checkpoint: Decodable { let game: StoredGame }
             guard let client = teamSharing.service as? TeamServiceClient else { throw TeamServiceError.message("请核对球队服务。") }
             let download: Checkpoint = try await client.request("GET",path:key.path + "/checkpoint",body:Optional<String>.none)
-            var saved = download.game
+            var saved = try BackupGameVersion.restoringHalf(download.game)
             guard saved.id == key.game, saved.status == .ongoing, saved.state.homeTeam.id == field.state.homeTeam.id,
                   saved.state.awayTeam.id == field.state.awayTeam.id else { throw TeamServiceError.message("交接档案与本场不符。") }
             if let local, local.status == .ongoing, local.scheduleReceivedEpoch != status.access.epoch {

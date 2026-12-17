@@ -6969,7 +6969,12 @@ extension GameStoreTests {
         dirty.state.batting[player.id, default: BattingLine()].atBats += 20
         dirty.playedAt = ISO8601DateFormatter().date(from: "2021-01-01T12:00:00Z")!
         dirty.revision = (dirty.revision ?? 0) + 1
-        try store.installSharedCopy(dirty)
+        // Incoming shared payloads are now replayed before installation. Simulate
+        // a pre-existing dirty local cache directly, as an upgrade would find it.
+        XCTAssertThrowsError(try store.installSharedCopy(dirty))
+        let dirtyIndex = try XCTUnwrap(store.games.firstIndex { $0.id == sharedCopyID })
+        try store.persistenceStore.upsertGame(dirty)
+        store.games[dirtyIndex] = dirty
         XCTAssertEqual(store.seasonStatistics(for: cloud, seasonID: original.yearID).batting, expected.batting)
         XCTAssertEqual(store.completedStatisticsGames(teamID: cloud.id, seasonID: "2021").count, 0)
         XCTAssertEqual(TeamSeasonPDFReport(store: store, team: cloud, seasonID: original.yearID).summary.batting, expected.batting)

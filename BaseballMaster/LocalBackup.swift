@@ -36,6 +36,30 @@ struct LocalBackup: Codable {
         return snapshot
     }
 
+    @MainActor
+    func playableSnapshot(forMergePreview: Bool = false) throws -> RosterSnapshot {
+        let s = try snapshot()
+        return RosterSnapshot(teams: s.teams, opponentTeams: s.opponentTeams, currentTeamID: s.currentTeamID,
+                              seasons: s.seasons, playerGameRecords: s.playerGameRecords,
+                              games: try s.games.map { game in
+                                  // Merge previews classify unsupported games independently. An
+                                  // invalid replay must not hide the other games in the file.
+                                  // Every selected game is checked again before any write.
+                                  if forMergePreview {
+                                      guard game.state.earnedRunHalf == nil else { return game }
+                                      return (try? BackupGameVersion.restoringHalf(game)) ?? game
+                                  }
+                                  // Pre-2.3 restores must reach the existing outs repair before
+                                  // comparing the recorded pitching line with a modern replay.
+                                  if game.state.pitchingOutsAccountingVersion == nil && game.state.rulesSnapshot == nil {
+                                      var legacy = game
+                                      legacy.state.earnedRunHalf = nil
+                                      return legacy
+                                  }
+                                  return try BackupGameVersion.restoringHalf(game)
+                              }, archivedTeams: s.archivedTeams)
+    }
+
     static func readContents(_ url: URL) throws -> Data {
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
@@ -94,6 +118,12 @@ struct LocalBackup: Codable {
                     && revision.playedAt.timeIntervalSince1970.isFinite && TimeZone(identifier: revision.timeZoneID) != nil, "比赛时间更正记录无效")
             }
             let game = stored.state
+            for journal in (game.correctionRevisions ?? []).map(\.previousJournal) + [game.historyJournal].compactMap({ $0 }) {
+                for op in journal.operations {
+                    try require(op.earnedRunVersion == nil || op.earnedRunVersion == 1, "自责分规则版本无法识别")
+                    try require(op.playRuling?.supports(op.command) != false, "补充判定与操作不符")
+                }
+            }
             for event in game.scoringEvents ?? [] {
                 if let observation = event.battedBall {
                     try require(event.category == .battedBall && observation.isValid && !(stored.rules.isSlowPitch && observation.type == .bunt), "击球观察无效")

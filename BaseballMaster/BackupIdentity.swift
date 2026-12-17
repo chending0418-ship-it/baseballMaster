@@ -168,11 +168,18 @@ struct BackupIdentityResolver {
         let collections: Set<String> = ["batting", "pitching", "fielding", "pitchingOutsBeforeRepair",
             "positions", "homeOrder", "awayOrder", "homeFielders", "awayFielders", "runners", "earnedRuns", "inningsByPitcher"]
         let commands: Set<String> = ["pitcher", "batter", "pinchRunner", "fielder", "position", "placeTB", "doubleSwitch"]
+        // Only these values inside the 9.16 projection are roster identities.
+        // In particular, an early run's event index is not a player reference.
+        let halfReferences: Set<String> = ["missedOuts", "retired", "cleanBases", "excluded"]
         let protected: Set<String> = ["eventIDs", "logIDs", "appliedOperationIDs", "nextAppearanceID", "logEntryID",
             "plateAppearanceID", "currentPlateAppearanceID", "previousSegmentID", "homeInterruptedAppearanceID", "awayInterruptedAppearanceID"]
         func rewrite(_ value: Any, field: String = "", identity: Bool = false) throws -> Any {
             if let object = value as? [String: Any] {
                 var result = object
+                // A RunnerDecision carries both its Player and a matching
+                // Identifiable.id. Keep them aligned without touching play IDs.
+                let participant = object["players"] != nil || object["chineseName"] != nil ||
+                    (object["player"] != nil && object["origin"] != nil)
                 for (key, element) in object {
                     if key == "checkpoint", let encoded = element as? String, let bytes = Data(base64Encoded: encoded) {
                         let state = try JSONSerialization.jsonObject(with: bytes)
@@ -180,7 +187,9 @@ struct BackupIdentityResolver {
                         result[key] = data.base64EncodedString()
                         continue
                     }
-                    let reference = (key == "id" && (object["players"] != nil || object["chineseName"] != nil)) ||
+                    let reference = (key == "id" && participant) ||
+                        (field == "earnedRunHalf" && halfReferences.contains(key)) ||
+                        (field == "earlyRuns" && key == "pitcher") ||
                         ((key.hasSuffix("ID") || key.hasSuffix("IDs")) && !protected.contains(key)) ||
                         collections.contains(key) || (commands.contains(field) && key.hasPrefix("_"))
                     result[key] = try rewrite(element, field: key, identity: reference)
