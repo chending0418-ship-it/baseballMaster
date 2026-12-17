@@ -123,13 +123,14 @@ extension XCUIApplication {
     /// the sheet's actual bounds and footer, including the iPad form sheet.
     func revealScoringControl(_ element: XCUIElement, inEditor: Bool, lazyID: String? = nil,
                               file: StaticString = #filePath, line: UInt = #line) {
-        if !inEditor && element.isHittable { return }
-        let screen = frame
         let id = lazyID ?? element.identifier
+        let dockedSubmit = id == "confirm-situation-play" && otherElements["docked-situation-editor"].exists
+        if !inEditor && !dockedSubmit && element.isHittable { return }
+        let screen = frame
         let scroll = scrollViews.containing(.any, identifier: id).firstMatch
         let viewport = inEditor && scroll.exists ? scroll.frame.intersection(screen) : screen
         var top = viewport.minY + 76
-        var bottom = viewport.maxY - 12
+        var bottom = viewport.maxY - (dockedSubmit ? 80 : 12)
         if inEditor {
             let confirm = buttons["confirm-runners"].firstMatch
             if confirm.exists {
@@ -145,7 +146,7 @@ extension XCUIApplication {
         for _ in 0..<8 {
             let found = lazyID == nil || element.exists
             let rect = found ? element.frame : CGRect(x: viewport.midX, y: bottom + 1, width: 0, height: 0)
-            if found && element.isHittable && (!inEditor || (rect.midY >= top && rect.midY <= bottom)) { return }
+            if found && element.isHittable && ((!inEditor && !dockedSubmit) || (rect.midY >= top && rect.midY <= bottom)) { return }
             let x = min(0.85, max(0.15, (rect.midX - screen.minX) / screen.width))
             let distance = rect.midY < middle ? -offset : offset
             let start = coordinate(withNormalizedOffset: CGVector(dx: x, dy: (middle + distance - screen.minY) / screen.height))
