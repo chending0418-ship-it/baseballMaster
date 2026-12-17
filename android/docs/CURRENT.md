@@ -4,7 +4,8 @@
 
 | 项目 | 当前依据 |
 | --- | --- |
-| 0.9.0 开发中 | [Build 37 签名测试 APK](../../output/releases/android/0.9.0/build37/BaseballMaster-Android-0.9.0-build37.apk) 在 Android 12 模拟器从 Build 36 覆盖升级。原 4 场只更新甲队，强停后可再记一球。416 项 JVM 测试通过。两种备份均支持合并及逐场确认接续。Swift 核心已核对 14 个回传文件，待 iOS 客户端复验及整机包个人记录修复。[AN04 / F09 联调交接](<plans/0.9.0 发布功能计划.md#f09-build37>) · [草稿 PR #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)。未发布至官网。 |
+| 0.9.0 官网测试版 | 北京时间 2026-12-17 21:45 已发布 [0.9.0 Build 37](https://baseballmaster.cc/assets/android/0.9.0-build37/BaseballMaster-Android-0.9.0-build37.apk)。[官网下载页](https://baseballmaster.cc/scorekeeper#download) · [SHA-256](https://baseballmaster.cc/assets/android/0.9.0-build37/SHA256SUMS.txt) · [发布记录](<plans/0.9.0 发布功能计划.md#website-build37>)。原设备直接覆盖更新，不卸载、不清数据。 |
+| 0.9.0 开发与验证 | [Build 37 签名测试 APK](../../output/releases/android/0.9.0/build37/BaseballMaster-Android-0.9.0-build37.apk) 在 Android 12 模拟器从 Build 36 覆盖升级。原 4 场只更新甲队，强停后可再记一球。416 项 JVM 测试通过。两种备份均支持合并及逐场确认接续。Swift 核心已核对 14 个回传文件，待 iOS 客户端复验及整机包个人记录修复。[AN04 / F09 联调交接](<plans/0.9.0 发布功能计划.md#f09-build37>) · [草稿 PR #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)。 |
 | 0.9.0 首轮联调 | [Build 36 签名测试 APK](../../output/releases/android/0.9.0/build36/BaseballMaster-Android-0.9.0-build36.apk) 已从 0.8.8 覆盖升级，原库 156 场保留。391 项 JVM 测试通过。与 iOS 3.2.0 完成换岗、DH、同球失误及交接回传。[联调记录](<plans/0.9.0 发布功能计划.md#cross-320>) |
 | 0.8.8 官网紧急修复 | **Build 35**。官网 0.8.7 覆盖升级、原始库留存、长记录读取和异常隔离已通过模拟器验证。已于北京时间 12 月 16 日 20:01 发布至[官网下载](https://baseballmaster.cc/scorekeeper#download)，实际故障设备待验证。[版本计划与安装包](<plans/0.8.8 发布功能计划.md>) |
 | 0.8.7 本地签名 | 2026-12-09 已出 Build 34 官网渠道 Release 签名包，从官网下载的 Build 33 覆盖升级后，比赛和球队数据逐行一致，原场次可续记。[产物及升级回执](releases/0.8.7-Build34-覆盖升级.md)。经生产跨端验收，此包已发布至官网。 |
