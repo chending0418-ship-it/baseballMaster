@@ -567,3 +567,47 @@ extension EarnedRunReconstructionTests {
         XCTAssertEqual(receiver.games.first { $0.id == legacy.id }, legacy)
     }
 }
+
+extension EarnedRunReconstructionTests {
+    func testCancellingHomerBeforeReviewRestoresRunnersAndPitcherLiability() throws {
+        let store = newGame()
+        let starter = store.currentPitcher.id
+        store.recordIntentionalWalk()
+        let next = try replacePitcher(store)
+        store.recordIntentionalWalk()
+        let batter = store.currentBatter.id
+        var award = store.suggestedViolationAdjudication(for: .catcherInterference)
+        award.previousPlayDisposition = .cancel
+        award.countsAsAtBat = true
+        award.battingCredit = .double
+        award.runsBattedIn = 2
+        award.earnedRuns = 1
+        for index in award.runnerDecisions.indices {
+            let isBatter = award.runnerDecisions[index].origin == .batter
+            award.runnerDecisions[index].destination = isBatter ? .base(.second) : .score
+        }
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        XCTAssertEqual(store.game.awayScore, 3)
+        XCTAssertTrue(store.recordViolation(.catcherInterference, adjudication: award), store.actionErrorMessage ?? "")
+        XCTAssertEqual(store.game.awayScore, 2)
+        XCTAssertEqual(store.game.batting[batter]?.runsBattedIn, 2)
+        let event = try XCTUnwrap(store.game.scoringEvents?.last)
+        XCTAssertTrue(event.needsReview)
+        try checkReplay(store)
+        try exportSplit(store, name: "cancel-pending")
+        XCTAssertTrue(store.recordPitch(.ball))
+        var draft = try store.makeCorrectionDraft()
+        let i = try XCTUnwrap(draft.journal.operations.firstIndex { $0.eventIDs.contains(event.id) })
+        draft.journal.operations[i].edited = true
+        draft.journal.operations[i].statisticsRuling = HistoryStatisticsRuling(
+            runsBattedIn: 2, earnedRuns: [starter: 1, next: 0], unearnedRunnerIDs: [])
+        XCTAssertTrue(store.saveCorrection(draft), store.actionErrorMessage ?? "")
+        XCTAssertEqual(store.game.pitching[starter]?.earnedRuns, 1)
+        XCTAssertEqual(store.game.pitching[next]?.earnedRuns, 0)
+        XCTAssertEqual(store.game.batting[batter]?.runsBattedIn, 2)
+        XCTAssertEqual(store.game.awayScore, 2)
+        XCTAssertEqual(store.game.balls, 1)
+        try checkReplay(store)
+        try exportSplit(store, name: "cancel-reviewed")
+    }
+}

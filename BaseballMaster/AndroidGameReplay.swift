@@ -256,10 +256,12 @@ enum AndroidGameReplay {
             return result
         }
 
+        var cancelsPrevious: Bool { kind == "adjudication" && adjudication?.previousPlay == "cancel" }
+
         @MainActor
         func convert(_ worker: GameStore) throws -> HistoryCommand {
             guard scheduleSnapshot == nil else { throw Failure.invalid("比赛含共享赛程资料，请先重新验证权限。") }
-            let game = worker.game
+            let game = cancelsPrevious ? try required(worker.historyPreviousActionState) : worker.game
             let moves = try decisions?.map { try $0.convert(game) }
             if let moves, Set(moves.map(\.id)).count != moves.count { throw Failure.invalid("同一动作中存在重复跑者。") }
             let action = try pitch.map { try named(PitchAction.self, $0) }
@@ -303,8 +305,8 @@ enum AndroidGameReplay {
             case "note": return .note(text)
             case "adjudication":
                 let ruling = try required(adjudication)
-                guard ruling.previousPlay != "cancel", (0...4).contains(ruling.runsBattedIn), (0...4).contains(ruling.earnedRuns) else {
-                    throw Failure.invalid("无法核验涉及取消上一条结果的判罚或得分责任。")
+                guard (0...4).contains(ruling.runsBattedIn), (0...4).contains(ruling.earnedRuns) else {
+                    throw Failure.invalid("判罚的打点或自责分超出范围。")
                 }
                 let value = ViolationAdjudication(ballStatus: try named(BallStatus.self, ruling.ballStatus),
                     previousPlayDisposition: try named(PreviousPlayDisposition.self, ruling.previousPlay),
@@ -557,21 +559,43 @@ enum AndroidGameReplay {
                            digest[8],digest[9],digest[10],digest[11],digest[12],digest[13],digest[14],digest[15]))
     }
 
+    /// A cancellation starts from the prefix before its predecessor. Both commands
+    /// remain in the journal, but only the surviving entries appear on the scorecard.
+    /// Walking backwards also handles a second cancellation restoring the first play.
+    private static func checkedEntries(_ records: [Record], _ entries: [Projection.Entry]?) throws -> [UUID: Projection.Entry] {
+        guard Set(records.map(\.id)).count == records.count, records.first?.command.cancelsPrevious != true else {
+            throw Failure.invalid("操作编号重复或没有可取消的上一条结果。")
+        }
+        guard let entries else { return [:] }
+        var result = [UUID: Projection.Entry]()
+        var index = records.count - 1
+        for entry in entries.reversed() {
+            guard index >= 0, entry.matches(records[index]) else {
+                throw Failure.invalid("Android 事件与对应操作不一致。")
+            }
+            result[entry.id] = entry
+            index -= records[index].command.cancelsPrevious ? 2 : 1
+        }
+        guard index == -1 else { throw Failure.invalid("Android 操作缺少对应事件。") }
+        return result
+    }
+
     @MainActor
     private static func replay(_ stored: StoredGame, initial: GameState, records: [Record],
                                entries: [Projection.Entry]?, editedAt: [UUID: Date]) throws -> GameState {
-        guard Set(records.map(\.id)).count == records.count, entries == nil || entries?.count == records.count else {
-            throw Failure.invalid("Android 操作编号重复或缺少对应事件。")
-        }
+        let byID = try checkedEntries(records, entries)
         let worker = GameStore(persistenceURL: nil).historyWorker(stored, state: initial)
         var journal = HistoryJournal(checkpoint: try initial.historyData(), operations: [])
         var aliases = [UUID: UUID]()
         for (index, record) in records.enumerated() {
             let before = worker.game
             let input = record.command
-            let entry = entries?[index]
+            let entry = byID[record.id]
+            // Android records the command context before cancellation and the
+            // actual scorer's entry after restoring the previous runners.
+            let effective = input.cancelsPrevious ? try required(worker.historyPreviousActionState) : before
             guard input.at > 0, record.batterID == before.currentBatter.id, record.bases == gameBases(before),
-                  entry?.matches(record) != false, entry?.before?.matches(before) != false else {
+                  entry?.before?.matches(effective) != false else {
                 throw Failure.invalid("第 \(index + 1) 条操作与原记录的局面或编号不一致。")
             }
             var op = HistoryOperation(command: try input.convert(worker), before: before, timestamp: date(input.at), inserted: record.inserted)
@@ -648,10 +672,10 @@ enum AndroidGameReplay {
               sameTime(stored.scheduledAt, match.scheduledAt), sameTime(stored.playedAt, match.playedAt),
               match.isScheduled == (stored.status == .scheduled), match.isFinal == (stored.status == .completed),
               match.rules.convert() == rules, !source.practice, !source.incompletePrefix,
-              source.cursor == source.journal.count, source.entries.count == source.journal.count,
-              zip(source.entries, source.journal).allSatisfy({ $0.matches($1) }),
+              source.cursor == source.journal.count,
               source.historyRevisions.count == (stored.state.correctionRevisions?.count ?? 0) else { throw mismatch }
 
+        _ = try checkedEntries(source.journal, source.entries)
         func compare(_ records: [Record], _ journal: HistoryJournal?) throws {
             let operations = journal?.operations ?? []
             guard journal?.legacyPrefix != true, operations.count == records.count else { throw mismatch }
@@ -664,7 +688,13 @@ enum AndroidGameReplay {
                       record.bases == Base.allCases.map({ context.runners[$0] }),
                       record.command.playRuling == op.playRuling, record.command.earnedRunVersion == op.earnedRunVersion,
                       (record.command.followUps ?? []) == (op.followUps ?? []) else { throw mismatch }
+                if record.command.cancelsPrevious {
+                    guard case .adjudication(_, let award) = op.command, award.previousPlayDisposition == .cancel else { throw mismatch }
+                }
                 switch op.command {
+                case .adjudication(_, let award):
+                    guard record.command.kind == "adjudication",
+                          record.command.adjudication?.previousPlay == String(describing: award.previousPlayDisposition) else { throw mismatch }
                 case .pitch(let pitch):
                     guard record.command.kind == "pitch", record.command.pitch == String(describing: pitch) else { throw mismatch }
                 case .play(let outcome, _, _, _):

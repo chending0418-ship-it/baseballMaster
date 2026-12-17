@@ -118,6 +118,13 @@ enum BackupGameVersion {
         let recorded = state.scoringEvents ?? []
         let replayed = replay.scoringEvents ?? []
         guard recorded.count == replayed.count else { throw invalid }
+        // A cancellation keeps the old operation in the journal. Check only the
+        // surviving rulings, after any later statistics or text review has run.
+        let adjudications = Set(result.journal.operations.filter { operation in
+            if case .adjudication = operation.command { return operation.earnedRunVersion == 1 }
+            return false
+        }.flatMap(\.eventIDs))
+        let logs = adjudications.isEmpty ? [:] : Dictionary(grouping: state.playLog, by: \.id)
         for (event, actual) in zip(recorded, replayed) {
             guard event.id == actual.id, event.category == actual.category,
                   event.inning == actual.inning, event.isTop == actual.isTop,
@@ -126,6 +133,17 @@ enum BackupGameVersion {
                   event.resolvedOutcome == actual.resolvedOutcome, event.runnerMovements == actual.runnerMovements,
                   (event.followUps ?? []) == (actual.followUps ?? []), event.runnerPitch == actual.runnerPitch,
                   event.playRuling == actual.playRuling else { throw invalid }
+            // The same operation may also have started the clock or ended the half.
+            if adjudications.contains(actual.id), actual.plateAppearanceBatterID != nil {
+                guard event.needsReview == actual.needsReview,
+                      (event.effectiveScorerIDs ?? []) == (actual.effectiveScorerIDs ?? []),
+                      event.ballStatus == actual.ballStatus, event.automaticRunnerRuns == actual.automaticRunnerRuns,
+                      let logID = actual.logEntryID, event.logEntryID == logID,
+                      let rows = logs[logID], rows.count == 1, rows[0].isIncomplete == actual.needsReview else { throw invalid }
+                // This marker prevents a text-only review from settling a split ER.
+                if actual.needsReview, actual.reviewNote == AdjudicationEarnedRuns.reviewNote,
+                   event.reviewNote != actual.reviewNote { throw invalid }
+            }
         }
         guard result.conflict == nil, replay.historyScoreEquivalent(to: state),
               replay.homeDesignatedHitterID == state.homeDesignatedHitterID,

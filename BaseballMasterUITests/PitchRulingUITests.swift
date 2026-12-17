@@ -111,3 +111,47 @@ final class PitchRulingUITests: XCTestCase {
         base(2, occupied: false)
     }
 }
+
+extension PitchRulingUITests {
+    func testCustomBalkAllowsEarnedRunWhileBatterContinues() {
+        launch(loaded: true)
+        press("open-special-events")
+        press("special-violations")
+        press("violation-category-投手")
+        press("custom-violation-投手犯规")
+        let stepper = app.steppers["violation-earned-runs"].firstMatch
+        XCTAssertTrue(stepper.waitForExistence(timeout: 5))
+        if !stepper.isHittable { app.swipeUp() }
+        XCTAssertTrue(stepper.isEnabled)
+        XCTAssertFalse(app.staticTexts["打击结果"].exists)
+        stepper.buttons.element(boundBy: 1).tap()
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "投手犯规-打席继续与自责分"
+        shot.lifetime = .keepAlways
+        add(shot)
+        press("confirm-custom-violation")
+        XCTAssertTrue(app.buttons["ball-in-play"].waitForExistence(timeout: 6))
+        base(3, occupied: true)
+    }
+}
+
+extension PitchRulingUITests {
+    func testCancelledDoubleRestoresBatterBeforeAwardingFirst() {
+        launch()
+        base(2, occupied: true)
+        press("open-special-events")
+        press("special-violations")
+        press("violation-category-捕手")
+        press("custom-violation-捕手干扰打击")
+        let previous = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "上一比赛结果")).firstMatch
+        XCTAssertTrue(previous.waitForExistence(timeout: 5))
+        previous.tap()
+        let cancel = app.buttons["取消上一比赛结果"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        press("confirm-custom-violation")
+        XCTAssertTrue(app.buttons["ball-in-play"].waitForExistence(timeout: 6))
+        base(2, occupied: false)
+        base(1, occupied: true)
+    }
+}

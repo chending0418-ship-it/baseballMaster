@@ -1073,6 +1073,7 @@ struct ViolationAdjudicationSheet: View {
                     Picker("上一比赛结果", selection: $previousPlayDisposition) {
                         ForEach(PreviousPlayDisposition.allCases) { disposition in
                             Text(disposition.rawValue).tag(disposition)
+                                .disabled(disposition == .cancel && store.historyPreviousActionState == nil)
                         }
                     }
                     Picker("当前打席", selection: $plateAppearanceDisposition) {
@@ -1091,9 +1092,9 @@ struct ViolationAdjudicationSheet: View {
                         Text("当前没有需要移动的跑者，打席继续。")
                             .foregroundStyle(BMTheme.secondaryText)
                     } else {
-                        ForEach(decisions.indices, id: \.self) { index in
-                            Picker(decisionLabel(decisions[index]), selection: $decisions[index].destination) {
-                                ForEach(store.availableDestinations(for: decisions[index]), id: \.self) { destination in
+                        ForEach($decisions) { $decision in
+                            Picker(decisionLabel(decision), selection: $decision.destination) {
+                                ForEach(store.availableDestinations(for: decision), id: \.self) { destination in
                                     Text(destination.title).tag(destination)
                                 }
                             }
@@ -1105,27 +1106,8 @@ struct ViolationAdjudicationSheet: View {
                     }
                 }
 
-                if plateAppearanceDisposition != .continueAtBat {
-                    Section("正式统计责任") {
-                        Picker("打击结果", selection: $battingCredit) {
-                            ForEach(AdjudicationBattingCredit.allCases) { credit in
-                                Text(credit.rawValue).tag(credit)
-                            }
-                        }
-                        if battingCredit == .reachedOnError {
-                            Picker("失误责任人", selection: $fieldingErrorPlayerID) {
-                                Text("请选择").tag(UUID?.none)
-                                ForEach(store.activeFielders) { fielder in
-                                    Text("#\(fielder.numberText) \(fielder.name)").tag(Optional(fielder.id))
-                                }
-                            }
-                        }
-                        Stepper("打点  \(runsBattedIn)", value: $runsBattedIn, in: 0...scoredRuns)
-                        Stepper("投手自责分  \(earnedRuns)", value: $earnedRuns, in: 0...maximumEarnedRuns)
-                        Text("TB 自动跑者得分不会进入可选自责分。未最终确认的统计仍可在赛后补录。")
-                            .font(.system(size: 12))
-                            .foregroundStyle(BMTheme.secondaryText)
-                    }
+                if endsAppearance || (!store.isCoachPitch && !scorers.isEmpty) {
+                    statisticsSection
                 }
 
                 Section {
@@ -1144,19 +1126,11 @@ struct ViolationAdjudicationSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("记录宣判") {
-                        let adjudication = ViolationAdjudication(
-                            ballStatus: ballStatus,
-                            previousPlayDisposition: previousPlayDisposition,
-                            plateAppearanceDisposition: plateAppearanceDisposition,
-                            runnerDecisions: decisions,
-                            countsAsAtBat: countsAsAtBat,
-                            isFinalRuling: isFinalRuling,
-                            battingCredit: battingCredit,
-                            runsBattedIn: runsBattedIn,
-                            earnedRuns: earnedRuns,
-                            fieldingErrorPlayerID: fieldingErrorPlayerID
-                        )
-                        if store.recordViolation(violation, adjudication: adjudication) { dismiss() }
+                        var ruling = adjudication
+                        let allocation = runAllocation
+                        ruling.runsBattedIn = allocation.runsBattedIn
+                        ruling.earnedRuns = allocation.total
+                        if store.recordViolation(violation, adjudication: ruling) { dismiss() }
                     }
                     .fontWeight(.bold)
                     .disabled(hasBaseConflict)
@@ -1166,22 +1140,32 @@ struct ViolationAdjudicationSheet: View {
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
-                decisions = store.adjudicationDecisions(
-                    for: violation,
-                    plateDisposition: plateAppearanceDisposition
-                )
+                decisions = suggestedDecisions()
+            }
+            .onChange(of: previousPlayDisposition == .cancel) { _ in
+                decisions = suggestedDecisions()
+                countsAsAtBat = plateAppearanceDisposition == .batterOut
+                battingCredit = .none
+                fieldingErrorPlayerID = nil
+                runsBattedIn = 0
+                earnedRuns = 0
             }
             .onChange(of: plateAppearanceDisposition) { newValue in
-                decisions = store.adjudicationDecisions(for: violation, plateDisposition: newValue)
+                if newValue == .continueAtBat {
+                    decisions.removeAll { $0.origin == .batter }
+                } else {
+                    decisions = suggestedDecisions()
+                }
                 countsAsAtBat = newValue == .batterOut
                 battingCredit = .none
                 runsBattedIn = 0
-                earnedRuns = 0
+                earnedRuns = runAllocation.total
                 fieldingErrorPlayerID = nil
             }
             .onChange(of: decisions) { _ in
-                runsBattedIn = min(runsBattedIn, scoredRuns)
-                earnedRuns = min(earnedRuns, maximumEarnedRuns)
+                let allocation = runAllocation
+                runsBattedIn = allocation.runsBattedIn
+                earnedRuns = allocation.total
             }
             .onChange(of: battingCredit) { newValue in
                 switch newValue {
@@ -1193,7 +1177,7 @@ struct ViolationAdjudicationSheet: View {
                     break
                 }
                 if newValue == .reachedOnError, fieldingErrorPlayerID == nil {
-                    fieldingErrorPlayerID = store.activeFielders.first?.id
+                    fieldingErrorPlayerID = rulingFielders.first?.id
                 }
             }
         }
@@ -1212,15 +1196,90 @@ struct ViolationAdjudicationSheet: View {
         return Set(bases).count != bases.count
     }
 
-    private var scoredRuns: Int {
-        decisions.filter { $0.destination == .score }.count
+    private var endsAppearance: Bool { plateAppearanceDisposition != .continueAtBat }
+
+    private var rulingState: GameState {
+        if previousPlayDisposition == .cancel, let previous = store.historyPreviousActionState { return previous }
+        return store.game
     }
 
-    private var maximumEarnedRuns: Int {
-        let automaticIDs = Set(store.game.automaticRunnerIDs ?? [])
-        return decisions.filter {
-            $0.destination == .score && !automaticIDs.contains($0.player.id)
-        }.count
+    private var rulingFielders: [Player] {
+        let state = rulingState
+        let active = Set(state.fieldingPlayerIDs)
+        return state.fieldingTeam.sortedPlayers.filter { active.contains($0.id) }
+    }
+
+    private func suggestedDecisions() -> [RunnerDecision] {
+        store.adjudicationDecisions(for: violation, plateDisposition: plateAppearanceDisposition, in: rulingState)
+    }
+
+    private var scorers: [UUID] {
+        let state = rulingState
+        if plateAppearanceDisposition == .batterOut, state.outs + decisions.filter({ $0.destination == .out }).count >= 3 {
+            return []
+        }
+        let scored = decisions.filter { $0.destination == .score }.map(\.id)
+        guard let limit = store.activeRules?.halfInningRunLimit else { return scored }
+        let innings = state.isTop ? state.awayRunsByInning : state.homeRunsByInning
+        let runs = innings.indices.contains(state.inning - 1) ? innings[state.inning - 1] : 0
+        return Array(scored.prefix(max(0, limit - runs)))
+    }
+
+    private var adjudication: ViolationAdjudication {
+        ViolationAdjudication(
+            ballStatus: ballStatus,
+            previousPlayDisposition: previousPlayDisposition,
+            plateAppearanceDisposition: plateAppearanceDisposition,
+            runnerDecisions: decisions,
+            countsAsAtBat: endsAppearance && countsAsAtBat,
+            isFinalRuling: isFinalRuling,
+            battingCredit: endsAppearance ? battingCredit : .none,
+            runsBattedIn: endsAppearance ? runsBattedIn : 0,
+            earnedRuns: earnedRuns,
+            fieldingErrorPlayerID: endsAppearance && battingCredit == .reachedOnError ? fieldingErrorPlayerID : nil
+        )
+    }
+
+    private var runAllocation: AdjudicationEarnedRuns {
+        AdjudicationEarnedRuns(adjudication, before: rulingState, scorers: scorers)
+    }
+
+    private var statisticsSection: some View {
+        let allocation = runAllocation
+        let maximum = allocation.eligible.values.reduce(0, +)
+        let multiple = !store.isCoachPitch && !store.isSlowPitch && allocation.eligible.count > 1
+        return Section("正式统计责任") {
+            if endsAppearance {
+                Picker("打击结果", selection: $battingCredit) {
+                    ForEach(AdjudicationBattingCredit.allCases) { credit in
+                        Text(credit.rawValue).tag(credit)
+                    }
+                }
+                if battingCredit == .reachedOnError {
+                    Picker("失误责任人", selection: $fieldingErrorPlayerID) {
+                        Text("请选择").tag(UUID?.none)
+                        ForEach(rulingFielders) { fielder in
+                            Text("#\(fielder.numberText) \(fielder.name)").tag(Optional(fielder.id))
+                        }
+                    }
+                }
+                Stepper("打点  \(runsBattedIn)", value: $runsBattedIn, in: 0...scorers.count)
+            }
+            Stepper(multiple ? "投手自责分合计  \(earnedRuns)" : "投手自责分  \(earnedRuns)",
+                    value: $earnedRuns, in: 0...maximum)
+                .disabled(maximum == 0)
+                .accessibilityIdentifier("violation-earned-runs")
+            if multiple {
+                Text(allocation.needsReview
+                     ? "已选择部分自责分。记录宣判后，请在历史纠错中修改此条，逐投手分配。"
+                     : "请填写所有责任投手的自责分合计。若只有部分失分属于自责分，需在历史纠错中逐投手分配。")
+                    .font(.caption)
+                    .foregroundStyle(allocation.needsReview ? BMTheme.orange : BMTheme.secondaryText)
+            }
+            Text("TB 自动跑者得分不会进入可选自责分。未最终确认的统计仍可在赛后补录。")
+                .font(.system(size: 12))
+                .foregroundStyle(BMTheme.secondaryText)
+        }
     }
 }
 

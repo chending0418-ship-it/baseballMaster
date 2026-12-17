@@ -411,3 +411,88 @@ extension PlayRulingMigrationTests {
         try BackupGameVersion.validateIncoming(XCTUnwrap(reopened.activeStoredGame))
     }
 }
+
+extension PlayRulingMigrationTests {
+    func testSplitEarnedRunReturnsKeepTheReviewedPitcherAndAllowContinuation() throws {
+        try verifySplitReturn(prefix: "split-er/ios-split-")
+    }
+
+    func testSplitEarnedRunAfterCancelledHomerSurvivesBothFormats() throws {
+        try verifySplitReturn(prefix: "split-er/ios-split-cancel-")
+    }
+
+    private func verifySplitReturn(prefix: String) throws {
+        let first = exchange.appendingPathComponent(prefix + "pending-return.bmandroid")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: first.path),
+                          "需要原始换投备份与 Android 复核、续记后回传的两种文件")
+        for reviewed in [false, true] {
+            let name = prefix + (reviewed ? "reviewed" : "pending")
+            let original = try external(name + ".bmbackup")
+            let game = try XCTUnwrap(original.snapshot.games.first)
+            let reliever = game.state.currentPitcher.id
+            let starter = try XCTUnwrap(game.state.pitching.keys.first { $0 != reliever })
+            XCTAssertEqual(game.state.pitching[starter]?.earnedRuns, reviewed ? 1 : 0)
+            XCTAssertEqual(game.state.pitching[reliever]?.earnedRuns, 0)
+            XCTAssertEqual(game.state.scoringEvents?.contains { $0.needsReview }, !reviewed)
+            for ext in ["bmbackup", "bmandroid"] {
+                let packet = try external(name + "-return." + ext)
+                XCTAssertTrue(packet.unavailable.isEmpty, packet.unavailable.map(\.reason).joined())
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: directory) }
+                let db = directory.appendingPathComponent("return.sqlite")
+                let receiver = GameStore(persistenceURL: db)
+                defer { try? receiver.persistenceStore.close() }
+                // Restore the exact source, including its original player IDs, before applying the return.
+                try receiver.restoreBackup(LocalBackup.read(exchange.appendingPathComponent(name + ".bmbackup")))
+                let active = try receiver.previewMerge(packet)
+                XCTAssertEqual(active.rows.first?.canLeaveActive, true)
+                XCTAssertTrue(active.continuations.isEmpty)
+                try receiver.leaveActiveGameBeforeMerge(active, gameID: game.id)
+                let preview = try receiver.previewMerge(packet)
+                XCTAssertEqual(preview.continuations, [game.id], preview.rows.map(\.reason).joined())
+                guard preview.continuations.contains(game.id) else { continue }
+                try receiver.mergeBackup(preview, selecting: [], continuing: [game.id])
+                try receiver.persistenceStore.close()
+                let reopened = GameStore(persistenceURL: db)
+                defer { try? reopened.persistenceStore.close() }
+                XCTAssertTrue(try reopened.previewMerge(packet).rows.allSatisfy { $0.status == .duplicate })
+                reopened.openGame(id: game.id)
+                XCTAssertEqual(reopened.game.awayScore, 2)
+                XCTAssertEqual(reopened.game.strikes, 1)
+                XCTAssertEqual(reopened.game.balls, reviewed ? 1 : 0)
+                XCTAssertEqual(reopened.game.scoringEvents?.contains { $0.needsReview }, false)
+                XCTAssertEqual(reopened.game.pitching[starter]?.runs, 1)
+                XCTAssertEqual(reopened.game.pitching[reliever]?.runs, 1)
+                XCTAssertEqual(reopened.game.pitching[starter]?.earnedRuns, reviewed ? 1 : 0)
+                XCTAssertEqual(reopened.game.pitching[reliever]?.earnedRuns, reviewed ? 0 : 1)
+                XCTAssertTrue(reopened.recordPitch(.ball))
+                XCTAssertEqual(reopened.game.balls, reviewed ? 2 : 1)
+                try BackupGameVersion.validateIncoming(XCTUnwrap(reopened.activeStoredGame))
+            }
+        }
+    }
+}
+
+extension PlayRulingMigrationTests {
+    func testNativeCancelledHomerRetainsAuditWithoutCountingItTwice() throws {
+        let path = "split-er/android-cancel-reviewed.bmandroid"
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: exchange.appendingPathComponent(path).path),
+                          "需要 Android 原生取消本垒打并复核的 Room 导出")
+        let packet = try external(path)
+        XCTAssertTrue(packet.unavailable.isEmpty, packet.unavailable.map(\.reason).joined())
+        let game = try XCTUnwrap(packet.snapshot.games.first)
+        try BackupGameVersion.validateIncoming(game)
+        let commands = try XCTUnwrap(game.state.historyJournal?.operations)
+        XCTAssertEqual(commands.count, 6)
+        XCTAssertTrue(commands.contains { if case .play(.homeRun, _, _, _) = $0.command { return true }; return false })
+        let reliever = game.state.currentPitcher.id
+        let starter = try XCTUnwrap(game.state.pitching.keys.first { $0 != reliever })
+        XCTAssertEqual(game.state.pitching[starter]?.earnedRuns, 1)
+        XCTAssertEqual(game.state.pitching[reliever]?.earnedRuns, 0)
+        XCTAssertEqual(game.state.awayScore, 2)
+        XCTAssertEqual(game.state.strikes, 1)
+        XCTAssertEqual(game.state.batting.values.reduce(0) { $0 + $1.runsBattedIn }, 2)
+        XCTAssertEqual(game.state.batting.values.reduce(0) { $0 + $1.homeRuns }, 0)
+        XCTAssertEqual(game.state.batting.values.reduce(0) { $0 + $1.doubles }, 1)
+    }
+}

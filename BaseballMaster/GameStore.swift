@@ -2151,9 +2151,10 @@ final class GameStore: ObservableObject {
         return true
     }
 
-    func suggestedViolationDecisions(for violation: ViolationKind) -> [RunnerDecision] {
+    func suggestedViolationDecisions(for violation: ViolationKind, in state: GameState? = nil) -> [RunnerDecision] {
+        let game = state ?? self.game
         if violation.resolution == .batterFirst {
-            return forcedAdvanceDecisions(for: game.currentBatter)
+            return game.forcedAdvanceDecisions(for: game.currentBatter)
         }
         var decisions = Base.allCases.compactMap { base -> RunnerDecision? in
             guard let runner = game.baseRunners[base] else { return nil }
@@ -2188,12 +2189,14 @@ final class GameStore: ObservableObject {
 
     func adjudicationDecisions(
         for violation: ViolationKind,
-        plateDisposition: PlateAppearanceDisposition
+        plateDisposition: PlateAppearanceDisposition,
+        in state: GameState? = nil
     ) -> [RunnerDecision] {
+        let game = state ?? self.game
         if plateDisposition == .batterFirst {
-            return forcedAdvanceDecisions(for: game.currentBatter)
+            return game.forcedAdvanceDecisions(for: game.currentBatter)
         }
-        var decisions = suggestedViolationDecisions(for: violation).filter {
+        var decisions = suggestedViolationDecisions(for: violation, in: game).filter {
             if case .batter = $0.origin { return false }
             return true
         }

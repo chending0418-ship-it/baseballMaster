@@ -33,6 +33,94 @@ final class BackupMergeTests: XCTestCase {
         try BackupMergeSource(backup: LocalBackup(snapshot: source.makeRosterSnapshot()))
     }
 
+    func testSplitAdjudicationRejectsAlteredReviewFlagsScorersAndLog() throws {
+        let store = try scoringSource()
+        store.recordIntentionalWalk()
+        let relief = try XCTUnwrap(store.availablePitchers.first { $0.id != store.currentPitcher.id })
+        store.changePitcher(to: relief)
+        XCTAssertEqual(store.currentPitcher.id, relief.id)
+        store.recordIntentionalWalk()
+        var award = store.suggestedViolationAdjudication(for: .catcherInterference)
+        award.countsAsAtBat = true
+        award.battingCredit = .double
+        award.runsBattedIn = 2
+        award.earnedRuns = 1
+        for i in award.runnerDecisions.indices {
+            let batter = award.runnerDecisions[i].origin == .batter
+            award.runnerDecisions[i].destination = batter ? .base(.second) : .score
+        }
+        XCTAssertTrue(store.recordViolation(.catcherInterference, adjudication: award))
+        let original = try XCTUnwrap(backup(store).snapshot.games.first)
+        let index = try XCTUnwrap(original.state.scoringEvents?.firstIndex { $0.category == .violation })
+        let event = try XCTUnwrap(original.state.scoringEvents?[index])
+        let scorers = try XCTUnwrap(event.effectiveScorerIDs)
+        let log = try XCTUnwrap(original.state.playLog.firstIndex { $0.id == event.logEntryID })
+        XCTAssertEqual(scorers.count, 2)
+        XCTAssertTrue(event.needsReview)
+        XCTAssertTrue(original.state.playLog[log].isIncomplete)
+        try BackupGameVersion.validateIncoming(original)
+
+        @MainActor func reject(_ change: (inout GameState) -> Void, line: UInt = #line) {
+            var changed = original
+            change(&changed.state)
+            XCTAssertThrowsError(try BackupGameVersion.validateIncoming(changed), line: line)
+            changed.state.earnedRunHalf = nil
+            XCTAssertThrowsError(try BackupGameVersion.restoringHalf(changed), line: line)
+        }
+        reject { $0.scoringEvents?[index].needsReview = false }
+        reject { $0.scoringEvents?[index].reviewNote = nil }
+        reject { $0.scoringEvents?[index].effectiveScorerIDs = Array(scorers.reversed()) }
+        reject { $0.scoringEvents?[index].effectiveScorerIDs = nil }
+        reject { $0.scoringEvents?[index].ballStatus = .live }
+        reject { $0.scoringEvents?[index].automaticRunnerRuns = 1 }
+        reject { $0.scoringEvents?[index].logEntryID = nil }
+        reject { $0.playLog[log].isIncomplete = false }
+        reject { $0.playLog.remove(at: log) }
+        reject { $0.playLog.append(original.state.playLog[log]) }
+    }
+
+    func testCancelledAdjudicationAndSubsequentTextReviewValidateAgainstVisibleEvents() throws {
+        let store = try scoringSource()
+        var award = store.suggestedViolationAdjudication(for: .obstruction)
+        XCTAssertTrue(store.recordViolation(.obstruction, adjudication: award))
+        let cancelled = try XCTUnwrap(store.game.scoringEvents?.last?.id)
+        award.previousPlayDisposition = .cancel
+        award.isFinalRuling = false
+        XCTAssertTrue(store.recordViolation(.obstruction, adjudication: award))
+        let pending = try XCTUnwrap(store.activeStoredGame)
+        XCTAssertTrue(pending.state.historyJournal?.operations.contains { $0.eventIDs.contains(cancelled) } == true)
+        XCTAssertFalse(pending.state.scoringEvents?.contains { $0.id == cancelled } == true)
+        let event = try XCTUnwrap(pending.state.scoringEvents?.last)
+        XCTAssertTrue(event.needsReview)
+        try BackupGameVersion.validateIncoming(pending)
+        XCTAssertTrue(store.reviewPendingEvent(id: event.id, title: "裁判确认活球", category: .violation,
+                                               notation: event.notation, primaryPlayerID: event.primaryPlayerID,
+                                               secondaryPlayerID: event.secondaryPlayerID, ballStatus: .live,
+                                               resolvedOutcome: event.resolvedOutcome, note: "现场复核"))
+        let reviewed = try XCTUnwrap(store.activeStoredGame)
+        let confirmed = try XCTUnwrap(reviewed.state.scoringEvents?.first { $0.id == event.id })
+        XCTAssertFalse(confirmed.needsReview)
+        XCTAssertEqual(confirmed.ballStatus, .live)
+        try BackupGameVersion.validateIncoming(reviewed)
+    }
+
+    func testAdjudicationAllowsEmptyScorersAndUnversionedLegacyFields() throws {
+        let store = try scoringSource()
+        XCTAssertTrue(store.recordViolation(.obstruction, adjudication: store.suggestedViolationAdjudication(for: .obstruction)))
+        var game = try XCTUnwrap(store.activeStoredGame)
+        let event = try XCTUnwrap(game.state.scoringEvents?.lastIndex { $0.category == .violation })
+        let operation = try XCTUnwrap(game.state.historyJournal?.operations.indices.last)
+        XCTAssertEqual(game.state.scoringEvents?[event].effectiveScorerIDs, [])
+        game.state.scoringEvents?[event].effectiveScorerIDs = nil
+        try BackupGameVersion.validateIncoming(game)
+        game.state.historyJournal?.operations[operation].earnedRunVersion = nil
+        game.state.earnedRunHalf = nil
+        game.state.scoringEvents?[event].ballStatus = nil
+        game.state.scoringEvents?[event].automaticRunnerRuns = nil
+        game.state.scoringEvents?[event].logEntryID = nil
+        try BackupGameVersion.validateIncoming(game)
+    }
+
     func testMergePreservesActiveScoringAndRecoveryCopyAndCanResumeAfterRestart() throws {
         let url = destination()
         let store = GameStore(persistenceURL: url)
