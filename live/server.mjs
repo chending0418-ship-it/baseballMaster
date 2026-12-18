@@ -110,22 +110,30 @@ export function validateSnapshot(s) {
   return s;
 }
 
-// Older publishers may send the previous side's hitter during a half change.
-// Resolve only from the current half's active appearance and batting lineup.
+// Reconcile legacy publications against the identified plate appearance in this half.
 export function publicBattingSnapshot(snapshot) {
   if (snapshot.isFinal || !snapshot.batter) return snapshot;
   const batting = snapshot[snapshot.isTop ? 'away' : 'home'].lineup;
   const fielding = snapshot[snapshot.isTop ? 'home' : 'away'].lineup;
-  const supplied = snapshot.batter.id;
-  if (!batting || batting.some(row => row.order != null && row.player.id === supplied)
-      || !fielding?.some(row => row.order != null && row.player.id === supplied)) return snapshot;
+  if (!batting) return snapshot;
 
+  const suppliedID = snapshot.batter.id;
+  const suppliedInLineup = batting.some(row => row.order != null && row.player.id === suppliedID);
+  const wrongSide = !suppliedInLineup && fielding?.some(row => row.player.id === suppliedID);
+  // A legitimate leadoff hitter can reappear. Look for a different hitter only
+  // when this publication claims the first slot or demonstrably names the other team.
+  if (!wrongSide && snapshot.batterOrder !== 1) return snapshot;
   const appearance = snapshot.entries.find(entry => entry.kind === 'appearance' && entry.appearanceID != null
     && entry.appearanceID === snapshot.currentAppearanceID && entry.inning === snapshot.inning
     && entry.isTop === snapshot.isTop && ['current', 'review'].includes(entry.status));
   const lineup = batting.filter(row => row.order != null).sort((a, b) => a.order - b.order);
-  const index = lineup.findIndex(row => row.player.id === appearance?.player?.id && row.order === appearance?.order);
+  const index = lineup.findIndex(row => row.player.id === appearance?.player?.id
+    && (appearance.order == null || row.order === appearance.order));
   const current = lineup[index];
+  // A reviewed entry can already be complete. For a same-team correction require
+  // an active entry and an explicit slot. Never infer an advancement from history.
+  const confirmedLaterSlot = appearance?.status === 'current' && current && appearance.order === current.order && current.order > 1;
+  if (!wrongSide && !confirmedLaterSlot) return snapshot;
   const nextBatters = current && snapshot.nextBatters?.length && lineup.length > 1
     ? [1, 2].slice(0, lineup.length - 1).map(offset => {
       const { player, order } = lineup[(index + offset) % lineup.length];

@@ -8,9 +8,11 @@ const require = createRequire(import.meta.url);
 const modulePath = process.env.PLAYWRIGHT_MODULE || 'playwright';
 const { chromium } = require(modulePath);
 const { expect } = require(modulePath + '/test');
-const app = createLiveServer();
-await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
-const url = `http://127.0.0.1:${app.server.address().port}${BASE}`;
+// Set LIVE_BROWSER_ORIGIN explicitly to exercise the deployed viewer with one disposable game.
+const app = process.env.LIVE_BROWSER_ORIGIN ? null : createLiveServer();
+if (app) await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+const origin = process.env.LIVE_BROWSER_ORIGIN || `http://127.0.0.1:${app.server.address().port}`;
+const url = new URL(BASE, origin).href;
 const token = randomBytes(32).toString('hex');
 const state = uiSnapshot();
 let browser, code;
@@ -72,7 +74,13 @@ try {
   assert.deepEqual(errors, []);
   console.log('Current batter verified for both halves, reconnect, and unknown batter.');
 } finally {
-  await browser?.close();
-  app.server.closeAllConnections();
-  await new Promise(resolve => app.server.close(resolve));
+  try {
+    if (code) await publish('DELETE');
+  } finally {
+    await browser?.close();
+    if (app) {
+      app.server.closeAllConnections();
+      await new Promise(resolve => app.server.close(resolve));
+    }
+  }
 }
