@@ -9,6 +9,21 @@ dependencies {
 }
 tasks.test { systemProperty("parity.fixtures", rootProject.file("../contracts/fixtures/android-parity").absolutePath) }
 
+if (providers.gradleProperty("statisticsC").orNull == "enabled") {
+    val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+    val jar = shared.resolve("output/kmp-c/libs/scoring-engine-jvm.jar")
+    check(jar.isFile) { "Run scripts/kmp/build.sh stats-jvm in $shared first" }
+    dependencies { implementation(files(jar)) }
+    kotlin.sourceSets.named("main") { kotlin.srcDir("src/statisticsC/kotlin") }
+    kotlin.sourceSets.named("test") { kotlin.srcDir("src/statisticsCTest/kotlin") }
+    tasks.test {
+        val cases = shared.resolve("contracts/statistics-c")
+        inputs.dir(cases)
+        systemProperty("statisticsC.fixtures", cases.absolutePath)
+        testLogging.showStandardStreams = true
+    }
+}
+
 // Deliberately absent from routine builds, including release. The shared JAR is built separately.
 if (providers.gradleProperty("scoringProbe").orNull == "enabled") {
     val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))

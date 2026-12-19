@@ -1004,7 +1004,7 @@ fun ScorekeeperApp(model: ScorekeeperViewModel = viewModel()) {
                             1 -> {
                                 RosterScreen(model, showTabHeader = true) { opponent -> createOpponent = opponent; createTeam = true }
                             }
-                            2 -> StatisticsScreen(model)
+                            2 -> StatisticsTab(model)
                             else -> {
                                 ProductTabHeader("我的")
                                 ProfileScreen(model) { tab = 1 }

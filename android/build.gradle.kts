@@ -6,7 +6,11 @@ plugins {
     id("com.google.devtools.ksp") version "2.3.12" apply false
 }
 // Keep both sides of the opt-in A/B comparison outside the normal APK output.
-val buildRoot = when (val mode = providers.gradleProperty("scoringProbe").orNull) {
+val statisticsC = providers.gradleProperty("statisticsC").orNull
+require(statisticsC == null || statisticsC == "enabled" && !providers.gradleProperty("scoringProbe").isPresent) {
+    "Use -PstatisticsC=enabled separately from scoringProbe."
+}
+val buildRoot = if (statisticsC != null) "../output/kmp-c/android/build" else when (val mode = providers.gradleProperty("scoringProbe").orNull) {
     null -> "../output/cache/android/build"
     "baseline", "enabled" -> "../output/kmp-ab/android/$mode/build"
     else -> error("scoringProbe must be baseline or enabled")

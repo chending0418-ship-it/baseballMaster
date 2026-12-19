@@ -1,0 +1,7 @@
+package cc.baseballmaster.scorekeeper
+
+import androidx.compose.runtime.Composable
+
+/** The normal app does not link the experimental statistics library. */
+@Composable
+internal fun StatisticsTab(model: ScorekeeperViewModel) = StatisticsScreen(model)
