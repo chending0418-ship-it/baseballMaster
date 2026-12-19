@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.saveable.rememberSaveable
 import cc.baseballmaster.core.DeskFrame
+import cc.baseballmaster.core.PitchDesk
 import cc.baseballmaster.core.PitchLesson
 
 private val everyday = listOf("ball", "calledStrike", "swingingStrike", "foul")
@@ -52,13 +53,14 @@ private fun ChoiceRow(label: String, reason: String, suffix: String, tag: String
 internal fun PitchControls(model: PitchDeskModel) {
     val ui = model.ui
     val desk = requireNotNull(ui.desk)
-    val frame = ui.board
+    val frame = ui.inputFrame
     val timing = frame.timingPlay && ui.lesson == PitchLesson.timing
     PitchCard("desk-actions") {
         when {
             ui.editing -> {
                 PitchHeading("改判上一球")
-                PitchNote("原记录为${desk.lastLabel}。上方显示投球前局面，选择新结果会替换原记录。")
+                PitchNote("原记录为${desk.lastLabel}。选择另一种结果，确认后才会改变记分。")
+                PitchNote("投球前 · ${frame.baseLabel()} · ${frame.balls} 坏 ${frame.strikes} 好")
             }
             timing -> {
                 PitchHeading("两出局，跑者冲本垒")
@@ -127,13 +129,41 @@ private fun DeskFrame.baseLabel() = when (bases.count { it != 0 }) {
     else -> listOf("一","二","三").filterIndexed { index, _ -> bases[index] != 0 }.joinToString("、") + "垒有人"
 }
 
+private val DeskFrame.score get() = "$awayRuns : $homeRuns"
+
+@Composable
+internal fun CorrectionReview(model: PitchDeskModel, current: PitchDesk, proposed: PitchDesk) {
+    val frame = proposed.frame
+    PitchCard("desk-correction-review") {
+        PitchHeading("将${current.lastLabel}改为${proposed.lastLabel}？")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceAround) {
+            for ((label,value) in listOf("当前比分" to current.frame.score, "改判后" to frame.score)) {
+                if (label == "改判后") Text("→", fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PitchNote(label)
+                    Text(value, fontWeight = FontWeight.Bold, fontSize = 26.sp,
+                        color = if (label == "改判后") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+        PitchNote(proposed.reason())
+        val count = if (current.frame.pitches == frame.pitches) "仍记 ${frame.pitches} 球"
+            else "投球数 ${current.frame.pitches} → ${frame.pitches}"
+        PitchMark("改判后 · ${frame.baseLabel()} · $count", true)
+        DeskButton("确认改判", "desk-confirm-correction", !model.ui.busy, model::confirmCorrection)
+        OutlinedButton(model::reconsider, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("desk-reconsider"),
+            enabled = !model.ui.busy, shape = pitchButtonShape) { Text("返回重选") }
+    }
+}
+
 @Composable
 internal fun WalkChoices(model: PitchDeskModel) {
     val ui = model.ui
     val desk = requireNotNull(ui.desk)
     PitchCard("desk-fourth") {
         PitchHeading(if (ui.editing) "改判第四坏球" else "第四坏球")
-        PitchNote(if (ui.editing) "原记录为${desk.lastLabel}。选择实际发生的结果，投球数保持不变。"
+        PitchNote(if (ui.editing) "投球前 · ${ui.inputFrame.baseLabel()}。选择新结果后可核对比分，确认前保留原判。"
             else "打者保送。除强迫进垒外，跑者是否还趁漏球推进？")
         for ((action, projected) in ui.choices) {
             val current = ui.editing && action == desk.steps.last().action
@@ -146,7 +176,8 @@ internal fun WalkChoices(model: PitchDeskModel) {
             }
             val title = if (action == "ball") "普通保送" else pitchLabels.getValue(action)
             ChoiceRow(if (current) "$title · 原判" else title, "$reason · ${projected.baseLabel()}",
-                if (scored > 0) "+$scored 分" else "不计分", "desk-choice-$action", !ui.busy, current) {
+                if (ui.editing) projected.score else if (scored > 0) "+$scored 分" else "不计分",
+                "desk-choice-$action", !ui.busy, current) {
                 model.submit(action)
             }
         }
@@ -171,7 +202,7 @@ internal fun ThirdOutChoices(model: PitchDeskModel) {
 @Composable
 internal fun TimingChoices(model: PitchDeskModel) {
     val ui = model.ui
-    val frame = ui.board
+    val frame = ui.inputFrame
     val origins = listOf(3, 2).filter { frame.bases[it - 1] != 0 }
     var early by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }
     var late by rememberSaveable { mutableStateOf<List<Int>>(emptyList()) }

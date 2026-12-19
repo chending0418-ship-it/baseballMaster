@@ -46,13 +46,13 @@ private fun DeskScreen(model: PitchDeskModel) {
     Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             val scroll = rememberScrollState()
-            LaunchedEffect(ui.desk, ui.panel, ui.editing) { scroll.scrollTo(0) }
+            LaunchedEffect(ui.desk, ui.panel, ui.editing, ui.proposed) { scroll.scrollTo(0) }
             Column(Modifier.widthIn(max = 680.dp).fillMaxSize().verticalScroll(scroll)
                 .padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LessonHeader(model)
                 val desk = ui.desk
                 if (desk != null) {
-                    val frame = ui.board
+                    val frame = desk.frame
                     PitchBoard("北岸", "海鹰", frame.awayRuns, frame.homeRuns, frame.inning, frame.top,
                         frame.balls, frame.strikes, frame.outs, frame.bases.map { it != 0 }, frame.final, frame.pitches)
                     if (!frame.final && frame.pending.isEmpty()) Runners(frame)
@@ -67,6 +67,7 @@ private fun DeskScreen(model: PitchDeskModel) {
                         }
                     }
                     when {
+                        ui.proposed != null -> CorrectionReview(model, desk, ui.proposed)
                         ui.panel == PitchPanel.FOURTH -> WalkChoices(model)
                         ui.panel == PitchPanel.THIRD -> ThirdOutChoices(model)
                         ui.panel == PitchPanel.TIMING -> TimingChoices(model)
@@ -100,7 +101,7 @@ private fun LessonHeader(model: PitchDeskModel) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PitchHeading(ui.lesson.title)
-        PitchMark(if (ui.editing) "改判前" else "练习")
+        PitchMark(if (ui.editing) "当前局面" else "练习")
         Spacer(Modifier.weight(1f))
         if (ui.deciding) TextButton(model::cancel, Modifier.testTag("desk-cancel"), enabled = !ui.busy) { Text("取消") }
         else Box {
@@ -149,7 +150,7 @@ internal fun DeskButton(label: String, tag: String, enabled: Boolean, onClick: (
     }
 }
 
-private fun PitchDesk.reason(): String {
+internal fun PitchDesk.reason(): String {
     val runs = frame.lastRuns
     val step = steps.last()
     val scored = if (runs > 0) "计入 $runs 分" else "没有得分"

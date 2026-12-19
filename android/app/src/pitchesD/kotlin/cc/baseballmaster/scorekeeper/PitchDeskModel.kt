@@ -15,12 +15,14 @@ internal data class DeskUi(
     val desk: PitchDesk? = null,
     val panel: PitchPanel = PitchPanel.PLAY,
     val editing: Boolean = false,
+    val proposed: PitchDesk? = null,
     val choices: Map<String, DeskFrame> = emptyMap(),
     val notice: String? = null,
     val error: String? = null,
     val busy: Boolean = false,
 ) {
-    val board get() = if (editing) requireNotNull(desk?.previous) else requireNotNull(desk?.frame)
+    // The scoreboard always uses desk.frame. Only legal action choices use the pre-pitch frame.
+    val inputFrame get() = if (editing) requireNotNull(desk?.previous) else requireNotNull(desk?.frame)
     val deciding get() = editing || panel != PitchPanel.PLAY
 }
 
@@ -92,7 +94,7 @@ internal class PitchDeskModel : ViewModel() {
         ui = ui.copy(editing = true, notice = null, error = null)
         when {
             action in listOf("timingTag", "timingForce") -> panel(PitchPanel.THIRD)
-            action in listOf("ball","fourthBallWP","fourthBallPB") && ui.board.fourthBall -> fourthBall()
+            action in listOf("ball","fourthBallWP","fourthBallPB") && ui.inputFrame.fourthBall -> fourthBall()
             else -> panel(PitchPanel.PLAY)
         }
     }
@@ -117,7 +119,7 @@ internal class PitchDeskModel : ViewModel() {
     }
 
     fun pitch(action: String) {
-        if (action == "ball" && ui.board.fourthBall) fourthBall() else submit(action)
+        if (action == "ball" && ui.inputFrame.fourthBall) fourthBall() else submit(action)
     }
 
     fun submit(action: String, before: List<Int>? = null) {
@@ -125,8 +127,20 @@ internal class PitchDeskModel : ViewModel() {
         val active = current.desk ?: return
         run(current) {
             val updated = active.record(action, before, current.editing)
-            DeskUi(current.lesson, updated)
+            if (current.editing) current.copy(proposed = updated, error = null)
+            else DeskUi(current.lesson, updated)
         }
+    }
+
+    fun reconsider() {
+        if (!ui.busy) ui = ui.copy(proposed = null)
+    }
+
+    fun confirmCorrection() {
+        val next = ui.proposed ?: return
+        if (ui.busy || !ui.editing) return
+        desks[ui.lesson] = next
+        ui = DeskUi(ui.lesson, next)
     }
 
     fun undo() {

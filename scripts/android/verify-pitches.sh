@@ -9,7 +9,7 @@ export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
 out="$root/output/kmp-d/android"
 mkdir -p "$out"
-gradle=(scripts/android/gradle.sh --project-cache-dir "$out/project-cache" --max-workers=2 --console plain --no-daemon -PpitchesD=enabled)
+gradle=(scripts/android/gradle.sh --project-cache-dir "$out/project-cache" --max-workers=1 --console plain --no-daemon -PpitchesD=enabled)
 device=false
 for arg in "$@"; do
     case "$arg" in
