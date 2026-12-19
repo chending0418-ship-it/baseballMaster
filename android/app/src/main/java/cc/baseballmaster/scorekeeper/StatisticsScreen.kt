@@ -106,9 +106,9 @@ private fun StatsPicker(label: String, selected: String, values: Map<String, Str
 
 @Composable
 internal fun StatisticsSegmented(label: String, values: Map<String, String>, selected: String, onSelect: (String) -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = ProductCorners.segment
     val columns = if (values.size > 2 && LocalDensity.current.fontScale > 1.2f) 2 else values.size
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .07f)).selectableGroup()) {
+    Column(Modifier.fillMaxWidth().clip(ProductCorners.segmented).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .07f)).selectableGroup()) {
         values.entries.toList().chunked(columns).forEach { row ->
             Row(Modifier.fillMaxWidth().padding(3.dp),verticalAlignment=Alignment.CenterVertically) {
                 row.forEach { (key,text) ->
@@ -441,7 +441,7 @@ internal fun StatisticsScreen(
     } else {
         ProductTabHeader("统计", leading = { StatisticsHelp() }, trailing = export)
     }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
+    Surface(shape = if (useReducedCorners) ProductCorners.card else RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
             val teamLabels = teams.associate { candidate -> candidate.id to (candidate.name + when {

@@ -29,6 +29,8 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.encodeToString
 import java.io.File
 
+internal const val useReducedCorners = true
+
 /** Grouping and links belong to this device. Neither Room nor a shared match is edited. */
 internal class SeasonStore(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "statistics-c.json"))
@@ -168,9 +170,12 @@ internal fun StatisticsTab(model: ScorekeeperViewModel) {
     } else if (query.team == null) {
         CardBlock { Text("目前没有可查看的球队"); SeasonHint("保存正式比赛后，就能在这里查看球队和球员表现。") }
     } else {
-        SeasonOverview(view, facts, { page = it }) { player = it; page = "player" }
+        SeasonOverview(view, facts, { page = it }, ::select) { player = it; page = "player" }
         when (page) {
-            "teams" -> SeasonTeams(facts, book, view, back) { select(query.copy(team = it, selected = null)); back() }
+            "teams" -> SeasonTeams(facts, book, view, back) {
+                if (it != query.team) select(query.copy(team = it, selected = null))
+                back()
+            }
             "filter" -> SeasonFilters(facts, book, view, back) { select(it); back() }
             "cups" -> SeasonCups(facts, book, view, saving, save, back) { select(it); back() }
             "player" -> player?.let { id ->

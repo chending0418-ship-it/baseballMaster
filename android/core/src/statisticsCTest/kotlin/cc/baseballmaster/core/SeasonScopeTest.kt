@@ -82,6 +82,25 @@ class SeasonScopeTest {
         assertEquals(moved, Json.decodeFromString<SeasonBook>(Json.encodeToString(moved)))
     }
 
+    @Test fun clearedSelectionFilteredOutAndScheduledOnlyRemainDistinct() {
+        val upcoming = game.copy(id = "g2", isScheduled = true, isFinal = false, scheduledAt = stamp)
+        val facts = SeasonFacts.read(emptyList(), listOf(game, upcoming, game.copy(id = "outside")))
+        val cleared = facts.overview(book, team.copy(selected = emptySet()))
+        assertEquals(2, cleared.matches.size)
+        assertTrue(cleared.selected.isEmpty())
+        assertTrue(cleared.ids.isEmpty())
+        val restored = facts.overview(book, cleared.query.copy(selected = null))
+        assertEquals(listOf("g1","g2"), restored.selected)
+        assertEquals(listOf("g1"), restored.ids)
+        val upcomingOnly = facts.overview(book, team.copy(selected = setOf("g2")))
+        assertEquals(listOf("g2"), upcomingOnly.selected)
+        assertTrue(upcomingOnly.ids.isEmpty())
+        val hidden = facts.overview(book, upcomingOnly.query.copy(mode = "coachPitch"))
+        assertTrue(hidden.matches.isEmpty())
+        assertEquals(listOf("g2"), facts.overview(book, hidden.query.copy(mode = null)).selected)
+        assertEquals(team, hidden.query.copy(from = "2027-01-02").forCup("cup"))
+    }
+
     @Test fun aliasesAreExplicitAndCanBeRemovedWithoutLosingHistoricalPlayer() {
         val twin = seven.copy(id = "old7")
         val old = game.copy(id = "g2", away = side.copy(id = "oldB", players = listOf(twin)),

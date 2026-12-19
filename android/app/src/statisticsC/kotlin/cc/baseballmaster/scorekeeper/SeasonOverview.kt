@@ -1,11 +1,12 @@
 package cc.baseballmaster.scorekeeper
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,7 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,6 +30,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 
 internal val seasonCategories = linkedMapOf("batting" to "打击", "pitching" to "投手", "fielding" to "守备")
+internal val Team.seasonRole get() = when {
+    source == "shared" -> "共享球队"
+    source == "sharedOpponent" -> "共享比赛对手"
+    isOpponent -> "对手"
+    else -> "本队"
+}
 internal fun JsonObject.display(key: String) = seasonText(key)?.takeIf { it.isNotBlank() } ?: "—"
 internal fun SeasonResult.record() = listOf("wins" to "胜", "losses" to "负", "ties" to "平")
     .mapNotNull { (key, unit) -> raw.seasonInt(key).takeIf { it > 0 }?.let { "$it $unit" } }
@@ -61,7 +68,7 @@ internal fun SeasonHeading(text: String, note: String? = null) {
 
 @Composable
 internal fun SeasonBadge(value: String) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .10f)),
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = .10f)),
         contentAlignment = Alignment.Center) {
         Text(value, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -70,8 +77,8 @@ internal fun SeasonBadge(value: String) {
 
 @Composable
 internal fun SeasonRow(title: String, detail: String, tag: String, badge: String? = null, onClick: (() -> Unit)? = null,
-    trailing: @Composable () -> Unit = { Icon(Icons.Default.KeyboardArrowRight, null) }) {
-    Row(Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
+    trailing: @Composable () -> Unit = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) }) {
+    Row(Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
         .testTag(tag).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (badge != null) SeasonBadge(badge)
@@ -88,7 +95,7 @@ private fun SeasonHero(view: SeasonResult) {
     val runs = view.raw.seasonInt("runs")
     val allowed = view.raw.seasonInt("allowed")
     val diff = runs - allowed
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+    Box(Modifier.fillMaxWidth().clip(ProductCorners.card)
         .background(Brush.linearGradient(listOf(Color(0xFF092A2A), Color(0xFF155C47))))
         .testTag("season-summary")) {
         Canvas(Modifier.matchParentSize()) {
@@ -125,32 +132,73 @@ private fun SeasonHero(view: SeasonResult) {
 }
 
 @Composable
-internal fun SeasonOverview(view: SeasonResult, facts: SeasonFacts, page: (String) -> Unit, player: (String) -> Unit) {
-    val team = facts.teams.getValue(requireNotNull(view.query.team))
-    val role = when { team.source == "shared" -> "共享球队"; team.isOpponent -> "对手"; else -> "本队" }
-    CardBlock {
-        SeasonRow(view.label, role, "season-teams", view.label.take(1), { page("teams") }) {
-            TextButton({ page("cups") }, Modifier.testTag("season-cups")) {
-                Text("赛会管理")
-                Icon(Icons.Default.KeyboardArrowRight, null, Modifier.size(18.dp))
-            }
+private fun SeasonAction(label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun SeasonEmpty(view: SeasonResult, page: (String) -> Unit, select: (SeasonQuery) -> Unit) {
+    val q = view.query
+    val limited = q.cup != null || q.from != null || q.to != null || q.mode != null
+    val canRestore = q.selected != null && view.selected.size < view.matches.size
+    val (title, hint) = when {
+        view.matches.isEmpty() && limited -> "没有符合筛选条件的比赛" to "重置筛选可查看${view.label}的全部比赛。"
+        view.matches.isEmpty() -> "${view.label}还没有比赛" to "保存比赛后，成绩会在完赛时自动计入。"
+        q.selected?.isEmpty() == true -> "已清空比赛选择" to "当前范围有 ${view.matches.size} 场比赛。恢复全选会保留赛会、日期和比赛模式。"
+        view.selected.isEmpty() -> "手选比赛不在当前范围内" to "之前勾选的比赛仍然保留。调整日期或模式，或全选当前范围。"
+        view.raw.seasonRows("excluded").any { it.seasonText("reason") == "missingScore" } ->
+            "所选比赛暂时没有完整比分" to "请先核对逐场记录，补全比分后会自动计入。"
+        else -> "所选比赛尚未完赛" to "比赛结束并保存后，战绩和球员数据会自动计入。"
+    }
+    CardBlock(Modifier.testTag("season-empty")) {
+        Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        SeasonHint(hint)
+        when {
+            canRestore -> Button({ select(q.copy(selected = null)) },
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("season-restore"), shape = ProductCorners.action) { Text("恢复当前范围全选") }
+            limited -> Button({ select(SeasonQuery(team = q.team)) },
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("season-reset-scope"), shape = ProductCorners.action) { Text("重置筛选") }
+            else -> OutlinedButton({ page("teams") },
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("season-switch-empty"), shape = ProductCorners.action) { Text("切换球队") }
         }
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth().clickable { page("filter") }.testTag("season-filter").heightIn(min = 42.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.DateRange, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(view.title, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("筛选比赛", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-            Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+internal fun SeasonOverview(view: SeasonResult, facts: SeasonFacts, page: (String) -> Unit,
+    select: (SeasonQuery) -> Unit, player: (String) -> Unit) {
+    val team = facts.teams.getValue(requireNotNull(view.query.team))
+    val q = view.query
+    val cup = view.raw.seasonRows("cups").find { it.seasonText("id") == q.cup }?.seasonText("name")
+    val dates = when {
+        q.from == null -> "全部时间"
+        q.from == q.to -> q.from
+        else -> "${q.from} 至 ${q.to}"
+    }
+    val mode = GameMode.entries.find { it.seasonCode == q.mode }?.title ?: "全部模式"
+    Surface(shape = ProductCorners.card, color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
+            SeasonRow(view.label, team.seasonRole, "season-teams", view.label.take(1), { page("teams") }) {
+                SeasonAction("切换球队")
+            }
+            HorizontalDivider()
+            SeasonRow(cup ?: "不限赛会", "", "season-cups", onClick = { page("cups") }) {
+                SeasonAction("赛会管理")
+            }
+            HorizontalDivider()
+            SeasonRow("$dates · $mode", "已选 ${view.selected.size} / ${view.matches.size} 场 · 计入 ${view.ids.size} 场",
+                "season-filter", onClick = { page("filter") }) {
+                SeasonAction("筛选比赛")
+            }
         }
     }
     if (facts.unavailable > 0) SeasonHint("${facts.unavailable} 场共享比赛资料暂不可用，未计入统计。")
     if (view.ids.isEmpty()) {
-        CardBlock(Modifier.testTag("season-empty")) {
-            Text("当前范围没有已完赛的比赛", fontWeight = FontWeight.Bold)
-            SeasonHint("可以切换球队、放宽日期或重新勾选比赛。")
-            TextButton({ page("filter") }) { Text("调整筛选") }
-        }
+        SeasonEmpty(view, page, select)
         return
     }
     SeasonHero(view)
@@ -160,9 +208,7 @@ internal fun SeasonOverview(view: SeasonResult, facts: SeasonFacts, page: (Strin
         if (view.pending > 0) SeasonHint("${view.pending} 条记录待复核。")
     }
     if (view.missing == 0) {
-        Button({ page("analysis") }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("season-analysis")) {
-            Text("分析筛选比赛", fontSize = 16.sp)
-        }
+        AnalysisEntry("分析筛选比赛", "season-analysis") { page("analysis") }
     }
     if (view.players.any { row -> seasonCategories.keys.any { row.seasonLine(it).isNotEmpty() } }) {
         var category by rememberSaveable { mutableStateOf("batting") }
@@ -198,10 +244,10 @@ private fun SeasonPerformance(view: SeasonResult, category: String, open: (Strin
     SeasonHeading("球员表现", "$label ↓")
     CardBlock {
         if (data.isEmpty()) SeasonHint("当前范围没有${seasonCategories[category]}记录")
-        if (expanded) OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("姓名或背号") }, leadingIcon = { Icon(Icons.Default.Search, null) })
-        val shown = if (expanded) data.filter { it.display("name").contains(search, true) || it.display("number").contains(search) }
+        if (expanded) SeasonSearch(search, "姓名或背号", "season-player-search") { search = it }
+        val shown = if (expanded) data.filter { it.display("name").contains(search.trim(), true) || it.display("number").contains(search.trim()) }
             else data.take(3)
+        if (expanded && shown.isEmpty()) SeasonHint("没有匹配的球员，请换个姓名或背号。")
         shown.forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider()
             val id = row.display("id")
@@ -213,7 +259,7 @@ private fun SeasonPerformance(view: SeasonResult, category: String, open: (Strin
             }
             SeasonRow(row.display("name"), "${row.display("games")} 场  ·  $detail", "season-player-$id", row.display("number"), { open(id) }) {
                 Text(row.display(metric), fontSize = 18.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Icon(Icons.Default.KeyboardArrowRight, null, Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp))
             }
         }
         if (data.size > 3) TextButton({ expanded = !expanded; search = "" }, Modifier.fillMaxWidth()) {

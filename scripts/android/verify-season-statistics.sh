@@ -22,7 +22,15 @@ done
 jar="$BM_KMP_ROOT/output/kmp-c/libs/scoring-engine-jvm.jar"
 fixture="$BM_KMP_ROOT/contracts/statistics-c"
 mkdir -p "$out/../screens"
-shasum -a 256 "$jar" "$fixture"/{season,legacy}.json "$BM_KMP_ROOT/contracts/scoring-ab/pilot.json" | tee "$out/build-inputs.txt"
+{
+    shasum -a 256 "$jar" "$fixture"/{season,legacy}.json "$BM_KMP_ROOT/contracts/scoring-ab/pilot.json"
+    shasum -a 256 "$root"/android/{,app/,core/}build.gradle.kts "$root/scripts/android/verify-season-statistics.sh" \
+        "$root/android/app/src/main/java/cc/baseballmaster/scorekeeper"/{MainActivity,StatisticsScreen,ProductComponents,AnalysisScreen}.kt \
+        "$root/android/app/src/classicStatistics/kotlin/cc/baseballmaster/scorekeeper/StatisticsTab.kt" \
+        "$root/android/core/src/main/kotlin/cc/baseballmaster/core/AnalysisSource.kt"
+    find "$root"/android/{app,core}/src/statisticsC* -type f -name '*.kt' -print | LC_ALL=C sort |
+        while IFS= read -r source; do shasum -a 256 "$source"; done
+} | tee "$out/build-inputs.txt"
 "${gradle[@]}" -PstatisticsC=enabled :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest \
     2>&1 | tee "$out/build.log"
 "${gradle[@]}" -PstatisticsC=enabled :core:test --tests '*SeasonScopeTest' --tests '*SeasonStatisticsTest' \
@@ -86,7 +94,7 @@ fi
 [[ "$(grep -c 'BM_SEASON ' "$out/device.log")" == 7 ]]
 shasum -a 256 -c "$out/build-inputs.txt"
 cp "$out/build-inputs.txt" "$out/inputs.txt"
-for page in filter cup player contacts standings missing classic; do
+for page in filter cup empty player contacts standings teams missing classic; do
     season_adb exec-out run-as "$app" cat "cache/android-$page.png" > "$out/../screens/android-$page.png"
     file "$out/../screens/android-$page.png" | grep -F 'PNG image data'
 done

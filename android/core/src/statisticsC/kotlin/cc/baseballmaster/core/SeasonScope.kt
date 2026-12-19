@@ -186,7 +186,10 @@ class SeasonFacts private constructor(
             val saved = mutableListOf<Saved>()
             var unavailable = 0
             fun include(game: Game, source: String, shared: Boolean) {
-                listOf(game.away, game.home).forEach { team -> teams.putIfAbsent(team.id, team) }
+                listOf(game.away, game.home).forEach { team ->
+                    val listed = if (shared && team.id != game.ourTeamID) team.copy(source = "sharedOpponent") else team
+                    teams.putIfAbsent(team.id, listed)
+                }
                 saved += Saved(game, source, shared)
             }
             for (game in local) {

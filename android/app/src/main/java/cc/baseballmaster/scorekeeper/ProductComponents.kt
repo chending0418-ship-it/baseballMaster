@@ -40,6 +40,14 @@ internal val LocalProductTaskEmbedded = compositionLocalOf { false }
 
 internal val ProductGreen = Color(0xFF217A57)
 
+/** The C preview and normal app keep separate visual defaults without changing hit areas. */
+internal object ProductCorners {
+    val card = RoundedCornerShape(if (useReducedCorners) 12.dp else 18.dp)
+    val action = RoundedCornerShape(if (useReducedCorners) 10.dp else 15.dp)
+    val segmented = RoundedCornerShape(if (useReducedCorners) 12.dp else 24.dp)
+    val segment = RoundedCornerShape(if (useReducedCorners) 9.dp else 20.dp)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProductPage(
@@ -155,7 +163,7 @@ internal fun ProductPage(
 internal fun PrimaryProductButton(label: String, tag: String = "", enabled: Boolean = true,
     onClick: () -> Unit) {
     Button(onClick, Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag(tag),
-        enabled = enabled, shape = RoundedCornerShape(15.dp),
+        enabled = enabled, shape = ProductCorners.action,
         colors = ButtonDefaults.buttonColors(containerColor = ProductGreen, contentColor = Color.White),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)) {
         Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
