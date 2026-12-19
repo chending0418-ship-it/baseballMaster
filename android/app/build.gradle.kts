@@ -28,6 +28,14 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../contracts/fixtures/android-parity/backup"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../contracts/fixtures/android-parity/team-archive"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../BaseballMaster/Assets.xcassets/AppIcon.appiconset"))
+    if (providers.gradleProperty("scoringProbe").orNull == "enabled") {
+        val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+        sourceSets.getByName("androidTest").apply {
+            kotlin.directories.add("src/scoringProbeAndroidTest/kotlin")
+            kotlin.directories.add(rootProject.file("core/src/scoringProbeChecks/kotlin").absolutePath)
+            assets.directories.add(shared.resolve("contracts/scoring-ab").absolutePath)
+        }
+    }
     // Synthetic interoperability inputs are optional, and only go into the instrumentation APK.
     providers.environmentVariable("BM_IOS_FIXTURES").orNull?.takeIf { it.isNotBlank() }?.let {
         sourceSets.getByName("androidTest").assets.srcDir(file(it))

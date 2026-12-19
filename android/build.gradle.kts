@@ -5,6 +5,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10" apply false
     id("com.google.devtools.ksp") version "2.3.12" apply false
 }
+// Keep both sides of the opt-in A/B comparison outside the normal APK output.
+val buildRoot = when (val mode = providers.gradleProperty("scoringProbe").orNull) {
+    null -> "../output/cache/android/build"
+    "baseline", "enabled" -> "../output/kmp-ab/android/$mode/build"
+    else -> error("scoringProbe must be baseline or enabled")
+}
 subprojects {
-    layout.buildDirectory.set(rootProject.layout.projectDirectory.dir("../output/cache/android/build/${project.name}"))
+    layout.buildDirectory.set(rootProject.layout.projectDirectory.dir("$buildRoot/${project.name}"))
 }

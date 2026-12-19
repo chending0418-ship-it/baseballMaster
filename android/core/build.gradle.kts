@@ -9,6 +9,24 @@ dependencies {
 }
 tasks.test { systemProperty("parity.fixtures", rootProject.file("../contracts/fixtures/android-parity").absolutePath) }
 
+// Deliberately absent from routine builds, including release. The shared JAR is built separately.
+if (providers.gradleProperty("scoringProbe").orNull == "enabled") {
+    val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+    val jar = shared.resolve("output/kmp-ab/libs/scoring-engine-jvm.jar")
+    val fixture = shared.resolve("contracts/scoring-ab/pilot.json")
+    check(jar.isFile && fixture.isFile) { "Build the scoring probe and provide contracts/scoring-ab/pilot.json under $shared" }
+    dependencies { implementation(files(jar)) }
+    kotlin.sourceSets.named("main") { kotlin.srcDir("src/scoringProbe/kotlin") }
+    kotlin.sourceSets.named("test") {
+        kotlin.srcDirs("src/scoringProbeChecks/kotlin", "src/scoringProbeTest/kotlin")
+    }
+    tasks.test {
+        inputs.file(fixture)
+        systemProperty("scoringProbe.fixture", fixture.absolutePath)
+        testLogging.showStandardStreams = true
+    }
+}
+
 // Generated wire files are validation artifacts, never reference-fixture replacements.
 tasks.test {
     providers.environmentVariable("BM_IOS_FIXTURES").orNull?.takeIf { it.isNotBlank() }?.let {
