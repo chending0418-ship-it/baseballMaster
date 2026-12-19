@@ -72,12 +72,17 @@ class ScoringProbeAdapter {
                 put("id", op.id)
                 when (op) {
                     is Operation.Pitch -> {
-                        require(op.command.kind == "pitch")
-                        put("type", requireNotNull(op.command.pitch).name)
-                        op.command.playRuling?.let { ruling ->
+                        // Do not drop follow-ups, manual overrides or future fields to fit the pilot.
+                        val command = op.command
+                        val pitch = requireNotNull(command.pitch)
+                        val ruling = command.playRuling
+                        require(command == Command("pitch", pitch = pitch, playRuling = ruling))
+                        put("type", pitch.name)
+                        if (ruling != null) {
+                            require(ruling == PlayRuling(pitchCase = ruling.pitchCase, pitchAdvances = ruling.pitchAdvances))
                             put("pitchCase", requireNotNull(ruling.pitchCase))
-                            putJsonArray("pitchAdvances") {
-                                requireNotNull(ruling.pitchAdvances).forEach { add(it) }
+                            ruling.pitchAdvances?.let { moves ->
+                                putJsonArray("pitchAdvances") { moves.forEach { add(it) } }
                             }
                         }
                     }

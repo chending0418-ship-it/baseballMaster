@@ -164,6 +164,19 @@ object ScoringProbeChecks {
         val start = startGame(c02.getValue("start").jsonObject)
         val original = GameJson.encodeToString(start)
         val operations = c02.getValue("operations").jsonArray.map { operation(it.jsonObject) }
+        val first = operations.first() as Operation.Pitch
+        val originalRuling = requireNotNull(first.command.playRuling)
+        val badVersion = runCatching { first.command.copy(earnedRunVersion = 99) }.exceptionOrNull()
+        assertTrue("Unknown versions must not enter the probe", badVersion is IllegalArgumentException)
+        for (extra in listOf(
+            first.command.copy(runsBattedIn = 1),
+            first.command.copy(playRuling = originalRuling.copy(pitchRoute = listOf(2))),
+        )) {
+            val failure = runCatching {
+                adapter.fourthBallInput(start, listOf(Operation.Pitch(first.id, extra)))
+            }.exceptionOrNull()
+            assertTrue("Lossy command projection must stop", failure is IllegalArgumentException)
+        }
         val input = adapter.fourthBallInput(start, operations)
         assertEquals("native C02 projection", c02, Json.parseToJsonElement(input))
         val shared = result(input).getValue("steps").jsonArray
