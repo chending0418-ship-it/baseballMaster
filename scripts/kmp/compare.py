@@ -22,10 +22,28 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
+def check_build_inputs():
+    lines = (OUT / "all.sha256").read_text().splitlines()
+    files = {}
+    for line in lines:
+        fingerprint, path = line.split(maxsplit=1)
+        require(path not in files, f"Duplicate build input: {path}")
+        require(digest(ROOT / path) == fingerprint, f"Rebuild after changing {path}")
+        files[path] = fingerprint
+    sources = ROOT / "shared/scoring-engine/src/commonMain"
+    required = [FIXTURE, OUT / "libs/scoring-engine-jvm.jar", *sources.rglob("*.kt")]
+    for target in ("ios-arm64", "ios-arm64-simulator"):
+        required.append(OUT / "XCFrameworks/release/ScoringKit.xcframework" / target /
+                        "ScoringKit.framework/ScoringKit")
+    for path in required:
+        require(path.relative_to(ROOT).as_posix() in files, f"Missing build fingerprint: {path}")
+
+
 def read_apple(device, cases):
     folder = OUT / "apple"
     text = (folder / f"{device}.log").read_text(errors="replace")
     require("** TEST SUCCEEDED **" in text, f"{device} XCTest did not pass")
+    require("KMP_APPLE arc n=100 " in text, f"{device} ARC check missing")
     inputs = json.loads((folder / f"{device}-inputs.json").read_text())
     require(FIXTURE.relative_to(ROOT).as_posix() in inputs, f"{device} missing fixture fingerprint")
     require(any("ios-arm64-simulator" in name for name in inputs), f"{device} missing simulator slice")
@@ -78,6 +96,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--android-root", default=ROOT, type=Path)
     args = parser.parse_args()
+    check_build_inputs()
     pilot = json.loads(FIXTURE.read_bytes())
     cases = {row["name"]: row["expected"] for row in pilot["statsCases"]}
     require(len(cases) == 6 and len(pilot["steps"]) == 4, "Unexpected pilot scope")

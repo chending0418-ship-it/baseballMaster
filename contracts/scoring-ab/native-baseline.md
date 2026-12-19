@@ -24,7 +24,7 @@ python3 scripts/validation/verify-scoring-baseline.py --build38 ../baseball-scor
 | **上述四组小计** | **109** | **489** | **598** | 每个文件只算一次初态 |
 | [投球种子，单列](../fixtures/android-parity/manifest.json) | 3 | 24 | 27 | 三种模式，只有球数、垒况、棒次等指定字段 |
 
-这些样例记录的导出基线是 `40df3d2`。本次核验提供原始输入和期望状态的完整性证据，**未重新执行这 598＋27 个状态的业务对照**。投球种子的动作是 `action`，其余四组为 `command`。`historyInsert`、`historyInsertMany`、`historyAmend`、`historyRevert` 由 `ScoringParityTest` 调用历史编辑接口，不能当作业务命令发往服务。导出使用的真实 iOS 初态、原始文件及其摘要不可因新旧差异而更新。
+这些样例记录的导出基线是 `40df3d2`。本次核验提供原始输入和期望状态的完整性证据，**清单核验本身不执行引擎**。本轮 Android 定向回归另跑旧逻辑，未用 KMP 重放全套 598＋27 个状态。投球种子的动作是 `action`，其余四组为 `command`。`historyInsert`、`historyInsertMany`、`historyAmend`、`historyRevert` 由 `ScoringParityTest` 调用历史编辑接口，不能当作业务命令发往服务。导出使用的真实 iOS 初态、原始文件及其摘要不可因新旧差异而更新。
 
 ### 不计入 598＋27 的资料
 
