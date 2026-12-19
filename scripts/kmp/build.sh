@@ -9,17 +9,21 @@ module=shared/scoring-engine
 out=output/kmp-ab
 mode="${1:-all}"
 if [[ "$mode" == stats* ]]; then out=output/kmp-c; fi
+if [[ "$mode" == pitches* ]]; then out=output/kmp-d; fi
+if [[ "$mode" == season-play* ]]; then out=output/kmp-season-play; fi
 mkdir -p "$out"
-args=(--max-workers=2 --console plain -p "$module")
+args=(--max-workers="${BM_KMP_WORKERS:-2}" --console plain -p "$module")
 if [[ "$mode" == stats* ]]; then args+=(-PstatisticsC=enabled); fi
+if [[ "$mode" == pitches* ]]; then args+=(-PpitchesD=enabled); fi
+if [[ "$mode" == season-play* ]]; then args+=(-PseasonPlay=enabled); fi
 case "$mode" in
-    jvm|stats-jvm) targets=(jvmJar jvmTest) ;;
+    jvm|stats-jvm|pitches-jvm|season-play-jvm) targets=(jvmJar jvmTest) ;;
     stats-bench) targets=(jvmJar measureSeason) ;;
-    all|stats) targets=(jvmJar jvmTest assembleScoringKitReleaseXCFramework linkDebugTestIosSimulatorArm64) ;;
-    *) echo "Usage: $0 [all|jvm|stats|stats-jvm|stats-bench] [--offline]" >&2; exit 2 ;;
+    all|stats|pitches|season-play) targets=(jvmJar jvmTest assembleScoringKitReleaseXCFramework linkDebugTestIosSimulatorArm64) ;;
+    *) echo "Usage: $0 [all|jvm|stats|stats-jvm|stats-bench|pitches|pitches-jvm|season-play|season-play-jvm] [--offline]" >&2; exit 2 ;;
 esac
 if [[ "$#" -gt 2 || ( "$#" -eq 2 && "$2" != "--offline" ) ]]; then
-    echo "Usage: $0 [all|jvm|stats|stats-jvm|stats-bench] [--offline]" >&2
+    echo "Usage: $0 [all|jvm|stats|stats-jvm|stats-bench|pitches|pitches-jvm|season-play|season-play-jvm] [--offline]" >&2
     exit 2
 fi
 if [[ "${2:-}" == --offline ]]; then args+=(--offline); fi
@@ -31,10 +35,16 @@ if [[ -n "${KOTLIN_NATIVE_HOME:-}" ]]; then
     args+=("-Pkotlin.native.home=$KOTLIN_NATIVE_HOME")
 fi
 ./android/gradlew "${args[@]}" "${targets[@]}" 2>&1 | tee "$out/build-$mode.log"
-files=(contracts/scoring-ab/pilot.json contracts/statistics-c/{season,legacy}.json "$module"/src/*/kotlin/cc/baseballmaster/scoring/*.kt
+files=(contracts/scoring-ab/pilot.json contracts/statistics-c/{season,legacy}.json
        "$module"/build.gradle.kts "$module"/settings.gradle.kts "$module"/gradle.properties
        "$out/libs/scoring-engine-jvm.jar")
-if [[ "$mode" == all || "$mode" == stats ]]; then
+while IFS= read -r source; do
+    if [[ "$mode" == pitches* && "$source" == */seasonPlay*/* ]]; then continue; fi
+    files+=("$source")
+done < <(find "$module/src" -name '*.kt' -type f | LC_ALL=C sort)
+if [[ "$mode" == pitches* || "$mode" == season-play* ]]; then files+=(contracts/pitches-d/cases.json); fi
+if [[ "$mode" == season-play* ]]; then files+=(contracts/season-play/series.json); fi
+if [[ "$mode" == all || "$mode" == stats || "$mode" == pitches || "$mode" == season-play ]]; then
     kit="$out/XCFrameworks/release/ScoringKit.xcframework"
     files+=("$kit"/ios-arm64/ScoringKit.framework/ScoringKit
             "$kit"/ios-arm64-simulator/ScoringKit.framework/ScoringKit)

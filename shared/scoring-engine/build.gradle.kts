@@ -2,8 +2,18 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
-plugins { kotlin("multiplatform") version "2.5.0" }
-val outputGroup = if (providers.gradleProperty("statisticsC").orNull == "enabled") "kmp-c" else "kmp-ab"
+plugins {
+    kotlin("multiplatform") version "2.5.0"
+    kotlin("plugin.serialization") version "2.5.0"
+}
+val seasonPlay = providers.gradleProperty("seasonPlay").orNull == "enabled"
+val pitches = seasonPlay || providers.gradleProperty("pitchesD").orNull == "enabled"
+val outputGroup = when {
+    seasonPlay -> "kmp-season-play"
+    pitches -> "kmp-d"
+    providers.gradleProperty("statisticsC").orNull == "enabled" -> "kmp-c"
+    else -> "kmp-ab"
+}
 layout.buildDirectory.set(layout.projectDirectory.dir("../../output/$outputGroup"))
 kotlin {
     // Keep the ABI readable by the current Android compiler without bypassing metadata checks.
@@ -22,6 +32,13 @@ kotlin {
         }
     }
     sourceSets {
+        if (seasonPlay) {
+            commonMain { kotlin.srcDir("src/seasonPlayMain/kotlin") }
+            commonTest { kotlin.srcDir("src/seasonPlayTest/kotlin") }
+        }
+        if (!pitches) configureEach {
+            kotlin.exclude("**/scoring/rules/**", "**/scoring/PitchEngine*.kt")
+        }
         commonMain.dependencies { implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0") }
         commonTest.dependencies { implementation(kotlin("test")) }
     }
@@ -30,11 +47,13 @@ kotlin {
 // Share one checked-in oracle across JVM, iOS tests and both native adapters.
 // Only the test compilation sees the generated constant.
 val embedPilot = tasks.register("embedPilot") {
-    val fixtures = mapOf(
+    val fixtures = mutableMapOf(
         "PILOT" to layout.projectDirectory.file("../../contracts/scoring-ab/pilot.json"),
         "SEASON" to layout.projectDirectory.file("../../contracts/statistics-c/season.json"),
         "LEGACY_SEASON" to layout.projectDirectory.file("../../contracts/statistics-c/legacy.json")
     )
+    if (pitches) fixtures["PITCHES"] = layout.projectDirectory.file("../../contracts/pitches-d/cases.json")
+    if (seasonPlay) fixtures["SERIES"] = layout.projectDirectory.file("../../contracts/season-play/series.json")
     val target = layout.buildDirectory.dir("generated/pilot")
     inputs.files(fixtures.values)
     outputs.dir(target)
@@ -57,4 +76,13 @@ tasks.register<JavaExec>("measureSeason") {
     classpath(suite.output.allOutputs, suite.runtimeDependencyFiles)
     mainClass.set("cc.baseballmaster.scoring.SeasonBenchmarkKt")
     maxHeapSize = "1g"
+}
+
+if (pitches) {
+    val fixtures = layout.projectDirectory.dir("../../contracts/fixtures")
+    tasks.withType<Test>().configureEach {
+        inputs.dir(fixtures)
+        environment("BM_FIXTURES", fixtures.asFile.absolutePath)
+        testLogging.showStandardStreams = true
+    }
 }

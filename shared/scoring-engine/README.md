@@ -1,11 +1,19 @@
 # KMP 共用记分库
 
-`ScoringProbe` 保留 [A＋B 的四场跨年杯与满垒第四坏球试算](../../contracts/scoring-ab/README.md)。`SeasonEngine` 提供 [C 阶段的球队与赛会统计](../../contracts/statistics-c/README.md)。KMP 负责从已获准的单场事实算出统计值，平台负责访问控制、单场事实提取、本机关系、页面和文件。日常构建和实时记分不依赖新库。
+`ScoringProbe` 保留 [A＋B 的四场跨年杯与满垒第四坏球试算](../../contracts/scoring-ab/README.md)。`SeasonEngine` 提供 [C 阶段的球队与赛会统计](../../contracts/statistics-c/README.md)。KMP 也为独立测试宿主提供逐球判定、阵容、责任、历史和整场恢复。平台负责访问控制、写入、来源核验、本机关系、页面与文件。日常构建和实时记分不依赖新库。
 
-- `commonMain` 是唯一规则源码，JVM 和 Kotlin/Native 共用。测试期望仅由 `embedPilot` 送进 `commonTest`。Android App 和 Apple App 的正式目标均不包含测试夹具。
+- `commonMain` 是共享规则源集。整场模式额外从 `src/seasonPlayMain` 引入场次记录、路由和历史接口。JVM 和 Kotlin/Native 共用规则。测试期望仅由 `embedPilot` 送进 `commonTest`。Android App 和 Apple App 的正式目标均不包含测试夹具。
 - 项目使用现有 Gradle 9.6.0 Wrapper 独立构建，KMP 插件 2.5.0、序列化 JSON 1.9.0。语言和 API 级别固定 2.2，使旧版 Android Kotlin 2.2.10 直接读取 JVM 17 产物。2.5.0 编译器已提示 2.2 将淘汰。后续升级先验证消费方，不启用跳过元数据检查的选项。
 - Apple Silicon 上产出静态 ScoringKit，含 iosArm64 和 iosSimulatorArm64 两个切片。Swift 只接收字符串和结构化结果。设备构建用 generic iOS、不签名。Android 的 `-PscoringProbe=enabled` 与 `-PstatisticsC=enabled` 分别用于 A＋B 和 C，使用独立输出目录。应用标识与发布签名没有改动。
 - 初次构建会获取工具与依赖。默认使用 Android Studio JBR，或提供 JAVA_HOME。默认 Gradle 和 Native 缓存位于本工作树 output/cache 下。若预装了对应版本的 Kotlin/Native，可通过 KOTLIN_NATIVE_HOME 指定目录。日常原生开发不需要执行本实验。
+
+## D 至 H · 逐球、责任与整场恢复
+
+从[全部验收结果](../../contracts/season-play/validation.md)进入。D 用 `scripts/kmp/build.sh pitches` 和 `scripts/kmp/run-native-tests.sh pitches`，输出到 `output/kmp-d`。整场验证将参数改为 `season-play`，输出到 `output/kmp-season-play`。只构建 JVM 可分别用 `pitches-jvm`、`season-play-jvm`。Apple 通过验证目录中的临时 Xcode 工程调用，Android 通过 `-PpitchesD=enabled`、`-PseasonPlay=enabled` 二选一，采用独立入口。短段和整场的示例仅供测试。
+
+- [D 短段复验与截图](../../contracts/pitches-d/validation.md) 包括 19 组预期、原生调用、默认包隔离与实际原图。
+- [整场验证](../../contracts/season-play/README.md) 包括九局逐步对照、冷启动恢复、跨语言重开与逐次保存。
+- [Apple 导入和回传](../../contracts/season-play/apple-validation.md) 及 [Android 验证](../../android/docs/releases/KMP-EH-2026-12-20.md) 需使用原始合成材料。用户比赛不能作为测试输入。
 
 ## C · 共用只读统计
 
