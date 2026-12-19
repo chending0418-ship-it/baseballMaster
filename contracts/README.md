@@ -1,6 +1,12 @@
 # 共享契约与对照样例
 
-本目录为 iOS、Android 与共享服务提供可复用的格式及验证依据。当前阶段只归位已存在的样例，不新增协议版本或虚构完整 schema。
+本目录为 iOS、Android 与共享服务提供可复用的格式及验证依据。
+
+## 共用记分引擎试算
+
+[试算接口与四场、C02 样例](scoring-ab/README.md) · [原生基线](scoring-ab/native-baseline.md) · [A＋B 验收](scoring-ab/validation.md)。KMP 实验使用独立输入，未变更备份格式、服务协议或默认记分路径。
+
+## 原有冻结样例
 
 - [既有对照样例](fixtures/android-parity/README.md)：从根 `test-fixtures/` 原样迁入 `contracts/fixtures/`；目录中的 android-parity 名称保留其来源语境。
 - 样例 JSON、`.bmbackup`、`.bmteam` 和 manifest 的原始字节保持；manifest 的摘要与历史来源继续有效。

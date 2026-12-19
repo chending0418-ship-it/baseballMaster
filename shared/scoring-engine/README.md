@@ -17,6 +17,7 @@ scripts/kmp/build.sh jvm
 scripts/kmp/build.sh all
 scripts/kmp/run-native-tests.sh
 python3 scripts/validation/kmp-apple.py
+python3 scripts/validation/kmp-apple-launch.py
 scripts/android/verify-scoring-probe.sh --emulator
 python3 scripts/kmp/compare.py
 ```
@@ -30,5 +31,6 @@ python3 scripts/kmp/compare.py --android-root ../baseball-scorekeeper-android
 
 - 缓存齐备后可给 build.sh 的目标追加 `--offline`。发布配置体积对照应在没有该轮产物的新输出目录执行，增量重跑的时长需另外记录。
 - Apple 脚本在 output 下生成实际工程的临时副本，向 App 加一层试算封装，向测试目标加入独立用例。它会创建和清理专用模拟器。单独复验可选 base、baseline-launch、linked、phone 或 pad。默认不连接个人设备。Android 脚本不带 --emulator 时只执行构建和 JVM 验证。打开该选项会创建临时 AVD，完成后清理。
+- 单独复测 iPhone 启动使用 kmp-apple-launch.py。先完成 phone，保持其模拟器构建产物不变。使用原生、接入、接入、原生的顺序在同一台专用模拟器运行。避免和其他构建、设备压力测试同时进行。各轮摘要与日志写入 output/kmp-ab/apple-pair/。
 - `output/kmp-ab/all.sha256` 记录共用库源码、夹具和三件制品的摘要。平台适配器分别记录本轮输入和测试证据。比较脚本核对原生测试完成状态、输入摘要、每个查询的全部键值和 C02 每个状态的每一项。漏测、差异和指纹过期会失败。跨平台对照输出在 `output/kmp-ab/comparison.json`。
 - 所有产物保留在各工作树的 output 下。不同构建使用的缓存、机器负载、部署目标及测试配置会影响性能，不能用模拟器结果代替真机和长比赛验收。

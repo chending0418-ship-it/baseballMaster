@@ -43,6 +43,8 @@ def read_apple(device, cases):
     folder = OUT / "apple"
     text = (folder / f"{device}.log").read_text(errors="replace")
     require("** TEST SUCCEEDED **" in text, f"{device} XCTest did not pass")
+    require(any(int(n) >= 5 for n in re.findall(r"Executed (\d+) tests, with 0 failures", text)),
+            f"{device} incomplete Swift probe")
     require("KMP_APPLE arc n=100 " in text, f"{device} ARC check missing")
     inputs = json.loads((folder / f"{device}-inputs.json").read_text())
     require(FIXTURE.relative_to(ROOT).as_posix() in inputs, f"{device} missing fixture fingerprint")
@@ -57,11 +59,16 @@ def read_apple(device, cases):
 
 def read_android(android, cases):
     folder = android / "output/kmp-ab/android"
+    xml = folder / "enabled/build/core/test-results/test"
+    suites = [ET.parse(p).getroot() for p in xml.glob("TEST-*.xml")]
+    counts = [sum(int(s.attrib[k]) for s in suites) for k in ("tests", "skipped", "failures", "errors")]
+    require(counts[0] >= 45 and counts[1:] == [0, 0, 0], f"Android JVM tests incomplete: {counts}")
+    require(any(s.attrib["name"].endswith(".ScoringProbeTest") and int(s.attrib["tests"]) > 0
+                for s in suites), "Android JVM probe missing")
+    print(f"Android JVM regression tests: {counts[0]} passed")
     status = (folder / "instrumentation.log").read_text()
     require("OK (1 test)" in status, "Android instrumentation did not pass")
     manifest = folder / "inputs.txt"
-    if not manifest.exists():
-        manifest = folder / "inputs-clean.txt"
     fingerprints = {line.split()[0] for line in manifest.read_text().splitlines() if line.strip()}
     for source in (FIXTURE, OUT / "libs/scoring-engine-jvm.jar"):
         require(digest(source) in fingerprints, f"Android missing or different input: {source}")
