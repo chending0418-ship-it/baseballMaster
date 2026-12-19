@@ -26,6 +26,73 @@ internal object NativeScoreSnapshot {
 class AppleStateProjectionTest {
     private val root get()=File(System.getProperty("parity.fixtures"))
     private fun fixture()=GameJson.parseToJsonElement(root.resolve("scoring/pro-groundOut-scoring.json").readText()).jsonObject.getValue("iosInitialPayload").jsonObject
+    private val homePitcher = "b2000000-0000-0000-0000-000000000001"
+    private val awayPitcher = "a2000000-0000-0000-0000-000000000001"
+    private val reliever = "b2000000-0000-0000-0000-000000000002"
+    private fun situation(inning: Int = 1, top: Boolean = true, home: String = homePitcher) = buildJsonObject {
+        put("inning",inning); put("isTop",top); put("activeHomePitcherID",home); put("activeAwayPitcherID",awayPitcher)
+        for (key in listOf("balls","strikes","outs","homeBatterIndex","awayBatterIndex")) put(key,0)
+        for (key in listOf("homeRunsByInning","awayRunsByInning")) put(key,buildJsonArray { repeat(6) { add(0) } })
+    }
+    private fun event(category: String, notation: String, before: JsonObject, after: JsonObject = before,
+                      thrown: Boolean? = null) = buildJsonObject {
+        put("category",category); put("notation",notation); put("beforeSituation",before); put("afterSituation",after)
+        put("inning",before.getValue("inning")); put("isTop",before.getValue("isTop")); put("title",notation)
+        put("needsReview",false); put("runnerMovements",JsonArray(emptyList()))
+        thrown?.let { put("illegalPitch",buildJsonObject { put("wasThrown",it) }) }
+    }
+    private fun readUsage(vararg events: JsonObject): AppleStateProjection {
+        val base = fixture()
+        val current = events.last().getValue("afterSituation").jsonObject
+        val rows = events.mapIndexed { i, event ->
+            val id = java.util.UUID.nameUUIDFromBytes("usage/$i".encodeToByteArray()).toString()
+            JsonObject(event + mapOf("id" to JsonPrimitive(id),"timestamp" to JsonPrimitive(811692801 + i)))
+        }
+        val values = base.getValue("state").jsonObject + current + ("scoringEvents" to JsonArray(rows))
+        val stored = JsonObject(base + ("state" to JsonObject(values)))
+        val original = stored.toString()
+        val projected = AppleStateProjection.read(stored)
+        assertEquals(original,projected.stored.toString())
+        return projected
+    }
+    @Test fun manualEditsAndCarriedLineupsDoNotChargeUnplayedInnings() {
+        val top = situation()
+        val bottom = situation(top=false)
+        val second = situation(inning=2)
+        val start = event("game","PLAY",top)
+        val gap = readUsage(start,event("game","SITUATION",top,second))
+        assertEquals(mapOf(homePitcher to setOf(1)),gap.view().pitcherInnings)
+        assertTrue("pitcherInningHistoryIncomplete" in gap.warnings)
+        val ended = event("battedBall","GO",top,bottom)
+        val between = readUsage(start,ended)
+        assertFalse("pitcherInningHistoryIncomplete" in between.warnings)
+        assertEquals(mapOf(homePitcher to setOf(1)),between.view().pitcherInnings)
+        val next = readUsage(start,ended,event("pitch","B",bottom,second))
+        assertEquals(mapOf(homePitcher to setOf(1),awayPitcher to setOf(1)),next.view().pitcherInnings)
+        val change = event("substitution","P",second,situation(2,home=reliever))
+        val changed = readUsage(start,ended,event("game","HALF-END",bottom,second),change)
+        assertEquals(mapOf(homePitcher to setOf(1),reliever to setOf(2)),changed.view().pitcherInnings)
+    }
+    @Test fun onlyConfirmedPhysicalPitchesAndMoundChangesCountTowardLimits() {
+        val top = situation()
+        val bottom = situation(top=false)
+        val start = event("game","PLAY",top)
+        val end = event("game","HALF-END",top,bottom)
+        fun after(row: JsonObject) = readUsage(start,end,row)
+        for (row in listOf(event("violation","IP-B",bottom,thrown=false),event("runner","CS",bottom),
+            event("out","OUT",bottom),event("battedBall","IBB",bottom),event("battedBall","BB",bottom))) {
+            assertEquals(mapOf(homePitcher to setOf(1)),after(row).view().pitcherInnings)
+            assertFalse("pitcherInningHistoryIncomplete" in after(row).warnings)
+        }
+        val unknown = after(event("violation","IP-B",bottom))
+        assertTrue("pitcherInningHistoryIncomplete" in unknown.warnings)
+        assertEquals(mapOf(homePitcher to setOf(1)),unknown.view().pitcherInnings)
+        for (row in listOf(event("violation","IP-B",bottom,thrown=true),event("runner","WP",bottom),
+            event("runner","PB",bottom),event("runner","WP/PB?",bottom),event("out","K-BUNT",bottom),
+            event("out","K 2-3",bottom))) {
+            assertEquals(mapOf(homePitcher to setOf(1),awayPitcher to setOf(1)),after(row).view().pitcherInnings)
+        }
+    }
     @Test fun projectsAll109OriginalInitialStatesWithoutRewritingTheirWireData() {
         val files=root.walkTopDown().filter {it.isFile && it.name.endsWith("-scoring.json")}.toList();assertEquals(109,files.size)
         for(file in files) {

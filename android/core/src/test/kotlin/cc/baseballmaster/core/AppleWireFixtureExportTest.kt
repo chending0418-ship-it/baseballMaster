@@ -8,7 +8,7 @@ import org.junit.Test
 /** Actual current Kotlin outputs for the separate Swift decoder check; never overwrite references. */
 class AppleWireFixtureExportTest {
     private val root = File(System.getProperty("parity.fixtures"), "backup")
-    private val output = File(System.getProperty("wire.output"))
+    private val output = System.getenv("BM_SWIFT_WIRE_OUTPUT")?.let(::File) ?: File(System.getProperty("wire.output"))
     private fun load(name: String) = AppleBackupEnvelope.inspect(File(root, name).readBytes()).snapshot.getValue("games").jsonArray.single().jsonObject
     private fun save(name: String, bytes: ByteArray) { output.mkdirs(); File(output, name).writeBytes(bytes) }
 

@@ -69,16 +69,33 @@ struct StubDirectoryState {var profiles: [StubSharedProfile]?=nil}
     var sharedRosterTeams: [Team]=[]
     var teams: [StubTeam]=[]
     var state=StubDirectoryState()
+    let stateRevision: UInt = 0
     func loadCachedDirectory() {}
 }
 struct StubMatchState {var matches: [SharedMatch]=[]}
 @MainActor final class SharedMatchCoordinator {
     static func deviceStore(store: GameStore)->SharedMatchCoordinator {SharedMatchCoordinator()}
     var state=StubMatchState()
+    let stateRevision: UInt = 0
+    struct Pending { let teamID: UUID }
+    func pendingPostgameUploads(sourceID: UUID) -> [Pending] { [] }
+    func match(id: UUID) -> SharedMatch? { nil }
     func canEdit(_ id: UUID)->Bool {true}
     func isShared(_ id: UUID)->Bool {false}
     func saved(_ game: StoredGame) {}
     func detachAfterRestore() {}
+}
+// This historical replay host owns only synthetic local records. It cannot
+// acquire an assignment, resume a published fixture or send a broadcast.
+@MainActor final class TeamBroadcastCoordinator {
+    init(store: GameStore) {}
+    func requestSync() {}
+    func suppressRestoredGames() {}
+}
+extension GameStore {
+    func scheduleTeam(for id: UUID?) -> StubTeam? { nil }
+    func scheduleAccess(_ game: StoredGame) -> ScheduleRole? { nil }
+    func permitsScheduledScore(_ game: StoredGame) -> Bool { game.schedulePublication == nil }
 }
 enum ReportExportFile {static func url(name: String,extension: String) throws -> URL {throw LocalDataError.invalid("Linux report exports disabled")}}
 enum LiveError: Error {case message(String)}

@@ -118,30 +118,63 @@ internal class AppleStateProjection private constructor(
             val preserved=state.keys-setOf("homeTeam","awayTeam","rulesSnapshot","scheduledInnings","inning","isTop","balls","strikes","outs","homeBatterIndex","awayBatterIndex","plateAppearancePitchCount","extraFoulUsed","baseRunners","homeRunsByInning","awayRunsByInning","homeHits","awayHits","homeErrors","awayErrors","homeBattingOrderIDs","awayBattingOrderIDs","homeFieldingPlayerIDs","awayFieldingPlayerIDs","activeHomePitcherID","activeAwayPitcherID","homeDesignatedHitterID","awayDesignatedHitterID","homeExitedPlayerIDs","awayExitedPlayerIDs","batting","pitching","fielding","runnerPitcherIDs","unearnedRunnerIDs","automaticRunnerIDs","walkResponsiblePitcherID","strikeoutResponsibleBatterID","isFinal","endReason","endedAt","pendingDecision","halfEndedAwaitingDecision","dismissedRunLimitHalf","dismissedWalkOffHalf","clockElapsedSeconds","clockRunningSince","clockDisplayMode","statisticsIncomplete","extraInningConfirmed","tiebreakStartInning","tiebreakRunnerBases","tiebreakPlacementKeys")
             return AppleStateProjection(g,stored,state,preserved+setOf("baseRunners.playerSnapshots","homeTeam.isDemo","awayTeam.isDemo"),warnings)
         }
-        /** Same before/after inclusion rule as GameState.pitcherInningUsage;
-         * statistical IP remains the saved outsRecorded value.
+        /** Observe both ends of events to find gaps. Only an opening, a confirmed
+         * change or a real pitch charges an inning, as in GameState.pitcherInningUsage.
+         * Statistical IP remains the saved outsRecorded value.
          */
         private fun pitcherUsage(state: JsonObject,mode: GameMode): Pair<Map<String,Set<Int>>,Boolean> {
             if(mode==GameMode.coachPitch) return emptyMap<String,Set<Int>>() to false
             val result=mutableMapOf<String,Set<Int>>();var started=false;var opening=false;var previous: Int?=null;var incomplete=false
+            fun JsonObject.pitcher() = optional(if (flag("isTop",true)) "activeHomePitcherID" else "activeAwayPitcherID")?.let(::uuid)
+            fun observe(s: JsonObject?) {
+                if (s == null) { incomplete = true; return }
+                if (s.pitcher() == null) incomplete = true
+                val half = (s.number("inning",1) - 1) * 2 + if (s.flag("isTop",true)) 0 else 1
+                if (previous?.let { half !in it..(it+1) } ?: (half != 0)) incomplete = true
+                previous = half
+            }
             fun include(s: JsonObject?) {
-                val pitcher=s?.optional(if(s.flag("isTop",true)) "activeHomePitcherID" else "activeAwayPitcherID")?.let(::uuid)
-                if(s==null || pitcher==null) {incomplete=true;return}
-                val inning=s.number("inning",1);val half=(inning-1)*2+if(s.flag("isTop",true)) 0 else 1
-                if(previous==null && half!=0 || previous?.let {half<it || half>it+1}==true) incomplete=true
-                previous=half;result[pitcher]=(result[pitcher] ?: emptySet())+inning
+                val pitcher = s?.pitcher()
+                if (s == null || pitcher == null) { incomplete = true; return }
+                result[pitcher] = result[pitcher].orEmpty() + s.number("inning",1)
             }
             for(raw in state.array("scoringEvents")) {
                 val e=raw.jsonObject;val notation=e.optional("notation")?.jsonPrimitive?.content
                 if(notation=="PREGAME-LINEUP") continue
                 if(notation=="PLAY") {started=true;opening=true}
-                if(e.text("category") in setOf("pitch","battedBall","runner","out","violation","tiebreak") || notation in setOf("HALF-END","RESUME")) started=true
-                if(started) {include(e.optional("beforeSituation")?.jsonObject);include(e.optional("afterSituation")?.jsonObject)}
+                val category = e.text("category")
+                if (category in setOf("pitch","battedBall","runner","out","violation","tiebreak") || notation in setOf("HALF-END","RESUME")) started = true
+                if (!started) continue
+                val before = e.optional("beforeSituation")?.jsonObject
+                val after = e.optional("afterSituation")?.jsonObject
+                observe(before)
+                observe(after)
+                when {
+                    notation == "PLAY" -> include(after)
+                    category == "substitution" && before != null && after != null &&
+                        before.number("inning",1) == after.number("inning",1) && before.flag("isTop",true) == after.flag("isTop",true) -> {
+                        if (before.pitcher() != after.pitcher()) include(after)
+                    }
+                    else -> {
+                        val illegal = e.optional("illegalPitch")?.jsonObject
+                        val thrown = illegal?.optional("wasThrown")?.jsonPrimitive?.boolean ?: when (category) {
+                            "pitch" -> true
+                            "battedBall" -> notation != "BB" && notation != "IBB"
+                            "out" -> notation?.startsWith("K ") == true || notation == "K-BUNT"
+                            "runner" -> notation in setOf("WP","PB","WP/PB?")
+                            else -> false
+                        }
+                        if (thrown) include(before)
+                        // Legacy IP-B has no evidence that a physical pitch took place.
+                        if (category == "violation" && notation == "IP-B" && illegal == null && before != null &&
+                            before.number("inning",1) !in result[before.pitcher()].orEmpty()) incomplete = true
+                    }
+                }
             }
             val hasState=state.optional("clockRunningSince")!=null || state.optional("clockElapsedSeconds")!=null || state.number("inning",1)>1 || !state.flag("isTop",true) || state.number("outs")>0 || state.array("baseRunners").isNotEmpty() ||
                 state.array("homeRunsByInning").any {it.jsonPrimitive.int>0} || state.array("awayRunsByInning").any {it.jsonPrimitive.int>0} ||
                 listOf("batting","pitching").any {key ->state.array(key).chunked(2).any {it[1].jsonObject.values.any {v ->v.jsonPrimitive.int!=0}}}
-            if(started || hasState) {include(state);if(!opening) incomplete=true}
+            if(started || hasState) {observe(state);if(!opening) incomplete=true}
             return result to incomplete
         }
     }

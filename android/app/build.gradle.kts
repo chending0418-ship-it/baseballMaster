@@ -25,6 +25,24 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    if (providers.gradleProperty("seasonPlay").orNull == "enabled") {
+        val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+        defaultConfig.applicationIdSuffix = ".seasonplay"
+        sourceSets.getByName("main").apply {
+            manifest.srcFile("src/seasonPlay/AndroidManifest.xml")
+            kotlin.directories.add("src/seasonPlay/kotlin")
+        }
+        sourceSets.getByName("test").kotlin.directories.add("src/seasonPlayTest/kotlin")
+        val series = tasks.register<Sync>("prepareOfflineSeries") {
+            from(shared.resolve("contracts/season-play")) { include("series.json") }
+            into(layout.buildDirectory.dir("offlineSeries"))
+        }
+        tasks.matching { it.name.endsWith("AndroidTestAssets") }.configureEach { dependsOn(series) }
+        sourceSets.getByName("androidTest").apply {
+            kotlin.directories.add("src/seasonPlayAndroidTest/kotlin")
+            assets.directories.add(layout.buildDirectory.dir("offlineSeries").get().asFile.absolutePath)
+        }
+    }
     if (providers.gradleProperty("pitchesD").orNull == "enabled") {
         // A separate, offline launcher with no entry into the production Room or sharing workflows.
         defaultConfig.applicationIdSuffix = ".pitchesd"
@@ -81,6 +99,12 @@ android {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
     implementation(project(":core"))
+    if (providers.gradleProperty("seasonPlay").orNull == "enabled") {
+        val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+        val jar = shared.resolve("output/kmp-season-play/libs/scoring-engine-jvm.jar")
+        check(jar.isFile) { "Build the season-play JVM jar in $shared first" }
+        implementation(files(jar))
+    }
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.window:window:1.5.0")

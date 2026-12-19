@@ -9,6 +9,18 @@ dependencies {
 }
 tasks.test { systemProperty("parity.fixtures", rootProject.file("../contracts/fixtures/android-parity").absolutePath) }
 
+if (providers.gradleProperty("seasonPlay").orNull == "enabled") {
+    val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+    dependencies { testImplementation(files(shared.resolve("output/kmp-season-play/libs/scoring-engine-jvm.jar"))) }
+    kotlin.sourceSets.named("test") { kotlin.srcDirs("src/statisticsC/kotlin", "src/seasonPlayTest/kotlin") }
+    tasks.test {
+        val fixtures = shared.resolve("contracts/statistics-c")
+        inputs.dir(fixtures)
+        systemProperty("relations.fixtures", fixtures.absolutePath)
+        testLogging.showStandardStreams = true
+    }
+}
+
 if (providers.gradleProperty("pitchesD").orNull == "enabled") {
     val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
     val jar = shared.resolve("output/kmp-d/libs/scoring-engine-jvm.jar")

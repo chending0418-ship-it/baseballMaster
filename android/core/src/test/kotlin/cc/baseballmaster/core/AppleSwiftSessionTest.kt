@@ -55,7 +55,32 @@ class AppleSwiftSessionTest {
             require(original.canonicalFile.toPath().startsWith(repository.canonicalFile.toPath()))
             assertEquals("Recompile the changed Swift reference: $path",source.getValue("sha256").jsonPrimitive.content,sha(original.readBytes()))
         }
-        val output=root.parentFile.parentFile.parentFile.resolve("output/validation/android/an04-interactive/sessions").apply {mkdirs()}
+        val output=(System.getenv("BM_SWIFT_SESSION_OUTPUT")?.let(::File)
+            ?: repository.resolve("output/validation/android/an04-interactive/sessions")).apply {mkdirs()}
+        val changes = GameJson.parseToJsonElement(repository.resolve("scripts/android/swift-core/earned-v1.json").readText()).jsonArray
+        val applied = mutableListOf<JsonElement>()
+        fun current(name: String,index: Int,stored: JsonObject, legacy: JsonObject): JsonObject {
+            var expected = legacy
+            for (raw in changes) {
+                val rule = raw.jsonObject
+                if (rule.getValue("fixture").jsonPrimitive.content != name || rule.getValue("step").jsonPrimitive.int != index) continue
+                val version = operations(stored).last().jsonObject.getValue("earnedRunVersion").jsonPrimitive.int
+                assertEquals("Only version 1 operations use the current expectation",1,version)
+                val path = rule.getValue("path").jsonArray.map { it.jsonPrimitive.content }
+                fun patch(before: JsonObject, level: Int): JsonObject {
+                    val key = path[level]
+                    val previous = before.getValue(key)
+                    val value = if (level == path.lastIndex) {
+                        assertEquals("Original expectation changed: $name $index $path",rule["legacy"],previous)
+                        rule.getValue("v1")
+                    } else patch(previous.jsonObject,level+1)
+                    return JsonObject(before + (key to value))
+                }
+                expected = patch(expected,0)
+                applied.add(raw)
+            }
+            return expected
+        }
         val files=root.walkTopDown().filter {it.isFile && it.name.endsWith("-scoring.json")}.sortedBy {it.relativeTo(root).path}.toList()
         assertEquals(109,files.size)
         var frames=0;var actions=0;var historyActions=0;var reviews=0;var undos=0;var replayChecks=0;var kotlinJournalChecks=0;var sourceImportChecks=0
@@ -238,7 +263,7 @@ class AppleSwiftSessionTest {
                                 assertEquals("$name audit operation $i $key",oldOps[i].jsonObject[key],archivedOps[i].jsonObject[key])
                         }
                         rows+=response
-                        checkFrame("$index $kind",response,raw.jsonObject.getValue("expected").jsonObject);actions++
+                        checkFrame("$index $kind",response,current(name,index,stored,raw.jsonObject.getValue("expected").jsonObject));actions++
                     }
                 }
                 results+=buildJsonObject {put("fixture",name);put("sha256",sha(file.readBytes()));put("passed",true);put("frames",rows.size)}
@@ -256,8 +281,11 @@ class AppleSwiftSessionTest {
             put("swiftBinarySHA256",compiled.getValue("sha256"));put("scope","Original Swift core with Linux memory adapters; no App/CoreData/UI/device execution")
             put("sources",sources)
             put("knownSourceReplayDifferences",JsonArray(sourceReplayDifferences))
+            put("earnedRunV1Expectations",JsonArray(applied))
         }.toString())
         assertTrue(failures.joinToString("\n"),failures.isEmpty())
+        assertEquals(14,applied.size)
+        assertEquals(changes.toSet(),applied.toSet())
         assertEquals("Known source discrepancy must stay visible",1,sourceReplayDifferences.size)
         assertEquals(files.sumOf {GameJson.parseToJsonElement(it.readText()).jsonObject.getValue("steps").jsonArray.size},actions)
     }
