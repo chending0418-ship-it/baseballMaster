@@ -2,6 +2,8 @@
 
 更新于 2026-12-20。本文件是 Android 唯一现行状态入口。
 
+**1.0.0 逐球验证。** [D 阶段](<plans/1.0.0 发布功能计划.md#a100-engine>) 已在隔离 Android 构建验证第四坏球、改判、第三出局和再见安打。默认 53 项、独立 6 项 JVM 测试及 1 项离线模拟器流程通过，覆盖 19 个合成场景并保存 12 张原始截图。详见[三端记录](../../contracts/pitches-d/validation.md)。正式记分入口、存储及发布版本未变。
+
 | 项目 | 当前依据 |
 | --- | --- |
 | 0.9.0 官网测试版 | 北京时间 2026-12-18 01:58 已发布 [0.9.0 Build 38](https://baseballmaster.cc/assets/android/0.9.0-build38/BaseballMaster-Android-0.9.0-build38.apk)。[官网下载页](https://baseballmaster.cc/scorekeeper#download) · [SHA-256](https://baseballmaster.cc/assets/android/0.9.0-build38/SHA256SUMS.txt) · [发布记录](<plans/0.9.0 发布功能计划.md#website-build38>)。原设备直接覆盖更新，不卸载、不清数据。 |

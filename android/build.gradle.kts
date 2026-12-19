@@ -10,10 +10,18 @@ val statisticsC = providers.gradleProperty("statisticsC").orNull
 require(statisticsC == null || statisticsC == "enabled" && !providers.gradleProperty("scoringProbe").isPresent) {
     "Use -PstatisticsC=enabled separately from scoringProbe."
 }
-val buildRoot = if (statisticsC != null) "../output/kmp-c/android/build" else when (val mode = providers.gradleProperty("scoringProbe").orNull) {
-    null -> "../output/cache/android/build"
-    "baseline", "enabled" -> "../output/kmp-ab/android/$mode/build"
-    else -> error("scoringProbe must be baseline or enabled")
+val pitchesD = providers.gradleProperty("pitchesD").orNull
+require(pitchesD == null || pitchesD == "enabled" && statisticsC == null && !providers.gradleProperty("scoringProbe").isPresent) {
+    "Use -PpitchesD=enabled separately from statisticsC and scoringProbe."
+}
+val buildRoot = when {
+    pitchesD != null -> "../output/kmp-d/android/build"
+    statisticsC != null -> "../output/kmp-c/android/build"
+    else -> when (val mode = providers.gradleProperty("scoringProbe").orNull) {
+        null -> "../output/cache/android/build"
+        "baseline", "enabled" -> "../output/kmp-ab/android/$mode/build"
+        else -> error("scoringProbe must be baseline or enabled")
+    }
 }
 subprojects {
     layout.buildDirectory.set(rootProject.layout.projectDirectory.dir("$buildRoot/${project.name}"))

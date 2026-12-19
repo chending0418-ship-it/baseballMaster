@@ -9,6 +9,21 @@ dependencies {
 }
 tasks.test { systemProperty("parity.fixtures", rootProject.file("../contracts/fixtures/android-parity").absolutePath) }
 
+if (providers.gradleProperty("pitchesD").orNull == "enabled") {
+    val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+    val jar = shared.resolve("output/kmp-d/libs/scoring-engine-jvm.jar")
+    check(jar.isFile) { "Build the D scoring-engine JVM jar in $shared first" }
+    dependencies { implementation(files(jar)) }
+    kotlin.sourceSets.named("main") { kotlin.srcDir("src/pitchesD/kotlin") }
+    kotlin.sourceSets.named("test") { kotlin.srcDir("src/pitchesDTest/kotlin") }
+    tasks.test {
+        val fixtures = shared.resolve("contracts/pitches-d")
+        inputs.dir(fixtures)
+        systemProperty("pitchesD.fixtures", fixtures.absolutePath)
+        testLogging.showStandardStreams = true
+    }
+}
+
 if (providers.gradleProperty("statisticsC").orNull == "enabled") {
     val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
     val jar = shared.resolve("output/kmp-c/libs/scoring-engine-jvm.jar")

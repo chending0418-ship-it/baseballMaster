@@ -25,6 +25,24 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    if (providers.gradleProperty("pitchesD").orNull == "enabled") {
+        // A separate, offline launcher with no entry into the production Room or sharing workflows.
+        defaultConfig.applicationIdSuffix = ".pitchesd"
+        sourceSets.getByName("main").apply {
+            manifest.srcFile("src/pitchesD/AndroidManifest.xml")
+            kotlin.directories.add("src/pitchesD/kotlin")
+        }
+        val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+        val cases = tasks.register<Sync>("preparePitchFixtures") {
+            from(shared.resolve("contracts/pitches-d")) { include("cases.json") }
+            into(layout.buildDirectory.dir("pitchFixtures"))
+        }
+        tasks.matching { it.name.endsWith("AndroidTestAssets") }.configureEach { dependsOn(cases) }
+        sourceSets.getByName("androidTest").apply {
+            kotlin.directories.add("src/pitchesDAndroidTest/kotlin")
+            assets.directories.add(layout.buildDirectory.dir("pitchFixtures").get().asFile.absolutePath)
+        }
+    }
     if (providers.gradleProperty("statisticsC").orNull == "enabled") {
         val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
         val fixtures = tasks.register<Sync>("prepareSeasonFixtures") {
