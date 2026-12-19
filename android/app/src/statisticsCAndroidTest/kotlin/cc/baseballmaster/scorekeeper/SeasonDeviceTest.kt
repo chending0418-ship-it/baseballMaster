@@ -123,6 +123,15 @@ class SeasonDeviceTest {
             assertEquals(0, decoded.skippedGames)
             assertEquals(0, decoded.skippedTeams)
             val facts = SeasonFacts.read(decoded.teams, decoded.games, remote)
+            val sourceTeams = facts.overview(book, SeasonQuery()).names.keys.map(fixture::sourceID)
+            assertEquals(input.seasonRows("teams").map { it.display("id") }.sorted(), sourceTeams.sorted())
+            val d = facts.overview(book, SeasonQuery(fixture.nativeID("D")))
+            assertEquals(2, d.ids.size)
+            assertEquals(setOf("E","F"), d.counted.map { row ->
+                val rivals = listOf(row.display("away"), row.display("home")).map(fixture::sourceID)
+                rivals.single { it != "D" }
+            }.toSet())
+            Log.i("BMSeason","BM_NATIVE sourceTeams=7 establishedIDs=D(g5,g6) rivals=E,F links=${book.teamLinks.size}")
             val overview = facts.overview(book, SeasonQuery("B","cup"))
             assertTrue(overview.players.all { it.seasonRows("lines").isEmpty() && it.seasonRows("points").isEmpty() })
             val cup = facts.detail(overview, book, "B7")
@@ -137,6 +146,8 @@ class SeasonDeviceTest {
             assertEquals(".400", player.display("average"))
             val contacts = PlayerContactProjection.calculate("B7", facts.selectedGames(cup, book, player))
             assertEquals(5, contacts.contacts.size)
+            assertEquals(listOf("fly","ground","ground","hardGround","line"),
+                contacts.contacts.map { requireNotNull(it.observation).type }.sorted())
             assertEquals(cup.ids.toSet(), contacts.contacts.map { it.gameID }.toSet())
             assertEquals(2, facts.analysis(cup, book).input.games.size)
             for (person in listOf(null, player)) {
@@ -237,6 +248,7 @@ class SeasonDeviceTest {
             text("3 场比赛")
             click("season-teams")
             text("选择球队")
+            text("全部时间 · 7 支球队")
             text("星野")
             shot("teams")
             node("season-team-search").text = "no-such-team"
