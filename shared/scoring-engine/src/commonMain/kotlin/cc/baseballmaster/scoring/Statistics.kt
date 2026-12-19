@@ -13,7 +13,7 @@ private data class GameFacts(
     val observation: Boolean, val batting: Map<PlayerKey, Batting>
 )
 
-private fun localDate(value: String): String {
+internal fun localDate(value: String): String {
     require(value.length == 10 && value[4] == '-' && value[7] == '-')
     require(value.withIndex().all { (i, c) -> i == 4 || i == 7 || c in '0'..'9' })
     val year = value.take(4).toInt()

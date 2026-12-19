@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 out="$PWD/output/kmp-ab"
+case "${1:-all}" in
+    stats) out="$PWD/output/kmp-c" ;;
+    all) ;;
+    *) echo "Usage: $0 [all|stats]" >&2; exit 2 ;;
+esac
 executable="$out/bin/iosSimulatorArm64/debugTest/test.kexe"
 test -x "$executable" || { echo 'Build linkDebugTestIosSimulatorArm64 first.' >&2; exit 1; }
 device="$(xcrun simctl create "BM-KMP-unit-$$" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "com.apple.CoreSimulator.SimRuntime.iOS-${BM_IOS_RUNTIME:-26-2}")"

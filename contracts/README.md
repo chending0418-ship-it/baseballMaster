@@ -4,6 +4,8 @@
 
 ## 共用记分引擎试算
 
+[C 阶段只读统计](statistics-c/README.md) · [旧赛季对照](statistics-c/legacy.md) · [原生验收与限制](statistics-c/validation.md)。iOS 和 Android 通过独立构建验证同一组统计，赛会成员及身份关联只保存在本机。
+
 [试算接口与四场、C02 样例](scoring-ab/README.md) · [原生基线](scoring-ab/native-baseline.md) · [A＋B 验收](scoring-ab/validation.md)。KMP 实验使用独立输入，未变更备份格式、服务协议或默认记分路径。
 
 ## 原有冻结样例

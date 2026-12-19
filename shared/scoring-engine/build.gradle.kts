@@ -3,7 +3,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins { kotlin("multiplatform") version "2.5.0" }
-layout.buildDirectory.set(layout.projectDirectory.dir("../../output/kmp-ab"))
+val outputGroup = if (providers.gradleProperty("statisticsC").orNull == "enabled") "kmp-c" else "kmp-ab"
+layout.buildDirectory.set(layout.projectDirectory.dir("../../output/$outputGroup"))
 kotlin {
     // Keep the ABI readable by the current Android compiler without bypassing metadata checks.
     compilerOptions {
@@ -29,16 +30,31 @@ kotlin {
 // Share one checked-in oracle across JVM, iOS tests and both native adapters.
 // Only the test compilation sees the generated constant.
 val embedPilot = tasks.register("embedPilot") {
-    val fixture = layout.projectDirectory.file("../../contracts/scoring-ab/pilot.json")
+    val fixtures = mapOf(
+        "PILOT" to layout.projectDirectory.file("../../contracts/scoring-ab/pilot.json"),
+        "SEASON" to layout.projectDirectory.file("../../contracts/statistics-c/season.json"),
+        "LEGACY_SEASON" to layout.projectDirectory.file("../../contracts/statistics-c/legacy.json")
+    )
     val target = layout.buildDirectory.dir("generated/pilot")
-    inputs.file(fixture)
+    inputs.files(fixtures.values)
     outputs.dir(target)
     doLast {
-        val json = fixture.asFile.readText()
-        check('$' !in json && "\"\"\"" !in json)
         val file = target.get().file("PilotFixture.kt").asFile
         file.parentFile.mkdirs()
-        file.writeText("package cc.baseballmaster.scoring\ninternal const val PILOT = \"\"\"" + json + "\"\"\"\n")
+        file.writeText("package cc.baseballmaster.scoring\n" + fixtures.entries.joinToString("\n") { (key, input) ->
+            val json = input.asFile.readText()
+            check('$' !in json && "\"\"\"" !in json)
+            "internal const val $key = \"\"\"" + json + "\"\"\""
+        } + "\n")
     }
 }
 kotlin.sourceSets.commonTest { kotlin.srcDir(embedPilot) }
+
+// Manual, bounded desktop measurement. The application does not link the benchmark or its input.
+tasks.register<JavaExec>("measureSeason") {
+    val suite = kotlin.targets.getByName("jvm").compilations.getByName("test")
+    dependsOn("jvmTestClasses")
+    classpath(suite.output.allOutputs, suite.runtimeDependencyFiles)
+    mainClass.set("cc.baseballmaster.scoring.SeasonBenchmarkKt")
+    maxHeapSize = "1g"
+}

@@ -39,7 +39,7 @@ class ScoringProbe {
 
 // Keep pathological nesting away from the platform parsers, including Kotlin/Native.
 // The JSON parser itself checks bracket matching, quoting and escapes.
-private fun String.hasBoundedDepth(): Boolean {
+internal fun String.hasBoundedDepth(): Boolean {
     var quoted = false
     var escaped = false
     var depth = 0
@@ -56,7 +56,7 @@ private fun String.hasBoundedDepth(): Boolean {
     return depth == 0
 }
 
-private class ProbeRejection(val code: String) : IllegalArgumentException(code)
+internal class ProbeRejection(val code: String) : IllegalArgumentException(code)
 internal fun reject(code: String): Nothing = throw ProbeRejection(code)
 
 internal fun JsonObject.only(vararg fields: String) {

@@ -107,12 +107,20 @@ def main():
     pilot = json.loads(FIXTURE.read_bytes())
     cases = {row["name"]: row["expected"] for row in pilot["statsCases"]}
     require(len(cases) == 6 and len(pilot["steps"]) == 4, "Unexpected pilot scope")
-    suite = ET.parse(OUT / "test-results/jvmTest/TEST-cc.baseballmaster.scoring.ScoringProbeTest.xml").getroot()
-    counts = [int(suite.attrib[key]) for key in ("tests", "skipped", "failures", "errors")]
-    require(counts[0] >= 12 and counts[1:] == [0, 0, 0], f"JVM tests incomplete: {counts}")
+    # The shared module may carry additional suites. Keep the original A+B
+    # requirement and check the Native total against all JVM suites.
     native = (OUT / "native-tests.log").read_text()
-    require(re.search(r"\[ +PASSED +\] " + str(counts[0]) + r" tests\.", native), "Native tests incomplete")
-    print(f"Common tests: {counts[0]} on JVM and {counts[0]} on Native")
+    suites = {}
+    for file in (OUT / "test-results/jvmTest").glob("TEST-*.xml"):
+        suite = ET.parse(file).getroot()
+        require(all(int(suite.attrib[key]) == 0 for key in ("skipped", "failures", "errors")), f"Failed JVM suite: {file}")
+        suites[suite.attrib["name"].split("[")[0].split(".")[-1]] = int(suite.attrib["tests"])
+    probe = "ScoringProbeTest"
+    require(suites.get(probe, 0) >= 12, "JVM probe tests incomplete")
+    require(f"{suites[probe]} tests from cc.baseballmaster.scoring.{probe}" in native, "Native probe tests incomplete")
+    total = sum(suites.values())
+    require(re.search(r"\[ +PASSED +\] " + str(total) + r" tests\.", native), "Native tests incomplete")
+    print(f"Common tests: {total} on JVM and {total} on Native")
     expected = {"stats": cases, "steps": pilot["steps"]}
     results = {}
     for device in ("phone", "pad", "android"):

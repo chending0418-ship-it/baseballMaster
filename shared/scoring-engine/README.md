@@ -1,13 +1,39 @@
-# KMP 共用记分库 · A＋B
+# KMP 共用记分库
 
-只处理[四场跨年杯与满垒第四坏球](../../contracts/scoring-ab/README.md)两组完整合成输入。输出为只读试算。实际记分、统计页面、数据库、备份、直播和服务不依赖此库。
+`ScoringProbe` 保留 [A＋B 的四场跨年杯与满垒第四坏球试算](../../contracts/scoring-ab/README.md)。`SeasonEngine` 提供 [C 阶段的球队与赛会统计](../../contracts/statistics-c/README.md)。KMP 负责从已获准的单场事实算出统计值，平台负责访问控制、单场事实提取、本机关系、页面和文件。日常构建和实时记分不依赖新库。
 
 - `commonMain` 是唯一规则源码，JVM 和 Kotlin/Native 共用。测试期望仅由 `embedPilot` 送进 `commonTest`。Android App 和 Apple App 的正式目标均不包含测试夹具。
 - 项目使用现有 Gradle 9.6.0 Wrapper 独立构建，KMP 插件 2.5.0、序列化 JSON 1.9.0。语言和 API 级别固定 2.2，使旧版 Android Kotlin 2.2.10 直接读取 JVM 17 产物。2.5.0 编译器已提示 2.2 将淘汰。后续升级先验证消费方，不启用跳过元数据检查的选项。
-- Apple Silicon 上产出静态 ScoringKit，含 iosArm64 和 iosSimulatorArm64 两个切片。Swift 只接收字符串和结构化结果。设备构建用 generic iOS、不签名。Android 仅在显式传入 `-PscoringProbe=enabled` 时把 JAR 和测试适配器带入独立构建。应用标识与发布签名没有改动。
+- Apple Silicon 上产出静态 ScoringKit，含 iosArm64 和 iosSimulatorArm64 两个切片。Swift 只接收字符串和结构化结果。设备构建用 generic iOS、不签名。Android 的 `-PscoringProbe=enabled` 与 `-PstatisticsC=enabled` 分别用于 A＋B 和 C，使用独立输出目录。应用标识与发布签名没有改动。
 - 初次构建会获取工具与依赖。默认使用 Android Studio JBR，或提供 JAVA_HOME。默认 Gradle 和 Native 缓存位于本工作树 output/cache 下。若预装了对应版本的 Kotlin/Native，可通过 KOTLIN_NATIVE_HOME 指定目录。日常原生开发不需要执行本实验。
 
-## 复验
+## C · 共用只读统计
+
+在仓库根目录依次运行。首次获取依赖后可给构建命令加 `--offline`。只需要 JVM 时可用 `scripts/kmp/build.sh stats-jvm`。完整复验使用下方 A＋B 所列工具和系统镜像。
+
+```sh
+python3 scripts/validation/verify-season-reference.py
+scripts/kmp/build.sh stats
+scripts/kmp/run-native-tests.sh stats
+python3 scripts/validation/kmp-apple-season.py
+python3 scripts/validation/kmp-apple-season.py release
+scripts/android/verify-season-statistics.sh --emulator
+python3 scripts/kmp/compare-statistics.py
+```
+
+分工作树时，在 Android 工作树用 `BM_KMP_ROOT="$(cd ../baseball-scorekeeper && pwd)" scripts/android/verify-season-statistics.sh --emulator` 替换倒数第二条。最后在 iOS 工作树运行 `python3 scripts/kmp/compare-statistics.py --android-root ../baseball-scorekeeper-android`。Android 适配器与两个工作树的共用库须来自同一轮开发。
+
+Apple 脚本只在 `output/kmp-c/apple/` 内的工程副本接入统计和完整比赛列表。Debug 的 UI 测试通过启动参数载入合成比赛。Release 不含预览数据。Android 由独立源集启用 Compose 页面，仪器测试在空白模拟器写入合成数据。两套脚本均在结束时清理专用模拟器。
+
+检查每端测试回执、制品和样例摘要、六组查询、旧赛季字段及截图后，生成 `output/kmp-c/comparison.json` 和内嵌原图的 `output/kmp-c/screenshots.html`。原始截图留在各自工作树。可选的 `--before output/kmp-c/first` 将先前保留的三张 `*-cup.png` 加入调整前后对照。可在 Android 工作树执行下方命令，再向对照脚本加 `--check-default` 核对两套 APK 的引擎类与样例隔离。为普通包单独指定项目缓存，防止 Gradle 切换模式时清理另一套产物。
+
+```sh
+scripts/android/gradle.sh --project-cache-dir "$PWD/output/kmp-c/android/default-project-cache" :app:assembleDebug :app:assembleRelease
+```
+
+实测范围、性能命令和未覆盖项见 [C 阶段验收](../../contracts/statistics-c/validation.md)。
+
+## A＋B · 试算复验
 
 在记录大师仓库根目录运行。只有 JVM 工具链时可先执行前两条。完整验收需要 Apple Silicon、Xcode、iOS 26.2 模拟运行时、Android SDK 37 和 API 31 的 default ARM64 镜像。
 

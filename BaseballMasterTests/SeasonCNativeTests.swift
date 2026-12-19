@@ -1,0 +1,263 @@
+import PDFKit
+import XCTest
+@testable import BaseballMaster
+
+@MainActor final class SeasonCNativeTests: XCTestCase {
+    typealias Object = [String: Any]
+
+    private func loaded() throws -> GameStore {
+        let store = GameStore(persistenceURL: nil)
+        try SeasonCFixture.load(store)
+        return store
+    }
+    private func key(_ id: String) -> String { SeasonCFixture.key(id) }
+
+    private func inspect(_ result: SeasonResult, name: String, extra: Object = [:]) throws {
+        var values: Object = ["ids": result.ids, "wins": result.wins, "losses": result.losses, "ties": result.ties,
+                              "runs": result.runs, "allowed": result.allowed]
+        values.merge(extra) { _, new in new }
+        let data = try JSONSerialization.data(withJSONObject: values, options: [.sortedKeys])
+        print("BM_SEASON \(name) " + String(decoding: data, as: UTF8.self))
+    }
+
+    func testSixSharedQueries() throws {
+        let pilot = try XCTUnwrap(JSONSerialization.jsonObject(with: seasonCPilot) as? Object)
+        let cases = try XCTUnwrap(pilot["statsCases"] as? [Object])
+        XCTAssertEqual(cases.count, 6)
+        let store = try loaded()
+        let snapshot = SeasonSnapshot(store)
+        let immutable = store.games
+        let current = store.currentTeam
+        var input = try XCTUnwrap(JSONSerialization.jsonObject(with: seasonCData) as? Object)
+        for test in cases {
+            let name = try XCTUnwrap(test["name"] as? String)
+            var query = try XCTUnwrap(test["query"] as? Object)
+            query.removeValue(forKey: "player")
+            input["query"] = query
+            let result = try SeasonResult.evaluate(JSONSerialization.data(withJSONObject: input))
+            let expected = try XCTUnwrap(test["expected"] as? Object)
+            XCTAssertEqual(result.ids, expected["ids"] as? [String])
+            let original = try JSONDecoder().decode(SeasonQuery.self, from: JSONSerialization.data(withJSONObject: query))
+            var projected = original
+            projected.team = original.team.map(key)
+            let native = try snapshot.project(SeasonCFixture.book, query: projected).evaluate()
+            XCTAssertEqual(native.ids, result.ids.map(key))
+            XCTAssertEqual(native.totals.batting, result.totals.batting)
+            XCTAssertEqual(native.totals.pitching, result.totals.pitching)
+            XCTAssertEqual(native.totals.fielding, result.totals.fielding)
+            XCTAssertEqual(native.incomplete, result.incomplete)
+            for (field, raw, real) in [("wins", result.wins, native.wins), ("losses", result.losses, native.losses),
+                                       ("ties", result.ties, native.ties), ("runs", result.runs, native.runs),
+                                       ("allowed", result.allowed, native.allowed)] {
+                if let target = expected[field] as? Int { XCTAssertEqual(raw, target) }
+                XCTAssertEqual(raw, real)
+            }
+            var extras = Object()
+            if name == "cupB" {
+                let person = try XCTUnwrap(result.players.first { $0.id == "B7" })
+                XCTAssertEqual(person.average, ".400")
+                XCTAssertEqual(native.players.first { $0.id == key("B7") }?.average, person.average)
+                XCTAssertEqual(native.totals.average, ".250")
+                XCTAssertEqual(native.totals.innings, "12.0")
+                XCTAssertEqual(native.totals.fieldingPercentage, ".962")
+                extras = ["average": try XCTUnwrap(person.average), "hits": try XCTUnwrap(person.batting["hits"]),
+                          "atBats": try XCTUnwrap(person.batting["atBats"])]
+            }
+            try inspect(result, name: name, extra: extras)
+        }
+        XCTAssertEqual(store.games, immutable)
+        XCTAssertEqual(store.currentTeam, current)
+        XCTAssertTrue(store.sharedMatches.state.pending.isEmpty)
+    }
+
+    func testLegacy35() throws {
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: seasonCLegacy) as? Object)
+        let source = try XCTUnwrap(fixture["request"] as? Object)
+        let expected = try XCTUnwrap(fixture["expected"] as? Object)
+        let result = try SeasonResult.evaluate(JSONSerialization.data(withJSONObject: source))
+        let totals = ["batting": result.totals.batting, "pitching": result.totals.pitching, "fielding": result.totals.fielding]
+        var count = 0
+        for (category, line) in totals {
+            let prior = try XCTUnwrap(expected[category] as? [String: Int])
+            XCTAssertEqual(line, prior)
+            count += prior.count
+        }
+        for (name, actual) in ["games": result.ids.count, "wins": result.wins, "losses": result.losses,
+                               "ties": result.ties, "runs": result.runs, "runsAllowed": result.allowed] {
+            XCTAssertEqual(actual, expected[name] as? Int)
+            count += 1
+        }
+        XCTAssertEqual(count, 35)
+        try inspect(result, name: "legacy", extra: ["totals": totals])
+    }
+
+    func testPlayerPointsAndPDFUseCurrentSources() throws {
+        let store = try loaded()
+        let request = SeasonSnapshot(store).project(SeasonCFixture.book, query: SeasonQuery(team: key("B"), cup: "cup"))
+        for (selection, average) in [(nil as [String]?, ".400"), ([key("g1")], ".500")] {
+            var query = request.query
+            query.selected = selection
+            let result = try request.evaluate(query)
+            let source = try SeasonReport(query: query, result: result).analysisSource(snapshot: SeasonSnapshot(store), book: SeasonCFixture.book)
+            XCTAssertEqual(source.input.games.count, result.ids.count)
+            XCTAssertEqual(source.input.scope, .filtered)
+            let person = try XCTUnwrap(result.players.first { $0.id == key("B7") })
+            let report = SeasonReport(query: query, result: result, player: person)
+            XCTAssertEqual(report.sources, result.ids)
+            XCTAssertEqual(report.matches.map(\.source), result.ids)
+            XCTAssertEqual(person.average, average)
+            XCTAssertEqual(person.lines?.compactMap(\.source), result.ids)
+            XCTAssertTrue(report.analysis.joined().contains(average))
+            XCTAssertEqual(report.contacts.count, person.points?.count)
+            XCTAssertFalse(report.contacts.isEmpty)
+            XCTAssertTrue(report.contacts.allSatisfy { mark in result.ids.contains { mark.id.hasPrefix($0) } })
+            let text = try XCTUnwrap(PDFDocument(data: report.pdf())?.string)
+            XCTAssertTrue(text.contains(average))
+            XCTAssertTrue(text.contains("2026-12-30"))
+            XCTAssertEqual(text.contains("2026-12-31"), selection == nil)
+        }
+        XCTAssertTrue(try request.evaluate(SeasonQuery(team: key("B"), cup: "cup", selected: [])).ids.isEmpty)
+        XCTAssertTrue(try request.evaluate(SeasonQuery(team: key("G"))).ids.isEmpty)
+    }
+
+    func testContactsKeepRecordedTypesAndOutcomesOnlyForExactEvents() throws {
+        let store = try loaded()
+        func report(_ selections: [String]? = nil) throws -> SeasonReport {
+            let query = SeasonQuery(team: key("B"), cup: "cup", selected: selections, detailPlayer: key("B7"))
+            let snapshot = SeasonSnapshot(store)
+            let input = snapshot.project(SeasonCFixture.book, query: query)
+            let value = try input.evaluate()
+            let player = try XCTUnwrap(value.players.first { $0.id == key("B7") })
+            return SeasonReport(query: query, result: value, player: player,
+                                contactDetails: snapshot.contactDetails(result: value, player: player, input: input))
+        }
+        let full = try report()
+        XCTAssertEqual(full.contacts.map(\.observation.type), [.line, .ground, .hardGround, .ground, .fly])
+        XCTAssertEqual(full.contacts.compactMap(\.outcome), [.single, .groundOut, .double, .groundOut, .flyOut])
+        let filtered = try report([key("g3")])
+        XCTAssertEqual(filtered.contacts.map(\.observation.type), [.hardGround, .ground, .fly])
+        XCTAssertTrue(filtered.contacts.allSatisfy { $0.id.hasPrefix(key("g3")) })
+        XCTAssertTrue(filtered.contactDetails.keys.allSatisfy { $0.source == key("g3") })
+
+        // A new observation with the same label must follow the scorer's type.
+        // Another hitter at the same coordinate must not be mistaken for this hitter.
+        let index = try XCTUnwrap(store.games.firstIndex { $0.id == SeasonCFixture.uuid("g1") })
+        var events = try XCTUnwrap(store.games[index].state.scoringEvents)
+        var other = events[0]
+        other.primaryPlayerID = SeasonCFixture.uuid("B9")
+        events.append(other)
+        events[0].battedBall?.type = .popup
+        store.games[index].state.scoringEvents = events
+        XCTAssertEqual(try report().contacts.first?.observation.type, .popup)
+        events[0].battedBall?.type = .unknown
+        events[0].resolvedOutcome = nil
+        store.games[index].state.scoringEvents = events
+        let unknown = try XCTUnwrap(report().contacts.first)
+        XCTAssertEqual(unknown.observation.type, .unknown)
+        XCTAssertNil(unknown.outcome)
+        events.append(events[1])
+        store.games[index].state.scoringEvents = events
+        let ambiguous = try report([key("g1")])
+        XCTAssertTrue(ambiguous.contacts.allSatisfy { $0.observation.type == .unknown && $0.outcome == nil })
+    }
+
+    func testSummaryFetchesOnlyTheSelectedPlayersDetails() throws {
+        let store = try loaded()
+        let query = SeasonQuery(team: key("B"), cup: "cup", summaryOnly: true)
+        let request = SeasonSnapshot(store).project(SeasonCFixture.book, query: query)
+        let summary = try request.evaluate()
+        XCTAssertTrue(summary.players.allSatisfy { ($0.lines ?? []).isEmpty && ($0.points ?? []).isEmpty })
+        let detail = try request.evaluate(SeasonQuery(team: key("B"), cup: "cup", detailPlayer: key("B7")))
+        XCTAssertEqual(summary.ids, detail.ids)
+        XCTAssertEqual(summary.players.compactMap(\.id), detail.players.compactMap(\.id))
+        XCTAssertEqual(summary.totals.batting, detail.totals.batting)
+        XCTAssertTrue(detail.players.filter { $0.id != key("B7") }.allSatisfy { ($0.lines ?? []).isEmpty && ($0.points ?? []).isEmpty })
+        let player = try XCTUnwrap(detail.players.first { $0.id == key("B7") })
+        XCTAssertEqual(player.lines?.count, 2)
+        XCTAssertFalse((player.points ?? []).isEmpty)
+    }
+
+    func testSharedVisibilityAndMissingDetails() throws {
+        let store = try loaded()
+        var draft = try XCTUnwrap(store.sharedMatches.state.matches.first?.officialGame)
+        draft.state.awayRunsByInning[0] = 99
+        store.games.append(draft)
+        let selection = SeasonQuery(team: key("F"))
+        let visible = try SeasonSnapshot(store).project(SeasonCFixture.book, query: selection).evaluate()
+        XCTAssertEqual(visible.ids, [key("g6")])
+        XCTAssertEqual(visible.runs, 1)
+        XCTAssertEqual(visible.incomplete, 1)
+        XCTAssertNil(visible.totals.average)
+        XCTAssertTrue(visible.totals.batting.isEmpty)
+        XCTAssertTrue(visible.players.isEmpty)
+        try store.teamSharing.persist(TeamDirectoryState())
+        let revoked = try SeasonSnapshot(store).project(SeasonCFixture.book, query: selection).evaluate()
+        XCTAssertTrue(revoked.ids.isEmpty)
+        XCTAssertFalse(revoked.teams.contains { $0.id == key("F") })
+        XCTAssertNil(revoked.totals.innings)
+    }
+
+    func testScheduleAndCorrectionInvalidateResults() throws {
+        let store = try loaded()
+        var book = SeasonCFixture.book
+        let query = SeasonQuery(team: key("B"), cup: "cup")
+        func run() throws -> SeasonResult { try SeasonSnapshot(store).project(book, query: query).evaluate() }
+        let index = try XCTUnwrap(store.games.firstIndex { $0.id == SeasonCFixture.uuid("g2") })
+        store.games[index].status = .scheduled
+        store.games[index].scheduledAt = Date(timeIntervalSince1970: 1_798_764_200)
+        store.games[index].playedTimeZoneID = "America/Los_Angeles"
+        book.cups[0].members.append(key("g2"))
+        let planned = try run()
+        XCTAssertEqual(planned.selectedIds.count, 3)
+        XCTAssertEqual(planned.ids.count, 2)
+        XCTAssertEqual(planned.excluded.first?.reason, "scheduled")
+        let day = try XCTUnwrap(planned.matches.first { $0.source == key("g2") }?.date)
+        store.games[index].status = .completed
+        let completed = try run()
+        XCTAssertEqual(completed.ids.count, 3)
+        XCTAssertNotEqual(completed.matches.first { $0.source == key("g2") }?.date, day)
+        store.games[index].state.homeRunsByInning[0] = 8
+        XCTAssertEqual(try run().losses, 2)
+        store.games[index].playedTimeZoneID = "Unknown/Zone"
+        XCTAssertNil(try run().matches.first { $0.source == key("g2") }?.date)
+        store.games[index].state.awayTeam.name = "海鹰新版"
+        XCTAssertEqual(try run().ids.count, 3)
+    }
+
+    func testBookTransferCancellationRestartAndUndo() throws {
+        let store = try loaded()
+        let games = store.games
+        let visible = Set(games.map { $0.id.uuidString.lowercased() })
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var book = SeasonCFixture.book
+        let second = SeasonCup(id: "winter", name: "冬季赛", members: [key("g1"), key("g2")])
+        XCTAssertEqual(book.conflicts(second).first?.members, [key("g1")])
+        XCTAssertThrowsError(try book.save(second, visible: visible, transfer: false))
+        XCTAssertEqual(book, SeasonCFixture.book)
+        try book.save(second, visible: visible, transfer: true)
+        XCTAssertFalse(book.cups[0].members.contains(key("g1")))
+        var changed = second
+        changed.name = "邀请赛"
+        changed.members = [key("g2")]
+        try book.save(changed, visible: visible, transfer: false)
+        try book.persist(to: url)
+        XCTAssertEqual(try SeasonBook.load(from: url), book)
+        book.cups.removeAll { $0.id == second.id }
+        let snapshot = SeasonSnapshot(store)
+        let selection = SeasonQuery(team: key("B"))
+        book.teamLinks[key("G")] = key("B")
+        XCTAssertEqual(try snapshot.project(book, query: SeasonQuery(team: key("G"))).evaluate().ids.count, 3)
+        book.teamLinks = [:]
+        XCTAssertTrue(try snapshot.project(book, query: SeasonQuery(team: key("G"))).evaluate().ids.isEmpty)
+        book.teamLinks[key("A")] = key("B")
+        XCTAssertThrowsError(try snapshot.project(book, query: selection).evaluate())
+        book.teamLinks = [:]
+        book.playerLinks = [SeasonPlayerLink(team: key("B"), from: key("B36"), to: key("B2"))]
+        let joined = try snapshot.project(book, query: selection).evaluate()
+        XCTAssertEqual(joined.players.first { $0.id == key("B2") }?.games, 2)
+        book.playerLinks = []
+        XCTAssertEqual(try snapshot.project(book, query: selection).evaluate().players.first { $0.id == key("B2") }?.games, 1)
+        XCTAssertEqual(games, store.games)
+    }
+}

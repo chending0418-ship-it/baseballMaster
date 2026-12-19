@@ -1,0 +1,219 @@
+import SwiftUI
+
+struct SeasonTournaments: View {
+    let input: SeasonRequest
+    let catalog: SeasonResult
+    let book: SeasonBook
+    let save: (SeasonBook, SeasonQuery) -> Void
+    @State private var editing: SeasonCup?
+    @State private var deleting: SeasonCup?
+    @Environment(\.horizontalSizeClass) private var horizontal
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 15) {
+                HStack {
+                    Button("全部比赛") {
+                        var next = input.query
+                        next.chooseCup(nil)
+                        save(book, next)
+                    }.buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
+                        .accessibilityIdentifier("season-all")
+                    Button {
+                        editing = SeasonCup(id: UUID().uuidString, name: "", members: [])
+                    } label: {
+                        Label("新建赛会", systemImage: "plus")
+                    }.buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("season-create")
+                }
+                if catalog.cups.isEmpty {
+                    Text("把不同球队和日期的比赛加入同一赛会，随时查看整届表现。")
+                        .font(.body).foregroundStyle(BMTheme.secondaryText).padding(.top, 40)
+                }
+                ForEach(catalog.cups) { cup in
+                    summary(cup)
+                }
+            }.padding(16).frame(maxWidth: 1050)
+        }.bmScreenBackground()
+        .navigationTitle("赛会管理").navigationBarTitleDisplayMode(.inline).toolbar { SeasonDone() }
+        .sheet(item: $editing) { cup in
+            NavigationStack { SeasonCupEditor(cup: cup, catalog: catalog, book: book, query: input.query, save: save) }
+                .tint(BMTheme.green)
+        }
+        .alert("删除赛会？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+               presenting: deleting) { cup in
+            Button("删除赛会", role: .destructive) {
+                var next = input.query
+                if next.cup == cup.id { next.chooseCup(nil) }
+                var updated = book
+                updated.cups.removeAll { $0.id == cup.id }
+                save(updated, next)
+            }
+            Button("取消", role: .cancel) {}
+        } message: { cup in Text("将解除「\(cup.name)」与比赛的关联。比赛、名单和逐球记录都会保留。") }
+    }
+
+    private func summary(_ cup: SeasonCup) -> some View {
+        let membership = Set(cup.members)
+        let matches = catalog.matches.filter { membership.contains($0.source) }
+        let teams = Set(matches.flatMap { [$0.away, $0.home] })
+        let dates = matches.compactMap(\.date).sorted()
+        let start = dates.first ?? "日期待定"
+        let end = dates.last == dates.first ? "" : " 至 \(dates.last ?? "")"
+        return BMCard {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 13) {
+                    Image(systemName: "trophy.fill").font(.title2).foregroundStyle(BMTheme.green)
+                        .frame(width: 48, height: 48).background(BMTheme.greenSoft, in: RoundedRectangle(cornerRadius: BMTheme.smallRadius))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(cup.name).font(.title2.bold()).foregroundStyle(BMTheme.navy)
+                        Text(start + end).font(.footnote).foregroundStyle(BMTheme.secondaryText)
+                    }
+                    Spacer()
+                    Menu {
+                        Button("编辑赛会") { editing = cup }
+                        Button("删除赛会", role: .destructive) { deleting = cup }
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+                }
+                HStack {
+                    SeasonStat(value: "\(teams.count)", label: "参赛球队")
+                    Divider()
+                    SeasonStat(value: "\(matches.count)", label: "全部比赛")
+                    Divider()
+                    SeasonStat(value: "\(matches.filter { $0.status == "final" }.count)", label: "已完赛", color: BMTheme.green)
+                }
+                Divider()
+                if horizontal == .regular {
+                    HStack(alignment: .top, spacing: 28) {
+                        participants(cup, teams)
+                        lineup(matches)
+                    }
+                } else {
+                    participants(cup, teams)
+                    Divider()
+                    lineup(matches)
+                }
+                HStack(spacing: 12) {
+                    Button("管理比赛") { editing = cup }.buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
+                    Button("查看统计") { choose(cup, team: input.query.team) }.buttonStyle(PrimaryButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func participants(_ cup: SeasonCup, _ ids: Set<String>) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("参赛球队").font(.headline).foregroundStyle(BMTheme.navy)
+            ForEach(catalog.teams.filter { ids.contains($0.id) }) { team in
+                Button { choose(cup, team: team.id) } label: {
+                    HStack(spacing: 12) {
+                        SeasonBadge(text: String(team.name.prefix(1)))
+                        Text(team.name).font(.body.weight(.medium)).foregroundStyle(BMTheme.navy)
+                        Spacer()
+                        Text("查看统计").font(.subheadline)
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.contentShape(Rectangle())
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func lineup(_ matches: [SeasonMatch]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("赛会对阵").font(.headline).foregroundStyle(BMTheme.navy)
+            ForEach(matches) { match in
+                SeasonMatchRow(result: catalog, match: match)
+                if match.id != matches.last?.id { Divider() }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func choose(_ cup: SeasonCup, team: String?) {
+        var next = input.query
+        next.chooseCup(cup.id)
+        next.team = team
+        save(book, next)
+    }
+}
+
+struct SeasonCupEditor: View {
+    @State private var cup: SeasonCup
+    let catalog: SeasonResult
+    let book: SeasonBook
+    let query: SeasonQuery
+    let save: (SeasonBook, SeasonQuery) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirm = false
+    @State private var error = false
+    @State private var search = ""
+
+    init(cup: SeasonCup, catalog: SeasonResult, book: SeasonBook, query: SeasonQuery,
+         save: @escaping (SeasonBook, SeasonQuery) -> Void) {
+        _cup = State(initialValue: cup)
+        self.catalog = catalog
+        self.book = book
+        self.query = query
+        self.save = save
+    }
+
+    private var conflicts: [SeasonCup] { book.conflicts(cup) }
+
+    var body: some View {
+        List {
+            Section("赛会名称") {
+                TextField("输入名称", text: $cup.name).accessibilityIdentifier("season-cup-name")
+                TextField("查找球队或日期", text: $search)
+            }
+            Section("全部比赛 · 已选 \(cup.members.count) 场") {
+                ForEach(catalog.matches.filter(visible)) { match in
+                    let selected = cup.members.contains(match.source)
+                    Button {
+                        if selected { cup.members.removeAll { $0 == match.source } }
+                        else { cup.members.append(match.source) }
+                    } label: {
+                        HStack(spacing: 16) {
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle").font(.title2)
+                            SeasonMatchRow(result: catalog, match: match,
+                                           supplementary: catalog.cups.first { $0.members.contains(match.source) }?.name)
+                        }.padding(.vertical, 5).contentShape(Rectangle())
+                    }
+                }
+            }
+        }.scrollContentBackground(.hidden).bmScreenBackground()
+        .navigationTitle("编辑赛会").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") { if conflicts.isEmpty { apply(false) } else { confirm = true } }
+                    .disabled(cup.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cup.name.count > 60)
+            }
+        }
+        .alert("转入其他赛会的比赛？", isPresented: $confirm) {
+            Button("确认转入") { apply(true) }
+            Button("取消", role: .cancel) {}
+        } message: { Text(transferText) }
+        .alert("比赛范围已变动，请重新选择。", isPresented: $error) { Button("好") {} }
+    }
+
+    private func visible(_ match: SeasonMatch) -> Bool {
+        search.isEmpty || [match.date ?? "", catalog.name(match.away), catalog.name(match.home)].contains { $0.contains(search) }
+    }
+
+    private var transferText: String {
+        conflicts.flatMap { other in
+            catalog.matches.filter { other.members.contains($0.source) }.map {
+                "\(other.name) · \($0.date ?? "日期待核") · \(catalog.name($0.away)) 对 \(catalog.name($0.home))"
+            }
+        }.joined(separator: "\n")
+    }
+
+    private func apply(_ transfer: Bool) {
+        var edited = book
+        do {
+            try edited.save(cup, visible: Set(catalog.matches.map(\.source)), transfer: transfer)
+            var next = query
+            next.chooseCup(cup.id)
+            dismiss()
+            save(edited, next)
+        } catch { self.error = true }
+    }
+}

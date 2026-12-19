@@ -1,0 +1,110 @@
+package cc.baseballmaster.scoring
+
+import kotlinx.serialization.json.*
+
+/** Offline read-only projection. No account state, persistable cache or callbacks. */
+class SeasonEngine {
+    fun evaluate(input: String): String = try {
+        require(input.length <= 32 * 1024 * 1024 && input.hasBoundedDepth())
+        val request = Json.parseToJsonElement(input).jsonObject
+        if (request.integer("version") != 1) reject("UNSUPPORTED_VERSION")
+        request.only("version", "teams", "cups", "teamLinks", "playerLinks", "games", "query")
+        val index = SeasonIndex(request)
+        val query = SeasonFilter(request.field("query").jsonObject, index)
+        val result = SeasonResult(index, query)
+        for (match in index.matches) if (query.accepted(match)) result.visit(match)
+        buildJsonObject {
+            put("ok", true)
+            put("result", result.render())
+        }.toString()
+    } catch (failure: ProbeRejection) {
+        error(failure.code)
+    } catch (_: IllegalArgumentException) {
+        error("INVALID_INPUT")
+    } catch (_: IllegalStateException) {
+        error("INVALID_INPUT")
+    }
+
+    private fun error(code: String) = buildJsonObject {
+        put("ok", false)
+        put("error", code)
+    }.toString()
+}
+
+private class SeasonResult(private val index: SeasonIndex, private val query: SeasonFilter) {
+    private val rows = mutableListOf<JsonObject>()
+    private val selected = mutableListOf<String>()
+    private val counted = mutableListOf<String>()
+    private val excluded = mutableListOf<JsonObject>()
+    private val players = linkedMapOf<String, SeasonPlayer>()
+    private val totals = SeasonMetrics()
+    private var wins = 0
+    private var losses = 0
+    private var ties = 0
+    private var runs = 0
+    private var allowed = 0
+    private var pending = 0
+    private var incomplete = 0
+
+    fun visit(game: SeasonMatch) {
+        rows += game.summary()
+        val source = game.source
+        if (!query.selected(source)) return
+        selected += source
+        if (game.status != "final" || game.homeRuns == null || game.awayRuns == null) {
+            excluded += buildJsonObject {
+                put("source", source)
+                put("reason", if (game.status != "final") game.status else "missingScore")
+            }
+            return
+        }
+        counted += source
+        pending += game.pending
+        val team = query.team ?: return // a whole-cup query counts each game only once
+        val home = team == game.home
+        val scored = if (home) game.homeRuns else game.awayRuns
+        val conceded = if (home) game.awayRuns else game.homeRuns
+        runs += scored
+        allowed += conceded
+        when {
+            scored > conceded -> wins++
+            scored < conceded -> losses++
+            else -> ties++
+        }
+        var hasDetails = false
+        val people = game.row["players"]?.jsonArray.orEmpty()
+        require(people.size <= 1024)
+        for (entry in people) {
+            val row = entry.jsonObject
+            row.only("team", "id", "name", "number", "batting", "pitching", "fielding", "points")
+            val side = index.team(row.id("team"))
+            require(side == game.home || side == game.away)
+            if (side != team) continue
+            val id = index.player(team, row.id("id"))
+            players.getOrPut(id) { SeasonPlayer(id, query.details(id)) }.add(source, row)
+            totals.add(source, row)
+            if (!hasDetails) hasDetails = listOf("batting", "pitching", "fielding").any { category ->
+                row[category]?.jsonObject?.values?.any { it !is JsonNull } == true
+            }
+        }
+        if (game.incomplete || !hasDetails || (game.coverage != null && team !in game.coverage)) incomplete++
+    }
+
+    fun render() = buildJsonObject {
+        put("teams", index.teams())
+        put("cups", index.cups)
+        put("matches", JsonArray(rows))
+        put("selectedIds", selected.strings())
+        put("ids", counted.strings())
+        put("excluded", JsonArray(excluded))
+        put("wins", wins)
+        put("losses", losses)
+        put("ties", ties)
+        put("runs", runs)
+        put("allowed", allowed)
+        put("pending", pending)
+        put("incomplete", incomplete)
+        put("players", JsonArray(players.values.map { it.result() }))
+        put("totals", totals.values())
+    }
+}

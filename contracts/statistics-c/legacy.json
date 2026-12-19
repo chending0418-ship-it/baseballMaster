@@ -1,0 +1,818 @@
+{
+  "sourceSha256": "2e41185af95a251cfe4622b791c7f6c5eb7f2bbf9b5f26b54775e3b6b6969f2f",
+  "request": {
+    "version": 1,
+    "teams": [
+      {
+        "id": "a2000000-0000-0000-0000-000000000000",
+        "name": "客队"
+      },
+      {
+        "id": "b2000000-0000-0000-0000-000000000000",
+        "name": "主队"
+      }
+    ],
+    "games": [
+      {
+        "id": "season-reference",
+        "source": "season-reference",
+        "access": "local",
+        "date": "2026-10-27",
+        "mode": "baseball",
+        "status": "final",
+        "awayRuns": 1,
+        "homeRuns": 0,
+        "players": [
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000001",
+            "name": "球员1",
+            "number": "1",
+            "batting": {
+              "atBats": 1,
+              "caughtStealing": 0,
+              "doubles": 0,
+              "hitByPitch": 0,
+              "hits": 1,
+              "homeRuns": 1,
+              "plateAppearances": 1,
+              "runs": 1,
+              "runsBattedIn": 1,
+              "sacrifices": 0,
+              "stolenBases": 0,
+              "strikeouts": 0,
+              "triples": 0,
+              "walks": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000002",
+            "name": "球员2",
+            "number": "2",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000003",
+            "name": "球员3",
+            "number": "3",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000004",
+            "name": "球员4",
+            "number": "4",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000005",
+            "name": "球员5",
+            "number": "5",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000006",
+            "name": "球员6",
+            "number": "6",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000007",
+            "name": "球员7",
+            "number": "7",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000008",
+            "name": "球员8",
+            "number": "8",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "a2000000-0000-0000-0000-000000000000",
+            "id": "a2000000-0000-0000-0000-000000000009",
+            "name": "球员9",
+            "number": "9",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000001",
+            "name": "球员1",
+            "number": "1",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "battersFaced": 1,
+              "earnedRuns": 1,
+              "hitByPitch": 0,
+              "hits": 1,
+              "outsRecorded": 0,
+              "pitches": 1,
+              "runs": 1,
+              "strikeouts": 0,
+              "strikes": 1,
+              "walks": 0,
+              "wildPitches": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000002",
+            "name": "球员2",
+            "number": "2",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000003",
+            "name": "球员3",
+            "number": "3",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000004",
+            "name": "球员4",
+            "number": "4",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000005",
+            "name": "球员5",
+            "number": "5",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000006",
+            "name": "球员6",
+            "number": "6",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000007",
+            "name": "球员7",
+            "number": "7",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000008",
+            "name": "球员8",
+            "number": "8",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          },
+          {
+            "team": "b2000000-0000-0000-0000-000000000000",
+            "id": "b2000000-0000-0000-0000-000000000009",
+            "name": "球员9",
+            "number": "9",
+            "batting": {
+              "plateAppearances": 0,
+              "atBats": 0,
+              "runs": 0,
+              "hits": 0,
+              "doubles": 0,
+              "triples": 0,
+              "homeRuns": 0,
+              "runsBattedIn": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "stolenBases": 0,
+              "caughtStealing": 0,
+              "sacrifices": 0
+            },
+            "pitching": {
+              "outsRecorded": 0,
+              "battersFaced": 0,
+              "hits": 0,
+              "runs": 0,
+              "earnedRuns": 0,
+              "walks": 0,
+              "hitByPitch": 0,
+              "strikeouts": 0,
+              "wildPitches": 0,
+              "pitches": 0,
+              "strikes": 0
+            },
+            "fielding": {
+              "putouts": 0,
+              "assists": 0,
+              "errors": 0,
+              "doublePlays": 0
+            }
+          }
+        ],
+        "away": "a2000000-0000-0000-0000-000000000000",
+        "home": "b2000000-0000-0000-0000-000000000000"
+      }
+    ],
+    "query": {
+      "team": "a2000000-0000-0000-0000-000000000000",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    }
+  },
+  "expected": {
+    "batting": {
+      "atBats": 1,
+      "caughtStealing": 0,
+      "doubles": 0,
+      "hitByPitch": 0,
+      "hits": 1,
+      "homeRuns": 1,
+      "plateAppearances": 1,
+      "runs": 1,
+      "runsBattedIn": 1,
+      "sacrifices": 0,
+      "stolenBases": 0,
+      "strikeouts": 0,
+      "triples": 0,
+      "walks": 0
+    },
+    "fielding": {
+      "assists": 0,
+      "doublePlays": 0,
+      "errors": 0,
+      "putouts": 0
+    },
+    "games": 1,
+    "losses": 0,
+    "pitching": {
+      "battersFaced": 0,
+      "earnedRuns": 0,
+      "hitByPitch": 0,
+      "hits": 0,
+      "outsRecorded": 0,
+      "pitches": 0,
+      "runs": 0,
+      "strikeouts": 0,
+      "strikes": 0,
+      "walks": 0,
+      "wildPitches": 0
+    },
+    "runs": 1,
+    "runsAllowed": 0,
+    "ties": 0,
+    "wins": 1
+  }
+}

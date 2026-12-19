@@ -8,15 +8,18 @@ export KONAN_DATA_DIR="${KONAN_DATA_DIR:-$PWD/output/cache/kmp-native}"
 module=shared/scoring-engine
 out=output/kmp-ab
 mode="${1:-all}"
+if [[ "$mode" == stats* ]]; then out=output/kmp-c; fi
 mkdir -p "$out"
 args=(--max-workers=2 --console plain -p "$module")
+if [[ "$mode" == stats* ]]; then args+=(-PstatisticsC=enabled); fi
 case "$mode" in
-    jvm) targets=(jvmJar jvmTest) ;;
-    all) targets=(jvmJar jvmTest assembleScoringKitReleaseXCFramework linkDebugTestIosSimulatorArm64) ;;
-    *) echo "Usage: $0 [all|jvm] [--offline]" >&2; exit 2 ;;
+    jvm|stats-jvm) targets=(jvmJar jvmTest) ;;
+    stats-bench) targets=(jvmJar measureSeason) ;;
+    all|stats) targets=(jvmJar jvmTest assembleScoringKitReleaseXCFramework linkDebugTestIosSimulatorArm64) ;;
+    *) echo "Usage: $0 [all|jvm|stats|stats-jvm|stats-bench] [--offline]" >&2; exit 2 ;;
 esac
 if [[ "$#" -gt 2 || ( "$#" -eq 2 && "$2" != "--offline" ) ]]; then
-    echo "Usage: $0 [all|jvm] [--offline]" >&2
+    echo "Usage: $0 [all|jvm|stats|stats-jvm|stats-bench] [--offline]" >&2
     exit 2
 fi
 if [[ "${2:-}" == --offline ]]; then args+=(--offline); fi
@@ -28,10 +31,10 @@ if [[ -n "${KOTLIN_NATIVE_HOME:-}" ]]; then
     args+=("-Pkotlin.native.home=$KOTLIN_NATIVE_HOME")
 fi
 ./android/gradlew "${args[@]}" "${targets[@]}" 2>&1 | tee "$out/build-$mode.log"
-files=(contracts/scoring-ab/pilot.json "$module"/src/commonMain/kotlin/cc/baseballmaster/scoring/*.kt
+files=(contracts/scoring-ab/pilot.json contracts/statistics-c/{season,legacy}.json "$module"/src/*/kotlin/cc/baseballmaster/scoring/*.kt
        "$module"/build.gradle.kts "$module"/settings.gradle.kts "$module"/gradle.properties
        "$out/libs/scoring-engine-jvm.jar")
-if [[ "$mode" == all ]]; then
+if [[ "$mode" == all || "$mode" == stats ]]; then
     kit="$out/XCFrameworks/release/ScoringKit.xcframework"
     files+=("$kit"/ios-arm64/ScoringKit.framework/ScoringKit
             "$kit"/ios-arm64-simulator/ScoringKit.framework/ScoringKit)

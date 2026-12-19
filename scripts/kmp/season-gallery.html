@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三端统计实测 · 棒球比赛记录大师</title>
+<style>
+:root{color-scheme:light;--ink:#102c3d;--green:#14654e;--muted:#506b72;--line:#d3deda;--canvas:#f4f7f5;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:var(--canvas);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0}main{margin:auto;width:min(1450px,94vw);padding:18px 0 36px}button,a{font:inherit;color:inherit}button{border:none;background:none;cursor:pointer;padding:0}a{text-decoration:none}button:focus-visible,a:focus-visible{outline:3px solid #349b7c;outline-offset:4px}header,.line,nav,footer,.identity,.links{display:flex;align-items:center;gap:13px}header,.line,footer{justify-content:space-between}
+.identity{font-weight:650;letter-spacing:.02em;gap:10px}.identity svg{height:30px;width:30px}header{border-bottom:1px solid var(--line);padding-bottom:13px;color:var(--green)}
+.edition,aside,footer,.resolution{font-size:13px;color:var(--muted)}.edition,.resolution{font-variant-numeric:tabular-nums;letter-spacing:.015em}.edition{display:flex;align-items:center;gap:18px}
+nav{gap:4px;flex-wrap:wrap;padding:16px 0 0;white-space:nowrap}
+nav button,select{border-radius:8px;font-size:15px;padding:8px 13px;line-height:22px;font-weight:530}
+nav button:hover{background:#e1ede6}nav [aria-pressed=true],nav [aria-pressed=true]:hover{background:var(--green);color:#fff}
+nav button:last-child[data-compare]{margin-left:auto;box-shadow:inset 0 0 0 1px #14654e60}
+.compareBox{display:flex;gap:8px;align-items:center}.compareBox[hidden]{display:none}
+select{margin-left:auto;border:1px solid var(--line);color:var(--ink);background:#fff}
+.line{margin:18px 0 8px;align-items:baseline}h1{font-size:clamp(23px,2.1vw,33px);line-height:1.3;margin:0;font-weight:720;letter-spacing:.01em}
+#note{font-size:15px;color:var(--muted);line-height:1.6;margin:0}
+section{display:flex;justify-content:center;align-items:flex-start;gap:clamp(12px,2.6vw,42px)}figure{margin:0;flex:0 1 auto;min-width:0}figcaption{padding:10px 0 12px;font-size:16px;font-weight:650;display:flex;align-items:center;justify-content:space-between;line-height:1.25;gap:6px}
+.resolution{font-weight:450;font-size:12px}.shot{display:block;width:100%;border-radius:8px;overflow:hidden;background:white;box-shadow:0 1px 3px #0d342717,0 8px 25px #0d34270e;outline:1px solid #122d2512;cursor:zoom-in}
+.shot img{display:block;width:100%;height:100%;object-fit:contain}
+footer{margin-top:20px;border-top:1px solid var(--line);padding-top:15px;line-height:1.5}
+dialog{padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#0d2327f2;border:0}dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#102632}
+.links{padding:14px clamp(14px,3vw,50px);color:#fff;font-size:15px;justify-content:space-between}.links span{flex:1}.links button,.links a{padding:7px 9px;background:#ffffff15;border-radius:7px}#canvas{flex:1;min-height:0;overflow:auto;display:flex}#actual{margin:auto;display:block;height:auto;max-height:100%;max-width:100%;cursor:zoom-in}#actual.zoom{max-width:none;max-height:none;cursor:zoom-out;flex-shrink:0}
+@media(max-width:900px){.compareBox{margin-top:7px}.compareBox select{margin-left:4px}.resolution{display:none}.line{display:block}#note{margin-top:6px}figcaption{font-size:14px}nav button{padding:7px 11px}header{gap:8px}.edition{font-size:12px}section{gap:12px}}
+@media(max-width:650px){main{width:90vw}.edition{display:none}section{flex-direction:column;gap:22px}figure{width:100%!important}.shot{height:auto!important}figcaption{font-size:16px}.resolution{display:inline}h1{font-size:24px}#note{font-size:14px}footer{display:block}.links{font-size:13px;gap:5px}.links span{max-width:47%}nav{padding:10px 0}nav button{font-size:13px;padding:5px 9px}nav button:last-child[data-compare]{margin-left:0}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="identity"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 2 38 20 20 38 2 20Z" fill="#16644f"/><path d="m20 10 10 10-10 10-10-10Z" stroke="#fff" stroke-width="1.6"/><path d="M16 27h8v4l-4 3-4-3Z" fill="#fff"/><circle fill="#fff" cx="20" cy="10" r="2.4"/><circle fill="#fff" cx="30" cy="20" r="2.4"/><circle fill="#fff" cx="10" cy="20" r="2.4"/></svg>棒球比赛记录大师</div>
+<div class="edition"><span>iOS 3.3.0</span><span>Android 1.0.0</span><span>共用统计 · 开发验证</span></div></header>
+<nav aria-label="切换场景"></nav>
+<div class="line"><h1></h1><p id="note"></p>
+<label class="compareBox" hidden>查看设备<select id="platform"><option value="phone">iPhone</option><option value="pad">iPad</option><option value="android">Android</option></select></label></div>
+<section id="shots" aria-live="polite"></section>
+<footer><span id="count"></span><span>点按截图查看原图　·　使用左右方向键切换场景</span></footer>
+</main>
+<dialog id="viewer"><div class="links"><span></span><a download>保存原图</a><button id="zoom">原始尺寸</button><button id="close">关闭</button></div><div id="canvas"><img id="actual"></div></dialog>
+<script type="application/json" id="evidence">__GALLERY_JSON__</script>
+<script>
+const all = JSON.parse(document.querySelector('#evidence').textContent)
+const devices={phone:"iPhone",pad:"iPad",android:"Android"}
+const scenes=[
+['cup','球队统计','海鹰 · 跨年杯','2 场比赛，1 胜 1 负，得 7 分、失 6 分。含一场观赛记录。'],
+['teams','切换球队','选择统计球队','本队、对手、历史和有权查看的共享球队都可以选择。'],
+['filter','筛选比赛','选择计入范围','同日双赛保留两场。叠加赛会、日期和手选场次后，只计入符合条件的完赛。'],
+['empty','恢复选择','清空后找回比赛','没有勾选比赛时，重新全选即可恢复当前赛会内的场次。'],
+['tournament','赛会管理','跨年杯 · 3 场比赛','北岸、海鹰、南湾各参赛 2 场，整届共 3 场。'],
+['player','球员详情','林澈 · 7 号','两场合计 5 打数、2 安打，打率 .400。逐场记录和击球分布沿用同一范围。'],
+['missing','资料缺失','星野 · 仅有比分','计入胜负和得失分。没有记录的球员数据保留空缺。'],
+['lineup','出场球员','海鹰 · 出场球员','统计实际出场的球员，点选姓名可查看当届表现和逐场记录。'],
+['analysis','比赛分析','海鹰 · 比赛分析','只读取已计入的两场比赛，未向线上服务发送请求。'],
+['contacts','击球分布','林澈 · 击球分布','跨年杯两场比赛共记录 5 个击球点。'],
+['classic','切回旧版','年度统计','关闭新统计后仍可使用原先的年度统计。'],
+['before','调整前后','海鹰 · 跨年杯','同一组比赛。比较选队入口、战绩卡和按钮。']
+].filter(s=>all.some(i=>i.scene===s[0]))
+const $=selector=>document.querySelector(selector)
+const viewer=$('#viewer'), picture=$('#actual'), shots=$('#shots')
+const platform=$('#platform')
+const available=all.filter(i=>i.scene!=='before').length
+let current=0
+function jump(){
+ const [scene,device]=location.hash.slice(1).split('-')
+ if(Object.hasOwn(devices, device))platform.value=device
+ show(Math.max(0,scenes.findIndex(s=>s[0]===scene)))
+}
+function rememberScene(){
+ const key=scenes[current][0]
+ history.replaceState(null,'','#'+key+(key==='before'?'-'+platform.value:''))
+}
+platform.onchange=()=>{show(current);rememberScene()}
+window.addEventListener('hashchange',jump)
+function scale(real){
+ picture.classList.toggle('zoom',real);$('#zoom').textContent=real?'适应窗口':'原始尺寸'
+}
+function openShot(item){
+ picture.src=item.src;picture.alt=devices[item.device]+scenes[current][1];scale(false)
+ $('.links span').textContent=devices[item.device]+' · '+(scenes[current][0]==='before'?(item.scene==='before'?'调整前':'调整后'):scenes[current][1])
+ $('.links a').href=item.src;$('.links a').download=item.file;viewer.showModal()
+}
+$('#close').onclick=()=>viewer.close();picture.onclick=$('#zoom').onclick=()=>scale(!picture.classList.contains('zoom'))
+function resize(){
+ const images=[...shots.querySelectorAll('img')]
+ if(!images.length)return
+ const width=shots.clientWidth-parseFloat(getComputedStyle(shots).gap)*(images.length-1)
+ const height=Math.floor(Math.min(width/images.reduce((s,i)=>s+Number(i.dataset.ratio),0),Math.max(510,innerHeight-shots.offsetTop-111),1050))
+ for(const img of images){img.closest('figure').style.width=Math.floor(height*Number(img.dataset.ratio))+'px';img.parentElement.style.height=height+'px'}
+}
+function show(n){
+ current=(n+scenes.length)%scenes.length;const [key,label,title,note]=scenes[current]
+ document.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',i===current))
+ $('h1').textContent=title;$('#note').textContent=note;shots.replaceChildren()
+ const compare=key==='before'
+ $('.compareBox').hidden=!compare
+ const selected=compare?['before','cup'].map(scene=>all.find(i=>i.scene===scene&&i.device===platform.value)):all.filter(i=>i.scene===key)
+ for(const i of selected){
+   const box=document.createElement('figure'), image=document.createElement('img')
+   const caption=devices[i.device]+(compare?(i.scene==='before'?' · 调整前':' · 调整后'):'')
+   box.innerHTML='<figcaption>'+caption+'<span class="resolution">'+i.width+' × '+i.height+'</span></figcaption><button class="shot"></button>'
+   image.src=i.src;image.alt=caption+' · '+label;image.dataset.ratio=i.width/i.height
+   const button=box.querySelector('.shot');button.append(image);button.onclick=()=>openShot(i);shots.append(box)
+ }
+ $('#count').textContent='本轮 '+available+' 张原生截图'+(available<all.length?'　·　首轮对照 '+(all.length-available)+' 张':'')+'　·　模拟器实测　·　合成比赛'
+ resize()
+}
+scenes.forEach((s,n)=>{const b=document.createElement('button');b.textContent=s[1];if(s[0]==='before')b.dataset.compare='';b.onclick=()=>{show(n);rememberScene()};$('nav').append(b)})
+window.addEventListener('resize',resize)
+window.addEventListener('keydown',e=>{if(viewer.open||e.target===platform)return;if(e.key==='ArrowLeft')show(current-1);if(e.key==='ArrowRight')show(current+1);if(e.key==='ArrowLeft'||e.key==='ArrowRight'){rememberScene();if(document.activeElement.closest('nav'))$('nav button[aria-pressed=true]').focus()}})
+jump()
+</script>
+</body>
+</html>
