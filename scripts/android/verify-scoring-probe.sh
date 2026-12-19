@@ -25,7 +25,7 @@ if [[ ! -f "$jar" || ! -f "$fixture" ]]; then
     echo "Build the scoring-engine JVM jar first. Expected $jar and $fixture." >&2
     exit 1
 fi
-shasum -a 256 "$jar" "$fixture" | tee "$out/inputs.txt"
+shasum -a 256 "$jar" "$fixture" | tee "$out/build-inputs.txt"
 
 # Keep the same task graph for both APK measurements. Repeats may use Gradle's incremental cache.
 for mode in baseline enabled; do
@@ -36,7 +36,14 @@ for mode in baseline enabled; do
         shasum -a 256 "$apk"
     done | tee "$out/$mode-size.txt"
 done
-"${gradle[@]}" -PscoringProbe=enabled :core:test --tests cc.baseballmaster.core.ScoringProbeTest --rerun \
+# Reproduce the native reference checks and the shared probe in one JVM run.
+test_args=()
+for suite in Build38PlayDecisionTest HistorySafetyTest HistorySubstitutionParityTest \
+    LocalScoringRuleParityTest PerformanceParityTest PitchParityTest ScoringParityTest \
+    ScoringProbeTest SeasonStatisticsParityTest SeasonStatisticsTest; do
+    test_args+=(--tests "cc.baseballmaster.core.$suite")
+done
+"${gradle[@]}" -PscoringProbe=enabled :core:test "${test_args[@]}" --rerun \
     2>&1 | tee "$out/jvm.log"
 if ! "$device"; then exit 0; fi
 
@@ -91,6 +98,9 @@ probe_adb shell am instrument -w -e class cc.baseballmaster.scorekeeper.ScoringP
     "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$out/instrumentation.log"
 probe_adb logcat -d -s BMScoringProbe:I | tee "$out/device.log"
 grep -Fq 'OK (1 test)' "$out/instrumentation.log"
+# A build without --emulator must never relabel an earlier device run.
+shasum -a 256 -c "$out/build-inputs.txt"
+cp "$out/build-inputs.txt" "$out/inputs.txt"
 
 # Compare packaging/startup, not scoring latency. Both APKs keep the original home screen.
 # Alternate order to limit time bias. Discard the first launch after each installation.
