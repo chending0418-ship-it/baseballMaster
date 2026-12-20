@@ -897,7 +897,12 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
         } else null
         val marker = stored.appleSourceID
         require((imported == null && marker == null) || imported != null && marker == imported.backupID) { "比赛来源映射缺失或不一致，已停止写入" }
-        val next = if (imported == null) reduce(MatchEngine.upgradeLegacy(decode(current))) else {
+        val next = if (imported == null) {
+            // Local games already passed payload, revision and ruling validation
+            // above. Keep an independent pre-edit snapshot for scheduled writers.
+            val input = if (writer == null) stored else decode(current)
+            reduce(MatchEngine.upgradeLegacy(input))
+        } else {
             require(appleCommand != null || appleEdit != null) { "这场 iOS 导入比赛的此项历史操作尚不能无损转换，原记录未修改" }
             require(appleCommand == null || appleCommand.benchAdditions.isEmpty() && appleCommand.playerUpdates.isNullOrEmpty() &&
                 (appleCommand.kind == "lineup" || appleCommand.lineupReplacements.isNullOrEmpty())) { "iOS 来源可使用现有替补，不能同步更改球员资料" }

@@ -59,11 +59,12 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
-def prepare(candidate):
+def prepare(candidate, baseline):
     OUTPUT.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix="run-", dir=OUTPUT))
     print(out, flush=True)
-    versions = {"baseline": BASELINE, "candidate": capture("git", "rev-parse", "--verify", candidate + "^{commit}", cwd=ROOT)}
+    versions = {label: capture("git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}", cwd=ROOT)
+                for label, ref in (("baseline", baseline), ("candidate", candidate))}
     # Archive committed sources. The instrumentation file only goes into the disposable copy.
     env = dict(os.environ, GRADLE_USER_HOME=os.environ.get(
         "GRADLE_USER_HOME", str(ROOT / "output/cache/android/gradle-user")))
@@ -71,10 +72,9 @@ def prepare(candidate):
         for label, version in versions.items():
             folder = Path(staging) / label
             folder.mkdir()
-            files = ["android", "scripts/android/gradle.sh"]
+            files = ["android", "scripts/android/gradle.sh", "shared/scoring-engine/src/commonMain"]
             tasks = [":app:assembleDebug"]
             if label == "candidate":
-                files.append("shared/scoring-engine/src/commonMain")
                 tasks.append(":app:assembleDebugAndroidTest")
             archive = Path(staging) / "source.tar"
             subprocess.run(["git", "archive", "-o", archive, version, "--", *files], cwd=ROOT, check=True)
@@ -97,7 +97,7 @@ def prepare(candidate):
     print(json.dumps(meta, indent=2))
 
 
-def run(out):
+def run(out, model):
     build = json.loads((out / "build.json").read_text())
     require(build["probe"] == sha(PROBE) and list(SEQUENCE) == build["sequence"], "Changed probe or sequence")
     for name in ("baseline.apk", "candidate.apk", "probe.apk"):
@@ -113,7 +113,7 @@ def run(out):
         "JAVA_HOME", "/Applications/Android Studio.app/Contents/jbr/Contents/Home"))
     with tempfile.TemporaryDirectory(dir=out, prefix="avd-") as directory, (out / "emulator.log").open("w") as log:
         env["ANDROID_AVD_HOME"] = directory
-        subprocess.run([manager, "create", "avd", "-n", avd, "-k", IMAGE, "-d", "pixel_5"],
+        subprocess.run([manager, "create", "avd", "-n", avd, "-k", IMAGE, "-d", model],
                        input="no\n", text=True, check=True, env=env, stdout=log, stderr=log)
         emulator = subprocess.Popen([SDK / "emulator/emulator", "-avd", avd, "-port", str(port),
             "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot", "-cores", "2",
@@ -141,9 +141,11 @@ def run(out):
             props = {key: device("shell", "getprop", key) for key in (
                 "ro.build.fingerprint", "ro.product.cpu.abi", "ro.build.version.sdk")}
             require(props["ro.build.version.sdk"] == "31" and props["ro.product.cpu.abi"] == "arm64-v8a", props)
-            write_json(out / "device.json", dict(properties=props, host=platform.machine(),
+            write_json(out / "device.json", dict(properties=props, model=model, size=device("shell", "wm", "size"), host=platform.machine(),
                                                  system=platform.platform(), script_sha256=sha(Path(__file__)),
                                                  emulator=capture(SDK / "emulator/emulator", "-version")))
+            # Avoid benchmarking the initial boot's background compilation.
+            time.sleep(10)
             for group, label in enumerate(SEQUENCE, 1):
                 isolated()
                 prefix = f"{group}-{label}"
@@ -213,13 +215,21 @@ def report(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("prepare").add_argument("--candidate", default="HEAD")
+    prep = commands.add_parser("prepare")
+    prep.add_argument("--candidate", default="HEAD")
+    prep.add_argument("--baseline", default=BASELINE)
     for command in ("run", "report"):
-        commands.add_parser(command).add_argument("output", type=Path)
+        sub = commands.add_parser(command)
+        sub.add_argument("output", type=Path)
+        if command == "run":
+            sub.add_argument("--model", choices=["pixel_5", "7.6in Foldable"], default="pixel_5")
     args = parser.parse_args()
     if args.command == "prepare":
-        prepare(args.candidate)
+        prepare(args.candidate, args.baseline)
     else:
         destination = args.output.resolve()
         require(destination.parent == OUTPUT.resolve() and destination.name.startswith("run-"), "Invalid benchmark output")
-        (run if args.command == "run" else report)(destination)
+        if args.command == "run":
+            run(destination, args.model)
+        else:
+            report(destination)
