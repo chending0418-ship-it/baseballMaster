@@ -323,8 +323,8 @@ extension GameStore {
         let fielders = lineup.isHome ? operation.context.homeFielders : operation.context.awayFielders
         guard !fielders.contains(old), fielders.contains(replacement) else { return operation.context }
         for revision in (game.correctionRevisions ?? []).reversed() {
-            guard revision.appliedOperationIDs.contains(operation.id),
-                  let source = revision.previousJournal.operations.first(where: { $0.id == operation.id }),
+            let originals = revision.previousJournal.operations.filter { $0.id == operation.id }
+            guard revision.appliedOperationIDs.contains(operation.id), originals.count == 1, let source = originals.first,
                   source.command == operation.command, source.timestamp == operation.timestamp else { break }
             let original = lineup.isHome ? source.context.homeFielders : source.context.awayFielders
             if original.contains(old), !original.contains(replacement), source.context.positions[old] == .pitcher {
@@ -653,9 +653,12 @@ extension GameStore {
             let sourceOrder = value.isHome ? context.homeOrder : context.awayOrder
             let sourceFielders = value.isHome ? context.homeFielders : context.awayFielders
             let actualOrder = draft.battingOrderIDs
+            let actualFielders = draft.fieldingIDs
             func map(_ id: UUID) -> UUID {
                 if let slot = sourceOrder.firstIndex(of: id), actualOrder.indices.contains(slot) { return actualOrder[slot] }
-                if sourceFielders.contains(id) { return resolve(id) } // A DH can bat in place of the pitcher.
+                // A pitcher with a DH has no batting slot. An explicit return to
+                // the field takes precedence over an earlier substitution.
+                if sourceFielders.contains(id), !actualFielders.contains(id) { return resolve(id) }
                 return id // An explicit incoming/re-entering player must retain their own identity.
             }
             // Newly registered substitutes must exist before replay resolves a replacement or runner.

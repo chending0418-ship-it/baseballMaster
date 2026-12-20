@@ -2,6 +2,7 @@
 """Run the regular iOS target against isolated local services and optional archived synthetic exchanges."""
 import argparse
 from contextlib import contextmanager
+import hashlib
 import os
 from pathlib import Path
 import runpy
@@ -63,8 +64,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reuse-build", action="store_true", help="Use this run's build-for-testing products")
     parser.add_argument("--exchange", action="store_true", help="Include Build 37/38 and KMP G synthetic exchanges")
+    parser.add_argument("--legacy-pitcher", type=Path, help="Also replay the synthetic pre-fix Swift pitcher backup")
     parser.add_argument("--runtime", default="26.2")
     args = parser.parse_args()
+    if args.legacy_pitcher and not args.exchange:
+        parser.error("--legacy-pitcher requires --exchange")
     os.environ.pop("BM_PRODUCTION_ACCEPTANCE", None)
     dest = OUT / ("regression-" + uuid4().hex[:8])
     dest.mkdir(parents=True)
@@ -85,11 +89,17 @@ def main():
                 # Reuse the same checked Build 38 and G inputs without substituting a lab app.
                 source = runpy.run_path(str(Path(__file__).with_name("kmp-apple-exchange.py")))
                 source["inject"](device, "phone", dest, derived=DERIVED)
+                if args.legacy_pitcher:
+                    data = args.legacy_pitcher.read_bytes()
+                    (source["app_documents"](device) / "Cross38/legacy-pitcher.bmbackup").write_bytes(data)
+                    marker = "BM330_LEGACY_PITCHER " + hashlib.sha256(data).hexdigest()
             run(["xcodebuild", "test-without-building", "-xctestrun", test_run, "-destination",
                  "platform=iOS Simulator,id=" + device, "-parallel-testing-enabled", "NO", "-resultBundlePath",
                  dest / "Tests.xcresult", "-only-testing:BaseballMasterTests",
                  *["-skip-testing:BaseballMasterTests/GameStoreTests/" + case for case in EXCLUDE]], dest / "tests.log")
             log = (dest / "tests.log").read_text(errors="replace")
+            if args.legacy_pitcher and marker not in log:
+                raise RuntimeError("The archived Swift pitcher backup was not verified")
             if "TEST EXECUTE SUCCEEDED" not in log or (args.exchange and " skipped (" in log):
                 raise RuntimeError(f"Check {dest / 'tests.log'} for unexpected skips")
             print([line.strip() for line in log.splitlines() if "Executed " in line][-1])
