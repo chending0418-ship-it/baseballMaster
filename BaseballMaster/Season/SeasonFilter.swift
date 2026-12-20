@@ -269,7 +269,7 @@ private struct SeasonAllGames: View {
             if let view, work == view.work {
                 SeasonFilterScreen(input: view.request, catalog: view.catalog, book: view.book) { book, _ in
                     do {
-                        try book.persist(to: SeasonBook.file, replacing: view.book, snapshot: view.work.snapshot, in: store)
+                        try store.saveSeasonBook(book, replacing: view.book, snapshot: view.work.snapshot)
                         revision &+= 1
                         dismiss()
                     } catch SeasonBook.Problem.stale {
@@ -282,8 +282,8 @@ private struct SeasonAllGames: View {
         }
         .task(id: work) {
             do {
+                let book = try store.loadSeasonBook()
                 let content = try await Task.detached(priority: .userInitiated) {
-                    let book = try SeasonBook.load(from: SeasonBook.file)
                     let input = try work.snapshot.project(book, query: SeasonQuery()).prepared()
                     let catalog = try input.evaluate(SeasonQuery(summaryOnly: true))
                     return StateValue(work: work, request: input, catalog: catalog, book: book)

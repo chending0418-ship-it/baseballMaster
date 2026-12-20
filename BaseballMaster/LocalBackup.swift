@@ -15,31 +15,71 @@ struct LocalBackup: Codable {
     let payload: Data
     let checksum: String
 
-    init(snapshot: RosterSnapshot, date: Date = Date()) throws {
+    private struct Payload: Codable {
+        let snapshot: RosterSnapshot
+        let book: SeasonBook
+        enum CodingKeys: String, CodingKey { case seasonBook }
+
+        init(snapshot: RosterSnapshot, book: SeasonBook) {
+            self.snapshot = snapshot
+            self.book = book
+        }
+
+        func encode(to encoder: Encoder) throws {
+            try snapshot.encode(to: encoder)
+            if book.hasEntries {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(SeasonTransfer(book), forKey: .seasonBook)
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            snapshot = try RosterSnapshot(from: decoder)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            book = container.contains(.seasonBook)
+                ? try container.decode(SeasonTransfer.self, forKey: .seasonBook).validated() : SeasonBook()
+        }
+    }
+
+    init(snapshot: RosterSnapshot, date: Date = Date(), seasonBook: SeasonBook = SeasonBook()) throws {
         try Self.validate(snapshot)
         format = "BaseballMaster Backup"
         version = 7
         createdAt = date
-        payload = try JSONEncoder().encode(snapshot)
+        payload = try JSONEncoder().encode(Payload(snapshot: snapshot, book: seasonBook.portable(in: snapshot)))
         checksum = Self.digest(payload)
     }
 
-    func snapshot() throws -> RosterSnapshot {
+    func snapshot() throws -> RosterSnapshot { try contents().snapshot }
+
+    func seasonBook() throws -> SeasonBook { try contents().book }
+
+    func contents() throws -> (snapshot: RosterSnapshot, book: SeasonBook) {
         guard format == "BaseballMaster Backup", (1...7).contains(version) else {
             throw LocalDataError.invalid("备份格式或版本不受支持，请使用兼容的 App 版本。")
         }
         guard checksum == Self.digest(payload) else {
             throw LocalDataError.invalid("备份校验失败，文件可能已损坏。原有数据未修改。")
         }
-        let snapshot = try JSONDecoder().decode(RosterSnapshot.self, from: payload)
-        try Self.validate(snapshot)
-        return snapshot
+        let decoded = try JSONDecoder().decode(Payload.self, from: payload)
+        try Self.validate(decoded.snapshot)
+        if decoded.book.hasEntries {
+            guard version == 7, try decoded.book.portable(in: decoded.snapshot) == decoded.book else {
+                throw LocalDataError.invalid("备份内的赛会或球员关联没有对应的本地资料。")
+            }
+        }
+        return (decoded.snapshot, decoded.book)
     }
 
     @MainActor
     func playableSnapshot(forMergePreview: Bool = false) throws -> RosterSnapshot {
-        let s = try snapshot()
-        return RosterSnapshot(teams: s.teams, opponentTeams: s.opponentTeams, currentTeamID: s.currentTeamID,
+        try playableContents(forMergePreview: forMergePreview).snapshot
+    }
+
+    @MainActor
+    func playableContents(forMergePreview: Bool = false) throws -> (snapshot: RosterSnapshot, book: SeasonBook) {
+        let (s, book) = try contents()
+        let playable = RosterSnapshot(teams: s.teams, opponentTeams: s.opponentTeams, currentTeamID: s.currentTeamID,
                               seasons: s.seasons, playerGameRecords: s.playerGameRecords,
                               games: try s.games.map { game in
                                   // Merge previews classify unsupported games independently. An
@@ -58,6 +98,7 @@ struct LocalBackup: Codable {
                                   }
                                   return try BackupGameVersion.restoringHalf(game)
                               }, archivedTeams: s.archivedTeams)
+        return (playable, book)
     }
 
     static func readContents(_ url: URL) throws -> Data {

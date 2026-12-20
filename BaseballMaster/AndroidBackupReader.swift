@@ -1,6 +1,6 @@
 import Foundation
 
-/// AndroidDeviceBackup v1...3 has no archive timestamp. Local games are rebuilt from
+/// AndroidDeviceBackup v1...4 has no archive timestamp. Local games are rebuilt from
 /// their command journal. An unsupported match stays isolated from importable matches.
 enum AndroidBackupReader {
     static let format = "BaseballMaster Android Device Backup"
@@ -16,6 +16,7 @@ enum AndroidBackupReader {
         struct Reference: Decodable { let gameID: String }
         struct Operation: Decodable { let id, gameID: String }
         let currentTeamID: String?
+        let seasonBook: SeasonTransfer?
         let teams: [Roster]
         let games: [Match]
         let drafts: [Reference]
@@ -122,11 +123,14 @@ enum AndroidBackupReader {
     static func decode(_ bytes: Data) throws -> BackupMergeSource {
         let decoder = JSONDecoder()
         let envelope = try decoder.decode(Envelope.self, from: bytes)
-        guard envelope.format == format, (1...3).contains(envelope.version),
+        guard envelope.format == format, (1...4).contains(envelope.version),
               LocalBackup.digest(envelope.payload) == envelope.checksum else {
             throw LocalDataError.invalid("Android 备份校验失败或版本不受支持。")
         }
         let device = try decoder.decode(Device.self, from: envelope.payload)
+        guard (device.seasonBook != nil) == (envelope.version == 4) else {
+            throw LocalDataError.invalid("Android 备份版本与赛会资料不匹配。")
+        }
         guard Set(device.teams.map { $0.id.lowercased() }).count == device.teams.count,
               Set(device.operations.map { $0.id.lowercased() }).count == device.operations.count,
               Set(device.drafts.map { $0.gameID.lowercased() }).count == device.drafts.count,
@@ -202,7 +206,19 @@ enum AndroidBackupReader {
         let base = BackupMergeSource(name: "Android", createdAt: nil, snapshot: snapshot, unavailable: unavailable,
                                  teamCount: device.teams.count, playerCount: players, seasonCount: years.count,
                                  ongoingCount: ongoing)
-        return try AndroidSourceReturn.recover(device, base: base)
+        let resolved = try AndroidSourceReturn.recover(device, base: base)
+        guard let transfer = device.seasonBook else { return resolved }
+        let book = try transfer.validated()
+        let ids = Set(device.games.map { $0.id.lowercased() })
+        guard book.hasEntries, book.cups.flatMap(\.members).allSatisfy({ ids.contains($0.lowercased()) }) else {
+            throw LocalDataError.invalid("Android 赛会中有未包含在备份中的比赛。")
+        }
+        // Only the top-level device book describes the user's current choices.
+        // Nested Apple originals are preserved for replay lineage, never re-imported.
+        return BackupMergeSource(name: resolved.name, createdAt: resolved.createdAt, snapshot: resolved.snapshot,
+            unavailable: resolved.unavailable, teamCount: resolved.teamCount, playerCount: resolved.playerCount,
+            seasonCount: resolved.seasonCount, ongoingCount: resolved.ongoingCount,
+            seasonBook: try book.portable(in: resolved.snapshot))
     }
 
     private static func schedule(_ row: Device.Match, _ game: Match, _ payload: Data,

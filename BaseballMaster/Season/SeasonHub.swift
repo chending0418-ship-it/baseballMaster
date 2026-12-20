@@ -138,7 +138,7 @@ struct SeasonHub<Content: View>: View {
 
     private func load() {
         do {
-            let value = try SeasonBook.load(from: SeasonBook.file)
+            let value = try store.loadSeasonBook()
             if book == nil, query.team == nil { query.team = store.currentTeam?.id.uuidString.lowercased() }
             if let active = query.cup, !value.cups.contains(where: { $0.id == active }) { query.chooseCup(nil) }
             book = value
@@ -150,7 +150,7 @@ struct SeasonHub<Content: View>: View {
         do {
             guard book == expected.book else { throw SeasonBook.Problem.stale }
             if next != expected.book {
-                try next.persist(to: SeasonBook.file, replacing: expected.book, snapshot: expected.snapshot, in: store)
+                try store.saveSeasonBook(next, replacing: expected.book, snapshot: expected.snapshot)
                 book = next
                 revision &+= 1
             }

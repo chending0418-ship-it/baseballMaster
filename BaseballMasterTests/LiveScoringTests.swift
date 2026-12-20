@@ -1,16 +1,108 @@
+import CoreData
 import XCTest
 @testable import BaseballMaster
 
 @MainActor
 final class LiveScoringTests: XCTestCase {
-    private func makeGame() throws -> GameStore {
-        let store = GameStore(persistenceURL: nil)
+    private func makeGame(at url: URL? = nil) throws -> GameStore {
+        let store = GameStore(persistenceURL: url)
         let lineup = try XCTUnwrap(store.currentTeam).players.prefix(9).enumerated().map {
             LineupAssignment(playerID: $0.element.id, battingOrder: $0.offset + 1, position: FieldPosition.allCases[$0.offset])
         }
         let opponent = try XCTUnwrap(store.opponentTeams.first)
         XCTAssertNotNil(store.startNewGame(opponent: opponent, isHome: false, rules: GameRules(), lineup: lineup))
         return store
+    }
+
+    private func readGame(_ url: URL) throws -> StoredGame {
+        let reader = try CoreDataRosterStore(storeURL: url)
+        defer { try? reader.close() }
+        return try XCTUnwrap(reader.loadSnapshot()?.games.first)
+    }
+
+    func testEveryPitchUndoRedoAndReplacementIsCommittedBeforeReturn() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = root.appendingPathComponent("game.sqlite")
+        let store = try makeGame(at: url)
+        defer { try? store.persistenceStore.close(); try? FileManager.default.removeItem(at: root) }
+        for action: PitchAction in [.ball, .calledStrike, .ball, .foul, .calledStrike, .ball] {
+            XCTAssertTrue(store.recordPitch(action))
+            XCTAssertEqual(try readGame(url), store.activeStoredGame)
+        }
+        let recorded = try XCTUnwrap(store.activeStoredGame)
+        CoreDataRosterStore.writeFault = { throw CocoaError(.fileWriteOutOfSpace) }
+        defer { CoreDataRosterStore.writeFault = nil }
+        store.undo()
+        XCTAssertNotNil(store.storageErrorMessage)
+        XCTAssertEqual(store.activeStoredGame, recorded)
+        XCTAssertEqual(try readGame(url), recorded)
+        CoreDataRosterStore.writeFault = nil
+        store.undo()
+        XCTAssertEqual(try readGame(url), store.activeStoredGame)
+        XCTAssertNotEqual(store.game, recorded.state)
+        store.redo()
+        XCTAssertEqual(try readGame(url), store.activeStoredGame)
+        XCTAssertTrue(store.game.historyScoreEquivalent(to: recorded.state))
+        store.undo()
+        XCTAssertTrue(store.recordPitch(.swingingStrike))
+        XCTAssertEqual(try readGame(url), store.activeStoredGame)
+        XCTAssertNotEqual(store.game.historyJournal?.operations.last?.id, recorded.state.historyJournal?.operations.last?.id)
+    }
+
+    func testSameIDCorrectionsEncodingFailureAndFullPayloadFallbackRoundTrip() throws {
+        let store = try makeGame()
+        for action: PitchAction in [.ball, .calledStrike, .ball, .foul] { XCTAssertTrue(store.recordPitch(action)) }
+        var game = try XCTUnwrap(store.activeStoredGame)
+        let original = game
+        let db = store.persistenceStore
+        func check(_ value: StoredGame) throws {
+            try db.upsertGame(value)
+            let reference = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(value))
+            XCTAssertEqual(try db.loadSnapshot()?.games.first, reference)
+        }
+        game.state.playLog[0].text = "复核：\"scoringEvents\":[] 🧢"
+        game.state.scoringEvents?[0].title = "已更正"
+        game.state.historyJournal?.operations[0].title = "同一条记录，内容已更新"
+        try check(game)
+        var invalid = game
+        invalid.state.scoringEvents?[0].title = "未保存"
+        invalid.state.playLog[1].timestamp = Date(timeIntervalSinceReferenceDate: .infinity)
+        XCTAssertThrowsError(try db.upsertGame(invalid))
+        XCTAssertEqual(try db.loadSnapshot()?.games.first, game)
+        try check(original)
+        game.state.correctionRevisions = [GameCorrectionRevision(date: Date(), reason: "复核",
+            previousJournal: try XCTUnwrap(original.state.historyJournal), appliedOperationIDs: [], summary: [])]
+        try check(game)
+        game.state.historyJournal = nil
+        game.state.correctionRevisions = nil
+        game.state.scoringEvents = nil
+        try check(game)
+    }
+
+    func testOnlyCurrentPhysicalAndLogicalDatabaseSkipsUpgradeCopy() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let url = root.appendingPathComponent("schema.sqlite")
+        let store = try makeGame(at: url)
+        try store.persistenceStore.close()
+        defer { CoreDataRosterStore.upgradeFault = nil; try? FileManager.default.removeItem(at: root) }
+        CoreDataRosterStore.upgradeFault = { stage in
+            if stage == .copied { throw CocoaError(.fileWriteOutOfSpace) }
+        }
+        XCTAssertEqual(try CoreDataRosterStore.protectAndMigrate(at: url), url)
+        let coordinator = NSPersistentStoreCoordinator(managedObjectModel: CoreDataRosterStore.makeManagedObjectModel())
+        for version in [CoreDataRosterStore.schemaVersion - 1, CoreDataRosterStore.schemaVersion + 1] {
+            let database = try coordinator.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil,
+                                                              at: url, options: nil)
+            let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+            context.persistentStoreCoordinator = coordinator
+            let metadata = try XCTUnwrap(context.fetch(NSFetchRequest<NSManagedObject>(entityName: "RosterMetadata")).first)
+            metadata.setValue(Int32(version), forKey: "schemaVersion")
+            try context.save()
+            try coordinator.remove(database)
+            let before = try Data(contentsOf: url)
+            XCTAssertThrowsError(try CoreDataRosterStore.protectAndMigrate(at: url))
+            XCTAssertEqual(try Data(contentsOf: url), before)
+        }
     }
 
     func testRegularDeskUsesKotlinForAllCounts() throws {

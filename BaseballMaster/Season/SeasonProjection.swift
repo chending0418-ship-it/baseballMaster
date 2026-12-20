@@ -84,7 +84,7 @@ extension StoredGame {
         !isObservation && home == isHome ? statisticsIdentity(for: player) : player
     }
 
-    fileprivate func seasonGame(_ document: SeasonSnapshot.Official?) -> SeasonGame {
+    func seasonGame(_ document: SeasonSnapshot.Official?) -> SeasonGame {
         let source = (historySourceID ?? document?.source ?? id).seasonKey
         let ours = seasonTeamID.seasonKey
         let other = seasonOpponentID.seasonKey

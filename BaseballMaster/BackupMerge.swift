@@ -10,18 +10,19 @@ struct BackupMergeSource {
     let playerCount: Int
     let seasonCount: Int
     let ongoingCount: Int
+    let seasonBook: SeasonBook
 
     @MainActor init(backup: LocalBackup) throws {
-        let data = try backup.playableSnapshot(forMergePreview: true)
+        let (data, book) = try backup.playableContents(forMergePreview: true)
         self.init(name: "iPhone / iPad 格式", createdAt: backup.createdAt, snapshot: data, unavailable: [],
                   teamCount: data.teams.count + data.opponentTeams.count,
                   playerCount: (data.teams + data.opponentTeams).reduce(0) { $0 + $1.players.count },
                   seasonCount: Set(data.seasons.map(\.id) + data.games.map(\.seasonID)).count,
-                  ongoingCount: data.games.filter { $0.status == .ongoing }.count)
+                  ongoingCount: data.games.filter { $0.status == .ongoing }.count, seasonBook: book)
     }
 
     init(name: String, createdAt: Date?, snapshot: RosterSnapshot, unavailable: [BackupMergeRow],
-         teamCount: Int, playerCount: Int, seasonCount: Int, ongoingCount: Int) {
+         teamCount: Int, playerCount: Int, seasonCount: Int, ongoingCount: Int, seasonBook: SeasonBook = SeasonBook()) {
         self.name = name
         self.createdAt = createdAt
         self.snapshot = snapshot
@@ -30,6 +31,7 @@ struct BackupMergeSource {
         self.playerCount = playerCount
         self.seasonCount = seasonCount
         self.ongoingCount = ongoingCount
+        self.seasonBook = seasonBook
     }
 
     @MainActor static func decode(_ bytes: Data) throws -> Self {
@@ -81,7 +83,11 @@ struct BackupMergePreview: Identifiable {
     var continuations: Set<UUID> { Set(rows.filter { $0.status == .continuation }.compactMap(\.gameID)) }
     var distinctCandidates: Set<UUID> { Set(rows.filter { $0.status == .possibleDuplicate }.compactMap(\.gameID)) }
     var recordAdditions: Set<UUID> { Set(recordRows.compactMap(\.selectableID)) }
-    fileprivate let original: RosterSnapshot
+    let original: RosterSnapshot
+    let localBook: SeasonBook
+    let relationDuplicates: Set<UUID>
+    let relationExcluded: Set<UUID>
+    let matchingRosters: [Team]
 
     struct Restrictions {
         var games = Set<UUID>()
@@ -91,13 +97,14 @@ struct BackupMergePreview: Identifiable {
 
     @MainActor
     init(source: BackupMergeSource, local: RosterSnapshot, restrictions: Restrictions = .init(),
-         choices: BackupIdentityChoices = .init()) throws {
+         choices: BackupIdentityChoices = .init(), localBook: SeasonBook = SeasonBook()) throws {
         try LocalBackup.validate(local)
         try LocalBackup.validate(source.snapshot)
         let identity = try BackupIdentityResolver(source: source, local: local, choices: choices)
         let incoming = identity.resolved.snapshot
         try LocalBackup.validate(incoming)
         self.original = local
+        self.localBook = localBook
         self.source = source
         self.choices = choices
         self.identity = identity
@@ -243,6 +250,36 @@ struct BackupMergePreview: Identifiable {
             return row(.new, "随比赛补齐缺少的球队、名单和赛季。")
         }
         rows = incoming.games.map(classify) + source.unavailable
+        // An older copy shares an ID but cannot reintroduce a superseded grouping.
+        var verifiedDuplicates = Set<UUID>(), excluded = Set<UUID>()
+        if source.seasonBook.hasEntries {
+            let duplicateIDs = Set(rows.filter { $0.status == .duplicate }.compactMap(\.gameID))
+            for game in incoming.games {
+                if isProtected(game) || teamConflict(game.state.homeTeam) != nil || teamConflict(game.state.awayTeam) != nil {
+                    excluded.insert(game.id)
+                } else if duplicateIDs.contains(game.id), let saved = existing[game.id],
+                          !isProtected(saved), BackupGameVersion.compare(local: saved, incoming: game) == .identical {
+                    verifiedDuplicates.insert(game.id)
+                }
+            }
+        }
+        relationDuplicates = verifiedDuplicates
+        relationExcluded = excluded
+        // A book-only transfer can refer to two rosters already on this device.
+        // Resolve only original members, even if the identity resolver added
+        // other local players to its working copy of the incoming roster.
+        var matched = [Team]()
+        if source.seasonBook.hasEntries {
+            for (initial, resolved) in zip(source.snapshot.teams + source.snapshot.opponentTeams, roster) {
+                guard let saved = localTeams[resolved.id], teamConflict(resolved) == nil,
+                      !blockedTeams.contains(initial.id) else { continue }
+                let originalIDs = Set(initial.players.map { identity.approvedIDs[$0.id] ?? $0.id })
+                var team = saved
+                team.players.removeAll { !originalIDs.contains($0.id) }
+                matched.append(team)
+            }
+        }
+        matchingRosters = matched
 
         // Personal entries represented by a stored game must not be counted a second time.
         let gameIDs = Set(existing.keys).union(incomingGameIDs).union(source.unavailable.compactMap(\.gameID))
@@ -327,7 +364,7 @@ extension GameStore {
         for binding in directory.bindings {
             reserved.teams.formUnion([binding.cloudTeamID, binding.localTeamID])
         }
-        return try BackupMergePreview(source: source, local: makeRosterSnapshot(), restrictions: reserved, choices: choices)
+        return try BackupMergePreview(source: source, local: makeRosterSnapshot(), restrictions: reserved, choices: choices, localBook: loadSeasonBook())
     }
 
     /// Only an explicit user action may release the current game. Pausing its saved clock
@@ -362,7 +399,10 @@ extension GameStore {
             distinct.isSubset(of: candidate.distinctCandidates) && records.isSubset(of: candidate.recordAdditions)
         }
         let adding = selected.union(distinct)
-        guard !adding.isEmpty || !continuing.isEmpty || !records.isEmpty,
+        let selection = adding.union(continuing)
+        let relations = verified.seasonPlan(for: selection)
+        guard !adding.isEmpty || !continuing.isEmpty || !records.isEmpty || relations.changed,
+              relations == preview.seasonPlan(for: selection),
               verified.original == preview.original, accepts(preview), accepts(verified),
               let directory = backupDirectory, let persisted = try persistenceStore.loadSnapshot(),
               persisted.hasSameContents(as: preview.original) else {
@@ -406,12 +446,14 @@ extension GameStore {
         let seasonsNeeded = Set(chosenGames.map(\.seasonID)).union(personal.map(\.seasonID))
         let newSeasons = source.seasons.filter { seasonsNeeded.contains($0.id) && !seasons.contains($0) }
 
-        let backup = try LocalBackup(snapshot: persisted)
+        let backup = try LocalBackup(snapshot: persisted, seasonBook: relations.before)
         let stamp = Int(backup.createdAt.timeIntervalSince1970 * 1000)
         let file = directory.appendingPathComponent("premerge-\(stamp)-\(UUID()).bmbackup")
         do {
             try backup.write(to: file)
-            guard try LocalBackup.read(file).snapshot() == persisted else {
+            let verifiedBackup = try JSONDecoder().decode(LocalBackup.self, from: LocalBackup.readContents(file))
+            let (saved, savedBook) = try verifiedBackup.contents()
+            guard saved == persisted, try savedBook == relations.before.portable(in: persisted) else {
                 throw LocalDataError.invalid("合并前副本校验失败，已停止导入。")
             }
         } catch {
@@ -420,7 +462,7 @@ extension GameStore {
         }
         let result = try persistenceStore.mergeGames(additions, updates: updates, teams: newTeams, opponents: newOpponents,
                                                      players: playerAdditions, seasons: newSeasons, records: personal,
-                                                     into: preview.original)
+                                                     into: preview.original, relations: relations)
         // Publish only once the complete transaction succeeds. Leave the active scoring
         // state, clock, undo/redo, tabs and all device bindings untouched.
         if teams != result.teams { teams = result.teams }
@@ -433,6 +475,7 @@ extension GameStore {
         if !newSeasons.isEmpty { seasons = result.seasons }
         if !personal.isEmpty { playerGameRecords = result.playerGameRecords }
         games = result.games
+        if relations.changed { refreshSeasonStatistics() }
     }
 }
 

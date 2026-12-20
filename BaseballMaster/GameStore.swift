@@ -5236,9 +5236,35 @@ final class GameStore: ObservableObject {
         return url
     }
 
+    func loadSeasonBook() throws -> SeasonBook {
+        if let book = try persistenceStore.storedSeasonBook() { return book }
+        // Never read another store's sidecar (including isolated tests).
+        var migrate = sourceDatabaseURL != nil && sourceDatabaseURL == Self.defaultDatabaseURL
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--season-c-preview") { migrate = true }
+        #endif
+        guard migrate, FileManager.default.fileExists(atPath: SeasonBook.file.path) else { return SeasonBook() }
+        let old = try SeasonBook.load(from: SeasonBook.file)
+        try persistenceStore.saveSeasonBook(old, replacing: nil)
+        return old
+    }
+
+    func saveSeasonBook(_ next: SeasonBook, replacing expected: SeasonBook, snapshot: SeasonSnapshot) throws {
+        guard !requiresDataRecovery, SeasonSnapshot(self) == snapshot, try loadSeasonBook() == expected else {
+            throw SeasonBook.Problem.stale
+        }
+        try persistenceStore.saveSeasonBook(next, replacing: try persistenceStore.storedSeasonBook())
+    }
+
+    func refreshSeasonStatistics() {
+        let key = "bm.statistics.season.revision"
+        let defaults = UserDefaults.standard
+        defaults.set(defaults.integer(forKey: key) &+ 1, forKey: key)
+    }
+
     func exportBackup() throws -> URL {
         guard !requiresDataRecovery else { throw LocalDataError.invalid("请先恢复数据库；当前没有可导出的完整数据。") }
-        let backup = try LocalBackup(snapshot: makeRosterSnapshot())
+        let backup = try LocalBackup(snapshot: makeRosterSnapshot(), seasonBook: loadSeasonBook())
         let url = try ReportExportFile.url(name: "BaseballMaster-完整备份", extension: "bmbackup")
         try backup.write(to: url)
         return url
@@ -5250,7 +5276,7 @@ final class GameStore: ObservableObject {
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
             let url = directory.appendingPathComponent("automatic-\(formatter.string(from: Date())).bmbackup")
-            try LocalBackup(snapshot: makeRosterSnapshot()).write(to: url)
+            try LocalBackup(snapshot: makeRosterSnapshot(), seasonBook: loadSeasonBook()).write(to: url)
             for old in automaticBackupURLs.dropFirst(3) { try FileManager.default.removeItem(at: old) }
         } catch {
             storageErrorMessage = "自动备份未完成：\(error.localizedDescription)"
@@ -5258,14 +5284,14 @@ final class GameStore: ObservableObject {
     }
 
     func restoreBackup(_ backup: LocalBackup) throws {
-        let snapshot = try backup.playableSnapshot()
+        let (snapshot, restoredBook) = try backup.playableContents()
         if let sourceDatabaseURL {
             let directory = sourceDatabaseURL.deletingLastPathComponent()
             let stagingDirectory = directory.appendingPathComponent("RestoredStores/\(UUID().uuidString)", isDirectory: true)
             let stagingURL = stagingDirectory.appendingPathComponent("BaseballMaster.sqlite")
             let staging = try CoreDataRosterStore(storeURL: stagingURL, protectsUpgrade: false)
-            try staging.replaceAll(with: snapshot)
-            guard try staging.loadSnapshot() == snapshot else {
+            try staging.replaceAll(with: snapshot, restoring: restoredBook)
+            guard try staging.loadSnapshot() == snapshot, try staging.storedSeasonBook() == restoredBook else {
                 throw LocalDataError.invalid("恢复校验失败，原数据未修改。")
             }
             try staging.close()
@@ -5287,8 +5313,9 @@ final class GameStore: ObservableObject {
                 throw error
             }
         } else {
-            try persistenceStore.replaceAll(with: snapshot)
+            try persistenceStore.replaceAll(with: snapshot, restoring: restoredBook)
         }
+        refreshSeasonStatistics()
         activeGameID = nil
         teams = snapshot.teams
         opponentTeams = snapshot.opponentTeams

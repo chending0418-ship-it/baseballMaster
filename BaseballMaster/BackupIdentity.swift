@@ -29,6 +29,7 @@ struct BackupIdentityIssue: Identifiable {
 /// selected game/record so an abandoned preview never changes future imports.
 struct BackupIdentityResolver {
     let resolved: BackupMergeSource
+    let approvedIDs: [UUID: UUID]
     private(set) var blockedTeams = Set<UUID>()
     private(set) var confirmedTeams = Set<UUID>()
     private(set) var issues = [BackupIdentityIssue]()
@@ -157,9 +158,11 @@ struct BackupIdentityResolver {
             opponentTeams: input.opponentTeams.map { rosters[$0.id] ?? $0 },
             currentTeamID: input.currentTeamID.map { links[$0] ?? $0 }, seasons: input.seasons,
             playerGameRecords: records, games: games, archivedTeams: input.archivedTeams)
+        approvedIDs = links
         resolved = BackupMergeSource(name: source.name, createdAt: source.createdAt, snapshot: snapshot,
             unavailable: source.unavailable, teamCount: source.teamCount, playerCount: source.playerCount,
-            seasonCount: source.seasonCount, ongoingCount: source.ongoingCount)
+            seasonCount: source.seasonCount, ongoingCount: source.ongoingCount,
+            seasonBook: try source.seasonBook.remapped(links))
     }
 
     /// UUID keyed dictionaries encode as alternating arrays. Restrict changes

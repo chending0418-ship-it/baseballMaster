@@ -682,8 +682,19 @@ enum AndroidGameReplay {
             for (record, op) in zip(records, operations) {
                 let context = op.context
                 let order = context.isTop ? context.awayOrder : context.homeOrder
+                // The Apple finish command records the effective game end, which
+                // can precede the time the operator entered it. Android stores
+                // that effective time (AppleReplayPrototype), not the journal stamp.
+                let commandDate: Date
+                if case .finish(let reason, let effective) = op.command {
+                    guard record.command.kind == (reason == .suspended ? "suspend" : "finish"),
+                          record.command.text == String(describing: reason) else { throw mismatch }
+                    commandDate = effective
+                } else {
+                    commandDate = op.timestamp
+                }
                 guard record.id == op.id, record.edited == op.edited, record.inserted == op.inserted,
-                      sameTime(op.timestamp, record.command.at),
+                      sameTime(commandDate, record.command.at),
                       order.indices.contains(context.batterIndex), order[context.batterIndex] == record.batterID,
                       record.bases == Base.allCases.map({ context.runners[$0] }),
                       record.command.playRuling == op.playRuling, record.command.earnedRunVersion == op.earnedRunVersion,

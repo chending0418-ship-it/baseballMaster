@@ -44,6 +44,82 @@ struct RosterSnapshot: Codable, Equatable {
     }
 }
 
+/// StoredGame still has exactly one complete Codable JSON payload. Cache only
+/// the encoded rows of the active game, never a substitute for a database read.
+private struct LiveGamePayload {
+    private struct Rows<Element: Encodable & Equatable> {
+        var previous: [Element] = []
+        var bytes = Data()
+        var ends = [0]
+
+        mutating func encode(_ values: [Element], with encoder: JSONEncoder) throws -> Data {
+            // A review can change an existing operation or event without changing
+            // its ID. Compare whole values before reusing even a single row.
+            var start = 0
+            while start < min(previous.count, values.count), previous[start] == values[start] {
+                start += 1
+            }
+            if start < previous.count {
+                bytes.removeSubrange(ends[start]...)
+                ends.removeSubrange((start + 1)...)
+            }
+            for item in values.dropFirst(start) {
+                let row = try encoder.encode(item)
+                if !bytes.isEmpty { bytes.append(0x2C) } // JSON array separator
+                bytes.append(row)
+                ends.append(bytes.count)
+            }
+            previous = values
+            return bytes
+        }
+    }
+
+    private var gameID: UUID?
+    private var events = Rows<ScoringEventRecord>()
+    private var operations = Rows<HistoryOperation>()
+    private var log = Rows<PlayLogEntry>()
+
+    mutating func encode(_ game: StoredGame) throws -> Data {
+        let encoder = JSONEncoder()
+        guard game.status == .ongoing, let records = game.state.scoringEvents,
+              let journal = game.state.historyJournal, journal.version == 1,
+              game.state.correctionRevisions?.isEmpty != false else {
+            self = Self()
+            return try encoder.encode(game)
+        }
+        if game.id != gameID { self = Self(); gameID = game.id }
+        var shell = game
+        shell.state.scoringEvents = []
+        shell.state.historyJournal?.operations = []
+        shell.state.playLog = []
+        let payload = try encoder.encode(shell)
+        // The default encoder emits compact arrays. Require one unambiguous
+        // placeholder per field. A changed layout falls back to full encoding.
+        func gap(_ key: String) -> Int? {
+            let token = Data("\"\(key)\":[]".utf8)
+            guard let match = payload.range(of: token),
+                  payload.range(of: token, options: .backwards) == match else { return nil }
+            return match.upperBound - 1
+        }
+        guard let eventAt = gap("scoringEvents"), let historyAt = gap("operations"),
+              let logAt = gap("playLog") else { return try encoder.encode(game) }
+        let parts = try [
+            (eventAt, events.encode(records, with: encoder)),
+            (historyAt, operations.encode(journal.operations, with: encoder)),
+            (logAt, log.encode(game.state.playLog, with: encoder))
+        ].sorted { $0.0 < $1.0 }
+        var result = Data(capacity: payload.count + parts.reduce(0) { $0 + $1.1.count })
+        var cursor = payload.startIndex
+        for (offset, rows) in parts {
+            result.append(payload[cursor..<offset])
+            result.append(rows)
+            cursor = offset
+        }
+        result.append(payload[cursor...])
+        return result
+    }
+}
+
 @MainActor
 final class CoreDataRosterStore {
     static let schemaVersion = 8
@@ -62,12 +138,14 @@ final class CoreDataRosterStore {
 
     let resolvedURL: URL?
     private let container: NSPersistentContainer
+    private var livePayload = LiveGamePayload()
+    static let currentModel = makeManagedObjectModel()
     private var context: NSManagedObjectContext { container.viewContext }
 
     init(storeURL: URL?, protectsUpgrade: Bool = true) throws {
         let storeURL = try storeURL.map { protectsUpgrade ? try Self.protectAndMigrate(at: $0) : $0 }
         self.resolvedURL = storeURL
-        let managedObjectModel = Self.makeManagedObjectModel()
+        let managedObjectModel = Self.currentModel
         if let storeURL {
             try FileManager.default.createDirectory(
                 at: storeURL.deletingLastPathComponent(),
@@ -110,26 +188,52 @@ final class CoreDataRosterStore {
     private struct RosterMetadata: Codable {
         let archivedTeams: [Team]
         let recordLinks: [UUID: [BackupIdentityLink]]
+        var seasonBook: SeasonBook?
 
-        static func encode(_ snapshot: RosterSnapshot) throws -> Data {
+        static func encode(_ snapshot: RosterSnapshot, seasonBook: SeasonBook?) throws -> Data {
             var links = [UUID: [BackupIdentityLink]]()
             for record in snapshot.playerGameRecords { links[record.id] = record.backupLinks }
             let encoder = JSONEncoder()
-            if links.isEmpty { return try encoder.encode(snapshot.archivedTeams) }
-            return try encoder.encode(RosterMetadata(archivedTeams: snapshot.archivedTeams, recordLinks: links))
+            if links.isEmpty && seasonBook == nil { return try encoder.encode(snapshot.archivedTeams) }
+            return try encoder.encode(RosterMetadata(archivedTeams: snapshot.archivedTeams, recordLinks: links, seasonBook: seasonBook))
+        }
+
+        static func read(_ data: Data?) throws -> Self {
+            guard let data else { return Self(archivedTeams: [], recordLinks: [:]) }
+            let decoder = JSONDecoder()
+            if let legacy = try? decoder.decode([Team].self, from: data) {
+                return Self(archivedTeams: legacy, recordLinks: [:])
+            }
+            return try decoder.decode(Self.self, from: data)
         }
 
         static func decode(_ data: Data?, records: inout [PlayerGameRecord]) throws -> [Team] {
-            guard let data else { return [] }
-            let decoder = JSONDecoder()
-            if let legacy = try? decoder.decode([Team].self, from: data) { return legacy }
-            let payload = try decoder.decode(Self.self, from: data)
+            let payload = try read(data)
             guard Set(payload.recordLinks.keys).isSubset(of: Set(records.map(\.id))) else {
                 throw LocalDataError.invalid("个人记录对应关系不完整，原数据库已保留。")
             }
             for index in records.indices { records[index].backupLinks = payload.recordLinks[records[index].id] }
             return payload.archivedTeams
         }
+    }
+
+    // An explicit empty book also marks completion of the one-time sidecar migration.
+    // It prevents a restore or deletion from resurrecting an old groups-v1.json.
+    func storedSeasonBook() throws -> SeasonBook? {
+        try RosterMetadata.read(fetch(Entity.metadata).first?.value(forKey: "archivedTeamsData") as? Data).seasonBook
+    }
+
+    func saveSeasonBook(_ next: SeasonBook, replacing expected: SeasonBook?) throws {
+        guard !context.hasChanges, let object = try fetch(Entity.metadata).first else { throw SeasonBook.Problem.stale }
+        context.refresh(object, mergeChanges: false)
+        var payload = try RosterMetadata.read(object.value(forKey: "archivedTeamsData") as? Data)
+        guard payload.seasonBook == expected else { throw SeasonBook.Problem.stale }
+        payload.seasonBook = next
+        let policy = context.mergePolicy
+        context.mergePolicy = NSErrorMergePolicy
+        defer { context.mergePolicy = policy }
+        object.setValue(try JSONEncoder().encode(payload), forKey: "archivedTeamsData")
+        try save()
     }
 
     func loadSnapshot() throws -> RosterSnapshot? {
@@ -222,8 +326,9 @@ final class CoreDataRosterStore {
             withPersistentStoreFrom: source, sourceOptions: nil, ofType: NSSQLiteStoreType)
     }
 
-    func replaceAll(with snapshot: RosterSnapshot) throws {
+    func replaceAll(with snapshot: RosterSnapshot, restoring book: SeasonBook? = nil) throws {
         try LocalBackup.validate(snapshot)
+        let preserved = try book ?? storedSeasonBook()
         var committed = false
         defer { if !committed { context.rollback() } }
         for entityName in [Entity.game, Entity.gameRecord, Entity.player, Entity.team, Entity.season, Entity.metadata] {
@@ -235,7 +340,7 @@ final class CoreDataRosterStore {
         let metadata = NSEntityDescription.insertNewObject(forEntityName: Entity.metadata, into: context)
         metadata.setValue("main", forKey: "id")
         metadata.setValue(snapshot.currentTeamID, forKey: "currentTeamID")
-        metadata.setValue(try RosterMetadata.encode(snapshot), forKey: "archivedTeamsData")
+        metadata.setValue(try RosterMetadata.encode(snapshot, seasonBook: preserved), forKey: "archivedTeamsData")
         metadata.setValue(Int32(Self.schemaVersion), forKey: "schemaVersion")
 
         for (teamIndex, team) in snapshot.teams.enumerated() {
@@ -274,13 +379,21 @@ final class CoreDataRosterStore {
     }
 
     func upsertGame(_ game: StoredGame) throws {
-        let object = try object(withID: game.id, in: Entity.game)
-            ?? NSEntityDescription.insertNewObject(forEntityName: Entity.game, into: context)
-        try apply(game, to: object)
-        try save()
+        do {
+            let payload = try livePayload.encode(game)
+            let object = try object(withID: game.id, in: Entity.game)
+                ?? NSEntityDescription.insertNewObject(forEntityName: Entity.game, into: context)
+            try apply(game, to: object, payload: payload)
+            try save()
+        } catch {
+            livePayload = LiveGamePayload()
+            context.rollback()
+            throw error
+        }
     }
 
     func deleteGame(id: UUID) throws {
+        livePayload = LiveGamePayload()
         if let game = try object(withID: id, in: Entity.game) {
             context.delete(game)
         }
@@ -380,16 +493,17 @@ final class CoreDataRosterStore {
     }
 
     private func insertGame(_ game: StoredGame) throws {
+        livePayload = LiveGamePayload()
         let object = NSEntityDescription.insertNewObject(forEntityName: Entity.game, into: context)
         try apply(game, to: object)
     }
 
-    private func apply(_ game: StoredGame, to object: NSManagedObject) throws {
+    private func apply(_ game: StoredGame, to object: NSManagedObject, payload: Data? = nil) throws {
         // Mark the payload semantics in the same transaction so older clients cannot erase new fields.
         if let metadata = try fetch(Entity.metadata).first {
             metadata.setValue(Int32(Self.schemaVersion), forKey: "schemaVersion")
         }
-        let encoded = try JSONEncoder().encode(game)
+        let encoded = try payload ?? JSONEncoder().encode(game)
         object.setValue(game.id, forKey: "id")
         object.setValue(game.updatedAt, forKey: "updatedAt")
         object.setValue(Int16(game.status.rawValue), forKey: "status")
@@ -723,10 +837,11 @@ extension CoreDataRosterStore {
     /// Re-read the store without cached objects and fail on conflicts instead of overwriting them.
     func mergeGames(_ games: [StoredGame], updates: [StoredGame], teams: [Team], opponents: [Team],
                     players: [UUID: [Player]], seasons: [Season], records: [PlayerGameRecord],
-                    into original: RosterSnapshot) throws -> RosterSnapshot {
+                    into original: RosterSnapshot, relations: SeasonMergePlan) throws -> RosterSnapshot {
         guard !context.hasChanges else { throw LocalDataError.invalid("本机尚有未保存资料，请重新预览。") }
         context.reset()
-        guard let current = try loadSnapshot(), current.hasSameContents(as: original) else {
+        guard let current = try loadSnapshot(), current.hasSameContents(as: original),
+              try (storedSeasonBook() ?? SeasonBook()) == relations.before else {
             throw LocalDataError.invalid("本机资料已变化，请重新预览。")
         }
         let replacements = Dictionary(uniqueKeysWithValues: updates.map { ($0.id, $0) })
@@ -780,11 +895,11 @@ extension CoreDataRosterStore {
             object.setValue(Int32(original.seasons.count + index), forKey: "sortOrder")
         }
         for record in records { insertGameRecord(record) }
-        if records.contains(where: { $0.backupLinks != nil }) {
+        if relations.changed || records.contains(where: { $0.backupLinks != nil }) {
             guard let metadata = try fetch(Entity.metadata).first else {
                 throw LocalDataError.invalid("个人记录对应关系无法保存，已停止导入。")
             }
-            metadata.setValue(try RosterMetadata.encode(merged), forKey: "archivedTeamsData")
+            metadata.setValue(try RosterMetadata.encode(merged, seasonBook: relations.after), forKey: "archivedTeamsData")
         }
         for game in games { try insertGame(game) }
         for revision in updates {
@@ -794,7 +909,8 @@ extension CoreDataRosterStore {
             try apply(revision, to: object)
         }
         context.processPendingChanges()
-        guard let staged = try loadSnapshot(), staged.hasSameContents(as: merged) else {
+        guard let staged = try loadSnapshot(), staged.hasSameContents(as: merged),
+              try (storedSeasonBook() ?? SeasonBook()) == relations.after else {
             throw LocalDataError.invalid("合并资料校验失败，未修改本机数据。")
         }
         try save()

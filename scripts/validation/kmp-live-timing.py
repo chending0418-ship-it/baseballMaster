@@ -2,12 +2,19 @@
 """Compare on-disk scoring in two Release simulator apps. No private games or existing devices.
 
     python3 scripts/validation/kmp-live-timing.py --baseline d05ccb4
+    python3 scripts/validation/kmp-live-timing.py --kmp-pair --baseline 54ecd95 --build-only
+    python3 scripts/validation/kmp-live-timing.py --baseline 54ecd95 --build-only \
+        --overlay BaseballMaster/PersistenceController.swift --overlay BaseballMaster/UpgradeProtection.swift
+    python3 scripts/validation/kmp-live-timing.py --built <output-directory> --model phone
+    python3 scripts/validation/kmp-live-timing.py --built <output-directory> --model phone --candidate-first
 
 Use --compare-with <old timing directory> to re-run both archived applications
 alongside current HEAD on each device. This requires an identical probe and Xcode.
 The source trees are git archives kept in ignored output. Only XCTest sources in
 those copies are replaced. The regular post-integration Xcode phase loads the current
 shared rule from the repository root, so HEAD must have the same engine as the working tree.
+With --overlay, both app targets start from the pinned KMP baseline. Copy only the named
+Swift sources into the second export. Unrelated in-progress changes stay out of both builds.
 """
 import argparse
 from hashlib import sha256
@@ -42,7 +49,7 @@ def run(cmd, log):
     return log.read_text(errors="replace")
 
 
-def build(out, label, commit):
+def build(out, label, commit, *, live_expected=None, overlay=(), overlay_root=ROOT):
     path = out / label
     path.mkdir()
     source = path / "source"
@@ -57,6 +64,16 @@ def build(out, label, commit):
         subprocess.run(["tar", "-x", "-C", source], stdin=archive.stdout, check=True)
         if archive.wait():
             raise RuntimeError("Cannot export application sources")
+    changes = {}
+    for relative in overlay:
+        target = source / relative
+        if (not Path(relative).parts or Path(relative).is_absolute() or ".." in Path(relative).parts
+                or Path(relative).parts[0] != "BaseballMaster" or target.suffix != ".swift"
+                or not target.is_file() or not target.resolve().is_relative_to(source.resolve())):
+            raise ValueError(f"Expected a tracked application Swift source, got {relative}")
+        data = (overlay_root / relative).read_bytes()
+        target.write_bytes(data)
+        changes[relative] = sha256(data).hexdigest()
     # Skip compiling the extensive suite twice, retaining the original target and host.
     for swift in (source / "BaseballMasterTests").rglob("*.swift"):
         swift.write_text("")
@@ -69,9 +86,10 @@ def build(out, label, commit):
     manifest, = products.glob("BaseballMaster_iphonesimulator*.xctestrun")
     binary = (products / "Release-iphonesimulator/BaseballMaster.app/BaseballMaster").read_bytes()
     live = b"ScoringKitLiveScoring" in binary
-    if live != (label == "after"):
+    if live != (label == "after" if live_expected is None else live_expected):
         raise RuntimeError("Unexpected engine in benchmark app")
-    return dict(commit=commit, sha256=sha256(binary).hexdigest(), live=live, manifest=str(manifest.relative_to(out)))
+    return dict(commit=commit, sha256=sha256(binary).hexdigest(), live=live,
+                overlay=changes, manifest=str(manifest.relative_to(out)))
 
 
 def stats(ns):
@@ -99,6 +117,9 @@ def labels(binaries):
 def validate_inputs(out, binaries):
     if sha256(PROBE.read_bytes()).hexdigest() != binaries["probe"]:
         raise RuntimeError("The timing probe changed. Rebuild both applications.")
+    if binaries.get("kmp_pair") and checked(["xcodebuild", "-version"]) != binaries["xcode"]:
+        raise RuntimeError("Use the Xcode version that built the KMP pair.")
+    frameworks = set()
     for label in labels(binaries):
         info = binaries[label]
         manifest = (out / info["manifest"]).resolve(strict=True)
@@ -106,9 +127,21 @@ def validate_inputs(out, binaries):
         if manifest.parent != products or manifest.suffix != ".xctestrun":
             raise RuntimeError(f"Unexpected {label} test manifest")
         binary = (products / "Release-iphonesimulator/BaseballMaster.app/BaseballMaster").read_bytes()
-        expected = label == "after" or (label == "before" and "legacy" in binaries)
+        expected = label == "after" or (label == "before" and ("legacy" in binaries or binaries.get("kmp_pair", False)))
         if sha256(binary).hexdigest() != info["sha256"] or (b"ScoringKitLiveScoring" in binary) != expected:
             raise RuntimeError(f"Unexpected {label} scoring binary")
+        if binaries.get("kmp_pair"):
+            kit = products / "Release-iphonesimulator/ScoringKit.framework/ScoringKit"
+            frameworks.add(sha256(kit.read_bytes()).hexdigest())
+            source = out / label / "source"
+            if ((info["overlay"] and info["commit"] != binaries["before"]["commit"]) or not info["live"]
+                    or (source / "BaseballMasterTests/GameStoreTests.swift").read_bytes() != PROBE.read_bytes()):
+                raise RuntimeError(f"Unexpected {label} KMP comparison inputs")
+            for relative, digest in info["overlay"].items():
+                if sha256((source / relative).read_bytes()).hexdigest() != digest:
+                    raise RuntimeError(f"Changed archived source: {relative}")
+    if binaries.get("kmp_pair") and len(frameworks) != 1:
+        raise RuntimeError("The KMP pair did not use identical ScoringKit builds.")
 
 
 def measure(out, model, binaries, order):
@@ -156,6 +189,12 @@ def measure(out, model, binaries, order):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", default="d05ccb4")
+    parser.add_argument("--kmp-pair", action="store_true",
+                        help="Compare a committed KMP baseline with KMP HEAD using the same ScoringKit")
+    parser.add_argument("--overlay", action="append", default=[], metavar="BaseballMaster/File.swift",
+                        help="Build a KMP pair with this application file overlaid on the candidate. Repeat as needed.")
+    parser.add_argument("--overlay-root", type=Path, default=ROOT,
+                        help="Use an isolated copy of the application files for --overlay")
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("--compare-with", type=Path, help="Compare the original, prior KMP and current applications")
     parser.add_argument("--built", type=Path, help="Reuse a previously prepared timing directory")
@@ -163,23 +202,40 @@ def main():
                         help="Counterbalance a previous ABBA measurement with BAAB")
     parser.add_argument("--model", choices=list(MODELS), action="append")
     args = parser.parse_args()
+    if args.overlay and (args.compare_with or args.built):
+        parser.error("--overlay prepares a new pair from --baseline")
+    if args.kmp_pair and (args.compare_with or args.built or args.overlay):
+        parser.error("--kmp-pair compares --baseline and HEAD without overlays or archived builds")
     if args.built:
         out = args.built.resolve(strict=True)
         binaries = json.loads((out / "inputs.json").read_text())
     else:
-        subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", "BaseballMaster", "BaseballMaster.xcodeproj",
-                        "scripts/kmp/build-live-ios.sh", "shared/scoring-engine/src/commonMain"], check=True, cwd=ROOT)
+        reference = args.baseline if args.overlay else "HEAD"
+        reference = checked(["git", "rev-parse", "--verify", "--end-of-options", reference + "^{commit}"])
+        checked_sources = ["scripts/kmp/build-live-ios.sh", "shared/scoring-engine/build.gradle.kts",
+                           "shared/scoring-engine/src/commonMain", "shared/scoring-engine/src/iosMain"]
+        if args.kmp_pair:
+            baseline = checked(["git", "rev-parse", "--verify", "--end-of-options", args.baseline + "^{commit}"])
+            subprocess.run(["git", "diff", "--exit-code", baseline, reference, "--", *checked_sources],
+                           check=True, cwd=ROOT)
+        if not args.overlay:
+            checked_sources.extend(["BaseballMaster", "BaseballMaster.xcodeproj"])
+        subprocess.run(["git", "diff", "--exit-code", reference, "--", *checked_sources], check=True, cwd=ROOT)
         out = ROOT / "output/kmp-live" / ("timing-" + uuid4().hex[:8])
         out.mkdir(parents=True)
         binaries = {"probe": sha256(PROBE.read_bytes()).hexdigest(), "xcode": checked(["xcodebuild", "-version"])}
-        revisions = [("after", "HEAD")]
+        revisions = [("after", reference)]
+        if args.overlay or args.kmp_pair:
+            binaries["kmp_pair"] = True
         if args.compare_with:
             import_pair(out, args.compare_with.resolve(strict=True), binaries)
         else:
             revisions.insert(0, ("before", args.baseline))
         for label, ref in revisions:
             commit = checked(["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"])
-            binaries[label] = build(out, label, commit)
+            binaries[label] = build(out, label, commit, live_expected=True if binaries.get("kmp_pair") else None,
+                                    overlay=args.overlay if label == "after" else (),
+                                    overlay_root=args.overlay_root.resolve())
         (out / "inputs.json").write_text(json.dumps(binaries, indent=2) + "\n")
     print(out, flush=True)
     validate_inputs(out, binaries)
