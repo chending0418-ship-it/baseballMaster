@@ -119,6 +119,14 @@ class FrozenRuleParityTest {
             assertEquals(game, loaded, "$name $i JSON round trip")
             game = loaded
             compareStep(group, name, i + 1, expected, state(game, "correctionCount" in expected))
+            if (group == "history" && game.historyRevisions.isNotEmpty()) {
+                // A round trip alone cannot catch a stale lineup in the stored journal.
+                val again = History.run(game, game.journal, game.cursor, strict = true, preserveVersion = true)
+                val replayed = assertNotNull(again.game, "$name $i ${again.conflict}")
+                assertEquals(state(game, true), state(replayed, true), "$name $i second replay")
+                assertEquals(game.homePositions, replayed.homePositions)
+                assertEquals(game.awayPositions, replayed.awayPositions)
+            }
         }
     }
 
