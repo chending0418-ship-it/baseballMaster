@@ -3,7 +3,9 @@
 
     python3 scripts/validation/kmp-live-timing.py --baseline d05ccb4
 
-The two source trees are git archives kept in ignored output. Only XCTest sources in
+Use --compare-with <old timing directory> to re-run both archived applications
+alongside current HEAD on each device. This requires an identical probe and Xcode.
+The source trees are git archives kept in ignored output. Only XCTest sources in
 those copies are replaced. The regular post-integration Xcode phase loads the current
 shared rule from the repository root, so HEAD must have the same engine as the working tree.
 """
@@ -45,8 +47,12 @@ def build(out, label, commit):
     path.mkdir()
     source = path / "source"
     source.mkdir()
-    with subprocess.Popen(["git", "archive", commit, "BaseballMaster", "BaseballMaster.xcodeproj",
-                           "BaseballMasterTests", "BaseballMasterUITests", "contracts/fixtures"],
+    sources = ["BaseballMaster", "BaseballMaster.xcodeproj", "BaseballMasterTests",
+               "BaseballMasterUITests", "contracts/fixtures"]
+    for fixtures in ("contracts/statistics-c", "contracts/scoring-ab"):
+        if checked(["git", "ls-tree", "--name-only", commit, "--", fixtures]):
+            sources.append(fixtures)
+    with subprocess.Popen(["git", "archive", commit, *sources],
                           stdout=subprocess.PIPE, cwd=ROOT) as archive:
         subprocess.run(["tar", "-x", "-C", source], stdin=archive.stdout, check=True)
         if archive.wait():
@@ -74,17 +80,34 @@ def stats(ns):
                 max=max(ms), over16ms=sum(v > 16.667 for v in ms))
 
 
+def import_pair(out, previous, binaries):
+    old = json.loads((previous / "inputs.json").read_text())
+    validate_inputs(previous, old)
+    if old["xcode"] != binaries["xcode"] or "legacy" in old:
+        raise RuntimeError("A matching two-build comparison is required")
+    for prior, label in (("before", "legacy"), ("after", "before")):
+        src = previous / old[prior]["manifest"]
+        dst = out / label / "DerivedData/Build/Products"
+        shutil.copytree(src.parent, dst, symlinks=True)
+        binaries[label] = dict(old[prior], manifest=str((dst / src.name).relative_to(out)))
+
+
+def labels(binaries):
+    return ("legacy", "before", "after") if "legacy" in binaries else ("before", "after")
+
+
 def validate_inputs(out, binaries):
     if sha256(PROBE.read_bytes()).hexdigest() != binaries["probe"]:
         raise RuntimeError("The timing probe changed. Rebuild both applications.")
-    for label in ("before", "after"):
+    for label in labels(binaries):
         info = binaries[label]
         manifest = (out / info["manifest"]).resolve(strict=True)
         products = (out / label / "DerivedData/Build/Products").resolve(strict=True)
         if manifest.parent != products or manifest.suffix != ".xctestrun":
             raise RuntimeError(f"Unexpected {label} test manifest")
         binary = (products / "Release-iphonesimulator/BaseballMaster.app/BaseballMaster").read_bytes()
-        if sha256(binary).hexdigest() != info["sha256"] or (b"ScoringKitLiveScoring" in binary) != (label == "after"):
+        expected = label == "after" or (label == "before" and "legacy" in binaries)
+        if sha256(binary).hexdigest() != info["sha256"] or (b"ScoringKitLiveScoring" in binary) != expected:
             raise RuntimeError(f"Unexpected {label} scoring binary")
 
 
@@ -123,7 +146,7 @@ def measure(out, model, binaries, order):
     metrics = {}
     for key in samples[0]["nanoseconds"]:
         metrics[key] = {label: stats([n for s in samples if s["label"] == label for n in s["nanoseconds"][key]])
-                        for label in ("before", "after")}
+                        for label in labels(binaries)}
     result = dict(model=MODELS[model], runtime="26.2", units="milliseconds", order=order,
                   metrics=metrics, raw=samples, inputs=binaries)
     (dest / "timings.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -134,6 +157,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", default="d05ccb4")
     parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--compare-with", type=Path, help="Compare the original, prior KMP and current applications")
     parser.add_argument("--built", type=Path, help="Reuse a previously prepared timing directory")
     parser.add_argument("--candidate-first", action="store_true",
                         help="Counterbalance a previous ABBA measurement with BAAB")
@@ -148,15 +172,24 @@ def main():
         out = ROOT / "output/kmp-live" / ("timing-" + uuid4().hex[:8])
         out.mkdir(parents=True)
         binaries = {"probe": sha256(PROBE.read_bytes()).hexdigest(), "xcode": checked(["xcodebuild", "-version"])}
-        for label, ref in [("before", args.baseline), ("after", "HEAD")]:
+        revisions = [("after", "HEAD")]
+        if args.compare_with:
+            import_pair(out, args.compare_with.resolve(strict=True), binaries)
+        else:
+            revisions.insert(0, ("before", args.baseline))
+        for label, ref in revisions:
             commit = checked(["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"])
             binaries[label] = build(out, label, commit)
         (out / "inputs.json").write_text(json.dumps(binaries, indent=2) + "\n")
     print(out, flush=True)
     validate_inputs(out, binaries)
     if not args.build_only:
+        order = CANDIDATE_FIRST if args.candidate_first else ORDER
+        if "legacy" in binaries:
+            first = ("after", "legacy", "before") if args.candidate_first else ("before", "legacy", "after")
+            order = first + tuple(reversed(first))
         for model in args.model or MODELS:
-            measure(out, model, binaries, CANDIDATE_FIRST if args.candidate_first else ORDER)
+            measure(out, model, binaries, order)
 
 
 if __name__ == "__main__":
