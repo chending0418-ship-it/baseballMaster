@@ -658,8 +658,13 @@ final class BaseballMasterUITests: XCTestCase {
         }
         tap("open-box-score")
         verifyResults()
-        if app.buttons["workbench-all-appearances"].exists {
-            tap("workbench-all-appearances")
+        if app.frame.width >= 740 {
+            // The card also exposes its own identifier on iPadOS.
+            let all = app.buttons.matching(NSPredicate(format:
+                "identifier == 'workbench-all-appearances' OR label == '全部'")).firstMatch
+            for _ in 0..<4 where !all.isHittable { app.swipeUp() }
+            XCTAssertTrue(all.isHittable, app.debugDescription)
+            all.tap()
             verifyResults()
         }
         tap("reset-practice-inning")

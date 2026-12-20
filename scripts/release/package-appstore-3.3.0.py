@@ -1,4 +1,4 @@
-"""Package the checked, original iOS 3.3.0 simulator screenshots, text and synthetic review sample."""
+"""Validate the 3.3.0 (2) artwork, editorial placements, review text and synthetic sample."""
 from pathlib import Path
 import hashlib
 import json
@@ -12,8 +12,10 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "ios/docs/releases/3.3.0"
 OUT = ROOT / "output/releases/3.3.0"
 UI = ROOT / "output/validation/3.3.0/season-handoff"
-SCENES = {"loaded": "01-live-scoring", "tournament": "02-tournament", "cup": "03-opponent",
-          "player": "04-player", "home-list": "05-matches", "pdf": "06-report"}
+ART = OUT / "proof/artwork-build2"
+DEVICES = {"iPhone-6.3": (1206, 2622), "iPad-13": (2064, 2752), "iPhone-6.9": (1320, 2868)}
+PLACEMENTS = {"标题": [(3840, 1646), (5244, 2950)],
+              "搜索结果": [(3840, 2560), (1920, 1280), (5244, 2950)]}
 
 
 def sha(file):
@@ -34,40 +36,49 @@ def package(stage):
         size = len(text.encode()) if key.startswith("keywords") else len(text)
         require(0 < size <= limit, key)
         shutil.copyfile(source, stage / source.name)
-    for name in ("APPSTORE-填写清单.md", "PRIVACY-REVIEW.md", "Build1-归档与分发.md", "截图索引.md"):
+    for name in ("APPSTORE-填写清单.md", "PRIVACY-REVIEW.md", "Build2-归档与分发.md", "截图索引.md"):
         shutil.copyfile(DOCS / name, stage / name)
     sample = UI / "apple.bmbackup"
     # Only the exact, reviewed synthetic SeasonBackupTests fixture may be attached.
     require(sha(sample) == "189c67326428f3988cb5931a1558b9a068e394847af2c02d67e0ff02bea22f4a", "Unexpected demo")
     with zipfile.ZipFile(stage / "ReviewDemo.zip", "w", zipfile.ZIP_DEFLATED) as demo:
         demo.write(sample, "WinterCup.bmbackup")
-    fingerprints = set()
-    for device, folder, size in (("iphone", "iPhone-6.9", (1320, 2868)), ("ipad", "iPad-13", (2064, 2752))):
-        stats = UI / "ui" if device == "iphone" else OUT / "proof/stats"
-        log = json.loads((stats / (device + ".json")).read_text())
-        dest = stage / "screenshots" / folder
-        dest.mkdir(parents=True)
-        for name, label in SCENES.items():
-            if name == "loaded":
-                png = OUT / "proof/desk/screens" / (device[1:] + "-loaded.png")
-            else:
-                png = stats / "screens" / f"{device}-{name}.png"
-                require(sha(png) == log["screens"][name]["sha256"], png)
-            data = png.read_bytes()
-            require(data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == size, png)
-            require(data[24:26] == bytes([8, 2]) and b"tRNS" not in data, png)
-            fingerprints.add(sha(png))
-            shutil.copyfile(png, dest / (label + ".png"))
-    require(len(fingerprints) == 12, "Duplicate image")
+    manifest = json.loads((ART / "manifest.json").read_text())
+    for name, expected in manifest["sources"].items():
+        require(sha(ROOT / name) == expected, name)
+    entries = {f["relative"]: f for f in manifest["files"]}
+    require(len(entries) == 23 and len({f["sha256"] for f in entries.values()}) == 23, "Artwork count")
+    def copy_image(file, size, editorial):
+        relative = file.relative_to(ART)
+        info = entries.pop(relative.as_posix())
+        require(sha(file) == info["sha256"] and len(info["bounds"]) in (4, 6), file)
+        require(bool(info.get("safe")) == editorial, file)
+        data = file.read_bytes()
+        require(data.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II", data[16:24]) == size, file)
+        require(data[24:26] == bytes([8, 2]) and b"iCCP" in data, file)
+        require(info["sha256"] not in manifest["sources"].values(), "Unframed screenshot")
+        (stage / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(file, stage / relative)
+
+    for device, size in DEVICES.items():
+        images = sorted((ART / "screenshots" / device).glob("*.png"))
+        require([p.name[:3] for p in images] == [f"{n:02}-" for n in range(1, 7)], device)
+        for file in images:
+            copy_image(file, size, False)
+    for slot, sizes in PLACEMENTS.items():
+        for w, h in sizes:
+            prefix = "header" if slot == "标题" else "search"
+            copy_image(ART / "creative" / slot / f"{prefix}-{w}x{h}.png", (w, h), True)
+    require(not entries, "Unvalidated artwork")
     files = sorted(f for f in stage.rglob("*") if f.is_file())
     (stage / "SHA256SUMS.txt").write_text("".join(f"{sha(f)}  {f.relative_to(stage)}\n" for f in files))
 
 
 if __name__ == "__main__":
-    app = OUT / "build1/BaseballMaster-3.3.0-build1.xcarchive/Products/Applications/BaseballMaster.app"
+    app = OUT / "build2/BaseballMaster-3.3.0-build2.xcarchive/Products/Applications/BaseballMaster.app"
     info = plistlib.loads((app / "Info.plist").read_bytes())
-    require((info["CFBundleShortVersionString"], info["CFBundleVersion"]) == ("3.3.0", "1"), "Archive")
-    require(sha(app / "BaseballMaster") in (DOCS / "Build1-归档与分发.md").read_text(), "Wrong binary")
+    require((info["CFBundleShortVersionString"], info["CFBundleVersion"]) == ("3.3.0", "2"), "Archive")
+    require(sha(app / "BaseballMaster") in (DOCS / "Build2-归档与分发.md").read_text(), "Wrong binary")
     archive = OUT / "BaseballMaster-3.3.0-AppStore.zip"
     require(not archive.exists() and not (OUT / "AppStore").exists(), "Existing delivery, choose a clean directory")
     with tempfile.TemporaryDirectory(dir=OUT) as t:
