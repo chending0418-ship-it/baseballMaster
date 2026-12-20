@@ -150,15 +150,14 @@ class Android:
 
 
 @contextmanager
-def emulator(out, apks):
+def emulator(out, apks, model="pixel_5", system="system-images;android-31;default;arm64-v8a"):
     sdk = Path(os.environ["ANDROID_HOME"])
     manager = sorted((sdk / "cmdline-tools").glob("*/bin/avdmanager"))[-1]
     port = emulator_port()
     name = "bm-handoff-" + uuid4().hex[:10]
     with TemporaryDirectory(prefix="avd-", dir=out) as home, (out / f"avd-{port}.log").open("w") as log:
         env = dict(os.environ, ANDROID_AVD_HOME=home)
-        checked([manager, "create", "avd", "-n", name, "-k", "system-images;android-31;default;arm64-v8a",
-                 "-d", "pixel_5"], input="no\n", env=env)
+        checked([manager, "create", "avd", "-n", name, "-k", system, "-d", model], input="no\n", env=env)
         process = subprocess.Popen([sdk / "emulator/emulator", "-avd", name, "-port", str(port),
                                     "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot",
                                     "-memory", "2048", "-cores", "2", "-gpu", "swiftshader"],
