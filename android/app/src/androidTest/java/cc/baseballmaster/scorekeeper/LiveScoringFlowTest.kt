@@ -1,7 +1,10 @@
 package cc.baseballmaster.scorekeeper
 
 import android.content.Intent
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
 import android.os.Debug
+import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -75,6 +78,31 @@ class LiveScoringFlowTest : SamePlayFixture() {
             "bases=${game.bases.map { it != null }} revision=${game.revision} cursor=${game.cursor}")
     }
 
+    // Trace just the physical tap and commit. Accessibility tree traversal can
+    // exhaust ART's method buffer before the scorekeeper receives the tap.
+    private fun tracedWalk(game: Game): Game {
+        val button = find("pitch-ball")
+        assertTrue(button.isEnabled)
+        val point = button.visibleBounds
+        SQLiteDatabase.openDatabase(context.getDatabasePath("baseballmaster.db").path, null,
+            SQLiteDatabase.OPEN_READONLY, { _ -> }).use { reader ->
+            val args = arrayOf(game.id)
+            fun revision() = DatabaseUtils.longForQuery(reader, "SELECT revision FROM games WHERE id = ?", args)
+            assertEquals(game.revision, revision())
+            Debug.startMethodTracing(artifact("walk.trace").absolutePath, 256 * 1024 * 1024)
+            try {
+                assertTrue(device.click(point.centerX(), point.centerY()))
+                val timeout = SystemClock.uptimeMillis() + 30_000
+                while (revision() == game.revision) {
+                    check(SystemClock.uptimeMillis() < timeout) { "未保存第四坏球" }
+                    SystemClock.sleep(15)
+                }
+            } finally { Debug.stopMethodTracing() }
+            assertEquals(game.revision + 1, revision())
+        }
+        return room { db -> GameRepository.decode(requireNotNull(db.dao().game(game.id))) }
+    }
+
     @Test fun scoreWalkUndoRedoAndWildPitch() {
         var game = room { db ->
             check(db.dao().allGames().isEmpty() && db.dao().allTeams().isEmpty())
@@ -106,9 +134,7 @@ class LiveScoringFlowTest : SamePlayFixture() {
         assertTrue(game.bases.all { it != null })
         capture(game, "ready")
 
-        // A short ART trace proves the actual button reaches KMP without production instrumentation.
-        Debug.startMethodTracing(artifact("walk.trace").absolutePath, 32 * 1024 * 1024)
-        val walk = try { confirm(game, "pitch-ball") } finally { Debug.stopMethodTracing() }
+        val walk = tracedWalk(game)
         assertEquals(game.totalPitches + 1, walk.totalPitches)
         assertEquals(1, walk.awayRuns)
         assertEquals("BB", walk.entries.last().notation)
