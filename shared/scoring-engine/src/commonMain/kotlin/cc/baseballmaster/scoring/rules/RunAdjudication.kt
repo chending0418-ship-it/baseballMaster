@@ -70,15 +70,16 @@ internal data class RunAdjudication(
                 "请确认各跑者触本垒与第三出局的先后"
             }
             val value = hits.indexOf(play) + 1
+            val overFence = play == Outcome.homeRun && (ruling?.walkOffBases ?: 4) == 4
             val result = LiveScoring.adjudicate(
                 ds.mapIndexed { i, d -> LiveMove(i, d.origin, d.arrivedAt, !needsTiming || d.scoredBeforeThirdOut != false) },
                 cancel || (needsTiming && c.timingRunCounts == false), ruling?.appealOrigin ?: -1, g.remainingRuns,
                 if (walkOffPossible) win else 0, value,
                 (c.decisions ?: ds).firstOrNull { it.origin == 0 }?.arrivedAt ?: value,
-                play == Outcome.homeRun && (ruling?.walkOffBases ?: 4) == 4,
+                overFence,
             )
             val walkOffBases = result.walkOffBases.takeIf { it > 0 }
-            if (walkOffBases == 4) {
+            if (walkOffBases != null && overFence) {
                 require(result.valid.size == ds.size) { "越墙本垒打请核对所有跑者合法踏垒" }
             } else if (walkOffBases != null) {
                 require(ruling?.walkOffBases == null || ruling.walkOffBases in 1..3) { "请核对再见安打垒数" }

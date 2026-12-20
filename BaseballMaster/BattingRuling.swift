@@ -309,18 +309,19 @@ struct BattingRuling {
         // An advantageous appeal replaces the effective third out. It does
         // not add an out to the pitcher or create a fourth out on the board.
         let canWalkOff = call != .interferenceAward && (!legacyReplay || input != nil)
+        let overFence = outcome == .homeRun && (facts.walkOffBases ?? 4) == 4
         let settlement = ScoreRules.adjudicate(
             adjudicated, timing: needsTiming, cancel: cancel, appeal: facts.appealOrigin, remaining: remainingRuns,
             winning: canWalkOff ? Self.winningRunNumber(game: game) : nil, hit: hitValue,
             reached: initial.first { $0.origin == .batter }?.arrivalNumber,
-            fence: outcome == .homeRun && (facts.walkOffBases ?? 4) == 4
+            fence: overFence
         )
         if outcome == .sacrificeFly, call != .interferenceAward, !legacyReplay || input != nil {
             try require(settlement.validCount > 0, "牺牲高飞需要实际有效的得分。")
         }
         var result = outcome
         if let bases = settlement.walkOffBases {
-            if bases == 4 { try require(settlement.validCount == final.count, "越墙本垒打请核对所有跑者合法踏垒。") }
+            if overFence { try require(settlement.validCount == final.count, "越墙本垒打请核对所有跑者合法踏垒。") }
             facts.walkOffBases = bases
             result = [PlayOutcome.single, .double, .triple, .homeRun][bases - 1]
         } else {
