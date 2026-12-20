@@ -592,8 +592,12 @@ internal data class Game(
     val batterIndex
         get() = if (isTop) awayBatterIndex else homeBatterIndex
 
-    val batter
-        get() = battingTeam.players.first { it.id == battingOrder[batterIndex % battingOrder.size] }
+    val batter: Player
+        get() {
+            val order = battingOrder
+            val id = order[batterIndex % order.size]
+            return battingTeam.players.first { it.id == id }
+        }
 
     val fieldingPositions
         get() =
@@ -747,43 +751,7 @@ internal data class Game(
             return
         }
         sharedRosterOrigin?.validate(this)
-        require(appleSourceID == null || Regex("[a-f0-9]{64}").matches(appleSourceID!!)) { "iOS 来源编号无效" }
-        require(home.players.isNotEmpty() && away.players.isNotEmpty() && home.id != away.id)
-        require(
-            home.players.map { it.id }.distinct().size == home.players.size &&
-                away.players.map { it.id }.distinct().size == away.players.size
-        )
-        require(home.players.map { it.id }.intersect(away.players.map { it.id }.toSet()).isEmpty())
-        require(
-            bases.size == 3 &&
-                bases.filterNotNull().distinct().size == bases.filterNotNull().size &&
-                bases.filterNotNull().all { id -> battingTeam.players.any { it.id == id } }
-        )
-        require(balls in 0..3 && strikes in 0..2 && outs in 0..3 && inning >= 1)
-        require(homeRunsByInning.sum() == homeRuns && awayRunsByInning.sum() == awayRuns)
-        for ((team, positions) in listOf(home to homePositions, away to awayPositions)) if (
-            positions != null
-        )
-            require(
-                positions.keys == (1..rules.fielders).toSet() &&
-                    positions.values.distinct().size == rules.fielders &&
-                    positions.values.all { id -> team.players.any { it.id == id } }
-            )
-        require(
-            homeRuns >= 0 &&
-                awayRuns >= 0 &&
-                homeRunsByInning.all { it >= 0 } &&
-                awayRunsByInning.all { it >= 0 }
-        )
-        for ((team, order) in
-            listOf(
-                home to (homeOrder ?: home.players.map { it.id }),
-                away to (awayOrder ?: away.players.map { it.id }),
-            )) require(
-            order.isNotEmpty() &&
-                order.distinct() == order &&
-                order.all { id -> team.players.any { it.id == id } }
-        )
+        validatePlayingState()
     }
 }
 

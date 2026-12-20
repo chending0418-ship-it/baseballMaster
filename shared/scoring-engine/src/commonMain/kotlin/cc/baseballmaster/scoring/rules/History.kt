@@ -103,8 +103,6 @@ internal object History {
             else -> "比赛操作"
         }
 
-    private fun copy(g: Game) = GameJson.decodeFromString<Game>(GameJson.encodeToString(g))
-
     fun draft(input: Game): CorrectionDraft {
         val game = MatchEngine.upgradeLegacy(input)
         val checkpoint = game.checkpoint ?: MatchEngine.checkpoint(game)
@@ -358,7 +356,7 @@ internal object History {
     ): CorrectionPreview {
         var state = GameJson.decodeFromString<Game>(input.checkpoint ?: error("缺少可重放的检查点"))
         val aliases = mutableMapOf<String, String>()
-        val normalized = mutableListOf<RecordedCommand>()
+        val normalized = ArrayList<RecordedCommand>(cursor.coerceIn(0, records.size))
         val committedCommands = if (strict) input.journal.associate { it.id to it.command } else emptyMap()
         val restoredRecords = if (strict) input.historyRevisions.lastOrNull()?.previousRecords
             ?.takeIf { records.take(it.size) == it }?.associateBy { it.id }.orEmpty() else emptyMap()
@@ -386,8 +384,8 @@ internal object History {
                 val journalBatter = state.batter.id
                 val beforeBases = state.bases
                 val beforeTop = state.isTop
-                val beforeDefense = state.fieldingPositions.values.toSet()
-                val oldPitcher = state.pitcher.id
+                val beforeDefense = if (record.additionalErrors.isEmpty()) emptySet() else state.fieldingPositions.values.toSet()
+                val oldPitcher = if (record.command.kind == "pitcher") state.pitcher.id else null
                 val original = record.command
                 val recordsReceiverError = original.decisions.orEmpty().any {
                     it.advancesFromBase && it.runnerDefense is RunnerDefenseCredit.CaughtStealing
@@ -402,7 +400,7 @@ internal object History {
                         records.getOrNull(index + 1)?.command?.adjudication?.previousPlay ==
                             "cancel"
                     )
-                        copy(state)
+                        state.detachedScoringState()
                     else null
                 if (
                     original.kind == "adjudication" &&
@@ -452,8 +450,8 @@ internal object History {
                             d.copy(playerID = state.bases[d.origin - 1]!!, runnerDefense = credit)
                         }
                     }
-                var command = original.copy(decisions = decisions)
-                if (original.kind in listOf("fielder", "position"))
+                var command = if (decisions === original.decisions) original else original.copy(decisions = decisions)
+                if (original.kind == "fielder" || original.kind == "position")
                     command = command.copy(playerID = original.playerID?.let(::participant))
                 if (original.kind == "lineup" && context != null)
                     command = lineups.resolve(record, beforeContext, aliases)
@@ -487,12 +485,13 @@ internal object History {
                 // For v1, charge only changes from the restored position, before Session mutates it.
                 val statsBase = if (command.earnedRunVersion == 1 && state.rules.mode == GameMode.standard)
                     state else journalState
-                val beforeBatter = statsBase.batter.id
-                val beforeFieldTeam = statsBase.fieldingTeam.players.map { it.id }.toSet()
-                val beforeBattingTeam = statsBase.battingTeam.players.map { it.id }.toSet()
+                val ruling = record.statisticsRuling
+                val beforeBatter = if (ruling != null) statsBase.batter.id else journalBatter
+                val beforeFieldTeam = if (ruling != null) statsBase.fieldingTeam.players.map { it.id }.toSet() else emptySet()
+                val beforeBattingTeam = if (ruling != null) statsBase.battingTeam.players.map { it.id }.toSet() else emptySet()
                 val beforeTotalRuns = statsBase.homeRuns + statsBase.awayRuns
                 val beforeRBI = statsBase.batting[beforeBatter]?.runsBattedIn ?: 0
-                val beforePitch = statsBase.pitching.mapValues { it.value.copy() }
+                val beforePitch = if (ruling != null) statsBase.pitching.mapValues { it.value.copy() } else emptyMap()
                 val session = Session(state, command, record.id, validateNewLineupReplacements = newlyAuthored, priorRecords = normalized)
                 state = session.run()
                 if (original.kind == "doubleSwitch") {

@@ -2,22 +2,70 @@ package cc.baseballmaster.scoring.rules
 
 import kotlin.math.min
 
+// The engine replaces immutable histories, orders and sets. Detach every
+// in-place mutable part before running a command, including player snapshots.
+// This avoids a JSON round trip through the entire journal for every pitch.
+internal fun Game.detachedScoringState(): Game = copy(
+    home = home.copy(players = home.players.map { it.copy() }),
+    away = away.copy(players = away.players.map { it.copy() }),
+    batting = batting.mapValuesTo(linkedMapOf()) { it.value.copy() },
+    pitching = pitching.mapValuesTo(linkedMapOf()) { it.value.copy() },
+    fielding = fielding.mapValuesTo(linkedMapOf()) { it.value.copy() },
+    runnerPitcherIDs = runnerPitcherIDs.toMutableMap(),
+    pitcherInnings = pitcherInnings.toMutableMap(),
+)
+
+private val appleSourcePattern = Regex("[a-f0-9]{64}")
+
+// Validate the complete position after each command. A separate set per
+// lineup lets bases, fielders and batting order reuse the same player IDs.
+internal fun Game.validatePlayingState() {
+    require(appleSourceID?.let { appleSourcePattern.matches(it) } != false) { "iOS 来源编号无效" }
+    require(home.players.isNotEmpty() && away.players.isNotEmpty() && home.id != away.id)
+    val homeIDs = HashSet<String>(home.players.size * 2)
+    val awayIDs = HashSet<String>(away.players.size * 2)
+    for (player in home.players) require(homeIDs.add(player.id))
+    for (player in away.players) require(player.id !in homeIDs && awayIDs.add(player.id))
+    require(bases.size == 3)
+    val offense = if (isTop) awayIDs else homeIDs
+    for (i in bases.indices) {
+        val id = bases[i] ?: continue
+        require(id in offense && bases.indexOf(id) == i)
+    }
+    require(balls in 0..3 && strikes in 0..2 && outs in 0..3 && inning >= 1)
+    require(homeRunsByInning.sum() == homeRuns && awayRunsByInning.sum() == awayRuns)
+    require(homeRuns >= 0 && awayRuns >= 0 && homeRunsByInning.all { it >= 0 } && awayRunsByInning.all { it >= 0 })
+    val seen = HashSet<String>(rules.fielders * 2)
+    fun lineup(ids: Set<String>, positions: Map<Int, String>?, order: List<String>?) {
+        if (positions != null) {
+            seen.clear()
+            require(positions.size == rules.fielders)
+            for ((position, id) in positions)
+                require(position in 1..rules.fielders && id in ids && seen.add(id))
+        }
+        // A missing order uses the team's already validated roster.
+        if (order != null) {
+            seen.clear()
+            require(order.isNotEmpty())
+            for (id in order) require(id in ids && seen.add(id))
+        }
+    }
+    lineup(homeIDs, homePositions, homeOrder)
+    lineup(awayIDs, awayPositions, awayOrder)
+}
+
 /** Copy-on-write command processor. No persistence or UI side effects. */
 internal object MatchEngine {
-    private fun clone(game: Game) = GameJson.decodeFromString<Game>(GameJson.encodeToString(game))
-
     internal fun checkpoint(game: Game) =
-        GameJson.encodeToString(
-            clone(game).apply {
-                restorePitcherInningUsage()
-                journal = emptyList()
-                cursor = 0
-                checkpoint = null
-                correctionRevisions = emptyList()
-                historyRevisions = emptyList()
-                correctionBoundary = 0
-            }
-        )
+        GameJson.encodeToString(game.detachedScoringState().apply {
+            restorePitcherInningUsage()
+            journal = emptyList()
+            cursor = 0
+            checkpoint = null
+            correctionRevisions = emptyList()
+            historyRevisions = emptyList()
+            correctionBoundary = 0
+        })
 
     /** A presentation choice; switching modes never removes scoring history or redo. */
     fun changeRecordingMethod(input: Game, method: String, at: Long = input.nextTick()): Game {
@@ -55,7 +103,7 @@ internal object MatchEngine {
                 replay(input, input.journal, input.cursor - 1)
             } else if (cmd.kind == "review" && input.checkpoint != null)
                 replay(input, input.journal, input.cursor)
-            else clone(input)
+            else input.detachedScoringState()
         if (base.rules.recordingMethod != input.rules.recordingMethod) base.keepRecordingMethod(input)
         val result = Session(base, cmd, id, validateNewLineupReplacements = true).run()
         result.journal =
@@ -306,7 +354,7 @@ internal object MatchEngine {
             fresh.revision = input.revision
             fresh
         }
-            .getOrElse { clone(input).apply { incompletePrefix = true } }
+            .getOrElse { input.detachedScoringState().apply { incompletePrefix = true } }
     }
 }
 

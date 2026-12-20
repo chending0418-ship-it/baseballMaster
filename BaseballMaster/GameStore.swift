@@ -111,22 +111,29 @@ final class GameStore: ObservableObject {
     var historyCancelledActionState: GameState? { undoStack.dropLast().last }
     func remapHistoryUndoIdentities(events: [UUID: UUID], logs: [UUID: UUID], appearances: [UUID: UUID]) {
         guard isHistoryReplay else { return }
+        // Only called at a replay boundary, after the current command and its
+        // statistics have succeeded. Cancellation reads the last snapshot and
+        // its ruling can use the penultimate one. Never trim live scoring undo.
+        if undoStack.count > 2 { undoStack.removeFirst(undoStack.count - 2) }
         for i in undoStack.indices {
-            for j in undoStack[i].playLog.indices { undoStack[i].playLog[j].id = logs[undoStack[i].playLog[j].id] ?? undoStack[i].playLog[j].id }
+            for j in undoStack[i].playLog.indices {
+                if let id = logs[undoStack[i].playLog[j].id] { undoStack[i].playLog[j].id = id }
+            }
             for j in undoStack[i].scoringEvents?.indices ?? 0..<0 {
                 let old = undoStack[i].scoringEvents![j]
-                undoStack[i].scoringEvents?[j].id = events[old.id] ?? old.id
-                if let id = old.logEntryID { undoStack[i].scoringEvents?[j].logEntryID = logs[id] ?? id }
-                if let id = old.plateAppearanceID { undoStack[i].scoringEvents?[j].plateAppearanceID = appearances[id] ?? id }
+                if let id = events[old.id] { undoStack[i].scoringEvents?[j].id = id }
+                if let id = old.logEntryID.flatMap({ logs[$0] }) { undoStack[i].scoringEvents?[j].logEntryID = id }
+                if let id = old.plateAppearanceID.flatMap({ appearances[$0] }) { undoStack[i].scoringEvents?[j].plateAppearanceID = id }
             }
+            guard !appearances.isEmpty else { continue }
             for j in undoStack[i].plateAppearances?.indices ?? 0..<0 {
                 let old = undoStack[i].plateAppearances![j]
-                undoStack[i].plateAppearances?[j].id = appearances[old.id] ?? old.id
-                if let id = old.previousSegmentID { undoStack[i].plateAppearances?[j].previousSegmentID = appearances[id] ?? id }
+                if let id = appearances[old.id] { undoStack[i].plateAppearances?[j].id = id }
+                if let id = old.previousSegmentID.flatMap({ appearances[$0] }) { undoStack[i].plateAppearances?[j].previousSegmentID = id }
             }
-            if let id = undoStack[i].currentPlateAppearanceID { undoStack[i].currentPlateAppearanceID = appearances[id] ?? id }
-            if let id = undoStack[i].homeInterruptedAppearanceID { undoStack[i].homeInterruptedAppearanceID = appearances[id] ?? id }
-            if let id = undoStack[i].awayInterruptedAppearanceID { undoStack[i].awayInterruptedAppearanceID = appearances[id] ?? id }
+            if let id = undoStack[i].currentPlateAppearanceID.flatMap({ appearances[$0] }) { undoStack[i].currentPlateAppearanceID = id }
+            if let id = undoStack[i].homeInterruptedAppearanceID.flatMap({ appearances[$0] }) { undoStack[i].homeInterruptedAppearanceID = id }
+            if let id = undoStack[i].awayInterruptedAppearanceID.flatMap({ appearances[$0] }) { undoStack[i].awayInterruptedAppearanceID = id }
         }
     }
     private var redoStack: [GameState] = []

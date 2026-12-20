@@ -3821,6 +3821,36 @@ extension GameStoreTests {
 }
 
 extension GameStoreTests {
+    func testReplayAfterLongAtBatAndCancellationLeavesAllLiveUndoSlotsIntact() throws {
+        let store = freshStore()
+        for _ in 0..<40 { XCTAssertTrue(store.recordPitch(.foul)) }
+        let batter = store.currentBatter
+        XCTAssertTrue(store.applyPlay(.single))
+        let ruling = ViolationAdjudication(ballStatus: .dead, previousPlayDisposition: .cancel,
+            plateAppearanceDisposition: .batterOut,
+            runnerDecisions: [RunnerDecision(player: batter, origin: .batter, destination: .out)],
+            countsAsAtBat: true, isFinalRuling: true)
+        XCTAssertTrue(store.recordViolation(.batterInterference, adjudication: ruling))
+        let draft = try store.makeCorrectionDraft()
+        let full = store.previewCorrection(draft)
+        let compact = store.previewCorrection(draft, captureStates: false)
+        XCTAssertTrue(full.canSave, full.conflict ?? "")
+        XCTAssertTrue(compact.canSave, compact.conflict ?? "")
+        XCTAssertEqual(full.statesBefore.count, 42)
+        XCTAssertTrue(compact.statesBefore.isEmpty)
+        XCTAssertEqual(full.game, compact.game)
+        XCTAssertEqual(full.journal.operations, compact.journal.operations)
+        XCTAssertEqual(full.game.scoringEvents?.map(\.id), store.game.scoringEvents?.map(\.id))
+        XCTAssertEqual(full.game.playLog.map(\.id), store.game.playLog.map(\.id))
+        XCTAssertTrue(full.game.historyScoreEquivalent(to: store.game))
+        for _ in 0..<30 {
+            XCTAssertTrue(store.canUndo)
+            store.undo()
+        }
+        XCTAssertFalse(store.canUndo)
+        XCTAssertEqual(store.game.historyJournal?.operations.count, 12)
+    }
+
     func testHistoryNoEditReplayPreservesScoresStatsAndIDs() throws {
         let store = freshStore()
         store.recordPitch(.ball); store.recordPitch(.calledStrike)
