@@ -5,8 +5,9 @@ struct StatsOverviewView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var searchFocused: Bool
     private let initialTeamID: UUID?
+    private let initialCupID: String?
     private enum Page: Identifiable, Hashable {
-        case filter, cups, links, analysis, player(String)
+        case filter, analysis, player(String)
         var id: Self { self }
     }
     @State private var page: Page?
@@ -18,15 +19,21 @@ struct StatsOverviewView: View {
     @State private var recordsOnly = true
     @ScaledMetric(relativeTo: .body) private var metricWidth = 92
 
-    init(initialTeamID: UUID? = nil) { self.initialTeamID = initialTeamID }
+    init(initialTeamID: UUID? = nil, initialCupID: String? = nil) {
+        self.initialTeamID = initialTeamID
+        self.initialCupID = initialCupID
+    }
 
     var body: some View {
-        SeasonHub(initialTeamID: initialTeamID, access: store.teamSharing, invalidate: {
+        SeasonHub(initialTeamID: initialTeamID, initialCupID: initialCupID, access: store.teamSharing, invalidate: {
             page = nil
             analysis = nil
         }) { scope, save in
             statistics(scope, save: save)
+                .onAppear { store.mainTabSelection.statisticsTeam = scope.query.team }
+                .onChange(of: scope.query.team) { store.mainTabSelection.statisticsTeam = $0 }
         }
+        .task(id: store.sharedCupsRefreshKey) { await store.refreshSharedCups() }
         .navigationTitle("统计")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -50,7 +57,7 @@ struct StatsOverviewView: View {
                     scopeSelection(scope, save: save)
                     GameModeFilter(selection: Binding(get: { modeFilter }, set: { mode in
                         var next = scope.query
-                        next.mode = mode == .standard ? "baseball" : mode?.rawValue
+                        next.chooseMode(mode == .standard ? "baseball" : mode?.rawValue)
                         save(scope.book, next)
                     }))
                     if let count = scope.result.conflictingSources, count > 0 {
@@ -197,8 +204,6 @@ struct StatsOverviewView: View {
                 switch choice {
                 case .filter: SeasonFilterScreen(input: scope.input, catalog: scope.catalog, book: scope.book,
                                                 teamCups: scope.teamCups, save: apply)
-                case .cups: SeasonTournaments(input: scope.input, catalog: scope.catalog, book: scope.book, save: apply)
-                case .links: SeasonLinkScreen(input: scope.input, catalog: scope.catalog, book: scope.book, save: apply)
                 case .analysis:
                     SeasonBreakdown(report: scope.report).toolbar {
                         ToolbarItem(placement: .navigationBarTrailing) {
@@ -247,14 +252,6 @@ struct StatsOverviewView: View {
                         }
                     }.accessibilityIdentifier("stats-team-picker")
                     Spacer()
-                    if scope.input.teams.count > 1 || result.players.count > 1 {
-                        Button("合并统计") { page = .links }.font(.subheadline)
-                            .accessibilityIdentifier("season-links")
-                            .accessibilityHint("把同一支球队或同一名球员的多份记录合在一起统计")
-                    }
-                }
-                Divider()
-                HStack {
                     Picker("年度", selection: Binding(get: { period }, set: { year in
                         var next = filter
                         if year == "custom" { page = .filter; return }
@@ -265,12 +262,9 @@ struct StatsOverviewView: View {
                         ForEach(years) { Text($0.name).tag($0.id) }
                         if period == "custom" { Text(filter.period).tag("custom") }
                     }.accessibilityIdentifier("stats-season-picker")
-                    Spacer()
-                    Button { page = .cups } label: {
-                        Label("赛会管理", systemImage: "trophy")
-                    }.accessibilityIdentifier("season-tournament")
                 }
                 if !scope.teamCups.isEmpty {
+                    Divider()
                     SeasonCupMenu(cups: scope.teamCups, selection: filter.cup) { id in
                         var next = filter
                         next.chooseCup(id)
@@ -283,8 +277,20 @@ struct StatsOverviewView: View {
                         Label("筛选比赛", systemImage: "line.3.horizontal.decrease.circle")
                     }.accessibilityIdentifier("stats-open-game-filter")
                     Spacer()
-                    Text("已选 \(result.selectedIds.count) / \(result.matches.count) 场")
-                        .font(.caption).accessibilityIdentifier("stats-game-scope")
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("已选 \(result.selectedIds.count) / \(result.matches.count) 场")
+                            .accessibilityIdentifier("stats-game-scope")
+                        if !result.excluded.isEmpty {
+                            Text("计入 \(result.ids.count) 场").foregroundStyle(BMTheme.green)
+                                .accessibilityIdentifier("stats-counted-games")
+                        }
+                    }.font(.caption)
+                }
+                if !result.excluded.isEmpty {
+                    Text(result.exclusionSummary + "，暂不计入战绩。")
+                        .font(.footnote).foregroundStyle(BMTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("stats-excluded-reasons")
                 }
                 if filter.selected != nil {
                     Button(result.selectedIds.isEmpty ? "全选当前范围" : "恢复全部比赛") {

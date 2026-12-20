@@ -14,6 +14,7 @@ private struct PlayerEditorContext: Identifiable {
 
 struct TeamRosterView: View {
     @EnvironmentObject private var store: GameStore
+    @State private var showingStatisticsLinks = false
     @State private var editorContext: TeamEditorContext?
     @State private var teamPendingDeletion: Team?
 
@@ -108,6 +109,21 @@ struct TeamRosterView: View {
         }
         .bmScreenBackground()
         .navigationTitle("球队")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("合并统计") { showingStatisticsLinks = true }
+                    .accessibilityIdentifier("season-links")
+                    .accessibilityHint("把同一支球队或同一名球员的多份记录合在一起统计")
+            }
+        }
+        .sheet(isPresented: $showingStatisticsLinks) {
+            NavigationStack {
+                SeasonHub(initialTeamID: store.mainTabSelection.statisticsTeam.flatMap(UUID.init(uuidString:)),
+                          access: store.teamSharing, invalidate: {}) { scope, save in
+                    SeasonLinkScreen(input: scope.input, catalog: scope.catalog, book: scope.book, save: save)
+                }
+            }.tint(BMTheme.green)
+        }
         .alert("球队暂不能删除", isPresented: Binding(get: { store.actionErrorMessage != nil }, set: { if !$0 { store.actionErrorMessage = nil } })) {
             Button("查看比赛／赛程") { store.selectedTab = 0; store.actionErrorMessage = nil }
             Button("知道了", role: .cancel) { store.actionErrorMessage = nil }
@@ -607,6 +623,8 @@ struct NewGameSetupView: View {
     @State private var publicationResult: String?
     @State private var publishAfterLineup = false
     @State private var shareTeamID: UUID?
+    @State private var personalCup: String?
+    @State private var cupOptions: [SeasonCup] = []
     @State private var posterGame: StoredGame?
 
     init(scheduleForLater: Bool = false, configureScheduleNow: Bool = false) {
@@ -1028,6 +1046,20 @@ struct NewGameSetupView: View {
                     BMCard { ShareDestinationPicker(teamID: $shareTeamID) }
                 }
 
+                if !cupOptions.isEmpty {
+                    BMCard {
+                        HStack {
+                            Label("个人赛会", systemImage: "trophy")
+                                .font(.headline).foregroundStyle(BMTheme.navy).layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Picker("个人赛会", selection: $personalCup) {
+                                Text("不加入").tag(String?.none)
+                                ForEach(cupOptions) { cup in Text(cup.name).tag(Optional(cup.id)) }
+                            }.pickerStyle(.menu).tint(BMTheme.green)
+                                .accessibilityIdentifier("new-game-personal-cup")
+                        }.frame(minHeight: 44)
+                    }
+                }
                 Button {
                     if scheduleForLater && !configureScheduleNow {
                         showScheduleConfirmation = true
@@ -1060,6 +1092,8 @@ struct NewGameSetupView: View {
             shareTeamID = store.scheduleTeam(for: id)?.id
         }
         .onAppear {
+            cupOptions = (try? store.loadSeasonBook().cups) ?? []
+            if !cupOptions.contains(where: { $0.id == personalCup }) { personalCup = nil }
             if selectedTeamID == nil || !store.recordableTeams.contains(where: { $0.id == selectedTeamID }) {
                 let currentID = store.currentTeam?.id
                 selectedTeamID = store.scheduleTeamChoices.first(where: { $0.id == currentID })?.id
@@ -1085,7 +1119,7 @@ struct NewGameSetupView: View {
                     scheduledAt: scheduleForLater ? scheduledAt : Date(),
                     playedAt: !scheduleForLater && backfill ? playedAt : nil,
                     startImmediately: !scheduleForLater,
-                    shareTeamID: shareTeamID
+                    shareTeamID: shareTeamID, personalCup: personalCup
                 )
             } else if let opponent = selectedOpponent, let own = selectedTeam {
                 ObservedGameLineupView(
@@ -1096,7 +1130,7 @@ struct NewGameSetupView: View {
                     playedAt: !scheduleForLater && backfill ? playedAt : nil,
                     startImmediately: !scheduleForLater,
                     ourTeamID: own.id,
-                    shareTeamID: shareTeamID,
+                    shareTeamID: shareTeamID, personalCup: personalCup,
                     scheduleVenue: venue, publishTeamSchedule: scheduleForLater && publishAfterLineup && store.scheduleTeam(for: own.id) != nil
                 )
             }
@@ -1144,7 +1178,10 @@ struct NewGameSetupView: View {
                 scheduledAt: scheduledAt, venue: venue
             )
         }
-        if let createdGameID { _ = store.setPostgameUploadTarget(gameID: createdGameID, teamID: shareTeamID) }
+        if let createdGameID {
+            _ = store.setPostgameUploadTarget(gameID: createdGameID, teamID: shareTeamID)
+            store.assignNewGame(createdGameID, toPersonalCup: personalCup)
+        }
         showScheduledCreated = showResult && createdGameID != nil
     }
 
@@ -2284,6 +2321,7 @@ struct ObservedGameLineupView: View {
     let scheduledGameID: UUID?
     let ourTeamID: UUID?
     let shareTeamID: UUID?
+    let personalCup: String?
     let scheduleVenue: String
     let publishTeamSchedule: Bool
     @State private var publicationMessage: String?
@@ -2309,6 +2347,7 @@ struct ObservedGameLineupView: View {
         scheduledGameID: UUID? = nil,
         ourTeamID: UUID? = nil,
         shareTeamID: UUID? = nil,
+        personalCup: String? = nil,
         scheduleVenue: String = "", publishTeamSchedule: Bool = false,
         initialAwayLineup: [LineupAssignment] = [],
         initialHomeLineup: [LineupAssignment] = []
@@ -2321,6 +2360,7 @@ struct ObservedGameLineupView: View {
         self.startImmediately = startImmediately
         self.scheduledGameID = scheduledGameID
         self.shareTeamID = shareTeamID
+        self.personalCup = personalCup
         self.scheduleVenue = scheduleVenue
         self.publishTeamSchedule = publishTeamSchedule
         self.ourTeamID = ourTeamID
@@ -2494,6 +2534,7 @@ struct ObservedGameLineupView: View {
         .onChange(of: createdGameID) { id in
             if let id {
                 _ = store.setPostgameUploadTarget(gameID: id, teamID: shareTeamID)
+                store.assignNewGame(id, toPersonalCup: personalCup)
             }
         }
         .sheet(item: $posterGame) { stored in

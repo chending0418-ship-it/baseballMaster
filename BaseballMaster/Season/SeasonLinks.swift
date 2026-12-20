@@ -13,7 +13,8 @@ struct SeasonLinkScreen: View {
     @State private var invalid = false
     @State private var loading = false
 
-    private var team: String { input.query.team ?? "" }
+    @State private var chosenTeam: String?
+    private var team: String { chosenTeam ?? input.query.team ?? "" }
     private var people: [SeasonClub] {
         var seen = Set<String>()
         let players = input.games.flatMap { $0.players ?? [] }.filter { item in
@@ -43,12 +44,20 @@ struct SeasonLinkScreen: View {
                     Text("球队").tag(false)
                     Text("球员").tag(true)
                 }.pickerStyle(.segmented)
+                if player && catalog.teams.count > 1 {
+                    Picker("球队", selection: Binding(get: { team }, set: {
+                        chosenTeam = $0
+                        source = ""; target = ""; reset()
+                    })) {
+                        ForEach(catalog.teams) { item in Text(item.name).tag(item.id) }
+                    }.accessibilityIdentifier("merge-stats-team")
+                }
                 Text(player ? "同一名球员有两份记录？" : "同一支球队有两份记录？")
                     .font(.headline)
                 Text(player ? "例如，球员换了背号后又建了一份资料。选出「\(catalog.name(team))」里这名球员的两份记录，就能一起看个人数据。" :
                      "例如，球队改名后，新旧队名下都有比赛。把旧队名下的比赛计入新队名，就能一起看战绩。")
                     .font(.subheadline)
-                Text("先预览，确认后才生效。原比赛和名单不变，随时可以解除。")
+                Text("先预览，确认后才在本机生效。原比赛和名单不变，随时可以解除。")
                     .font(.subheadline).foregroundStyle(BMTheme.secondaryText)
                 if available.count < 2 {
                     Text(player ? "当前球队没有其他可选球员。" : "没有其他可选球队。")

@@ -11,6 +11,7 @@ struct SeasonSnapshot: Equatable {
     }
 
     let games: [StoredGame]
+    let sharedCups: [SeasonCup]
     let directory: [SeasonClub]
     let rosters: [UUID: Team]
     let origins: [String: String]
@@ -21,6 +22,7 @@ struct SeasonSnapshot: Equatable {
         // Practice innings live only in store.game. Edits and revoked documents are
         // excluded by the same access gate as the legacy official statistics.
         let shared = store.teamSharing
+        sharedCups = store.sharedSeasonCups
         let coordinator = store.sharedMatches
         let verified = !shared.credentialExpired && !shared.state.requiresRecoveryReview
             && !coordinator.state.requiresRecoveryReview
@@ -66,7 +68,8 @@ struct SeasonSnapshot: Equatable {
         let cups = book.cups.map { SeasonCup(id: $0.id, name: $0.name, members: $0.members.filter(sources.contains)) }
         let links = book.teamLinks.filter { visible.contains($0.key) && visible.contains($0.value) }
         let people = book.playerLinks.filter { visible.contains($0.team) }
-        return SeasonRequest(teams: directory, cups: cups, games: facts, teamLinks: links, playerLinks: people,
+        return SeasonRequest(teams: directory, cups: cups, sharedCups: sharedCups.isEmpty ? nil : sharedCups,
+                             games: facts, teamLinks: links, playerLinks: people,
                              isolateSourceConflicts: true, query: query)
     }
 }

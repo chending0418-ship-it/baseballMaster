@@ -106,6 +106,81 @@ import XCTest
         XCTAssertEqual(store.currentTeam, scoring)
     }
 
+    func testInvalidSharedUpdateCannotPreventReopeningTheLastGoodCopy() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("team.sqlite")
+        let sample = try loaded()
+        var incoming = try XCTUnwrap(sample.games.first(where: { $0.id == SeasonCFixture.uuid("g2") }))
+        incoming.sharedTeamID = incoming.ourTeamID
+        incoming.sharedGameID = UUID()
+        do {
+            let receiving = GameStore(persistenceURL: file)
+            try receiving.installSharedCopy(incoming)
+            var broken = incoming
+            broken.state.awayBattingOrderIDs = []
+            XCTAssertThrowsError(try receiving.installSharedCopy(broken))
+            XCTAssertEqual(receiving.games.first?.state.awayBattingOrderIDs, incoming.state.awayBattingOrderIDs)
+        }
+        let reopened = GameStore(persistenceURL: file)
+        XCTAssertFalse(reopened.requiresDataRecovery)
+        XCTAssertEqual(reopened.games.first?.state.awayBattingOrderIDs, incoming.state.awayBattingOrderIDs)
+    }
+
+    func testManualPicksStayOnlyWithinTheSameStatisticsFiltersOrBulkSelection() {
+        let games = [key("g2")]
+        var query = SeasonQuery(team: key("A"), mode: "baseball", selected: games)
+        query.chooseMode("baseball")
+        query.chooseTeam(key("A"))
+        query.choosePeriod(nil, nil)
+        XCTAssertEqual(query.selected, games)
+        query.chooseMode(nil)
+        XCTAssertNil(query.selected)
+        query.selected = games
+        query.choosePeriod("2026-12-31", "2026-12-31")
+        XCTAssertNil(query.selected)
+        var grouping = SeasonQuery(selected: games)
+        grouping.chooseYear("2027")
+        grouping.chooseMode("baseball")
+        XCTAssertEqual(grouping.selected, games)
+    }
+
+    func testYearSwitchDiscardsManualPicksFromPreviousYear() throws {
+        let store = try loaded()
+        var query = SeasonQuery(team: key("A"), selected: [key("g2")])
+        query.chooseYear("2027")
+        XCTAssertNil(query.selected)
+        let result = try SeasonScope(snapshot: SeasonSnapshot(store), book: SeasonCFixture.book, query: query).result
+        XCTAssertEqual(result.ids, [key("g4")])
+        XCTAssertEqual(result.ties, 1)
+    }
+
+    func testAssignNewGameKeepsOtherGroupsAndDoesNotMoveGamesImplicitly() throws {
+        let store = try loaded()
+        let original = store.games
+        let cup = SeasonCup(id: "new", name: "秋季杯", members: [])
+        var book = SeasonCFixture.book
+        try book.save(cup, visible: [], transfer: false)
+        try store.saveSeasonBook(book, replacing: store.loadSeasonBook(), snapshot: SeasonSnapshot(store))
+        let id = SeasonCFixture.uuid("g2")
+        store.assignNewGame(id, toPersonalCup: nil)
+        XCTAssertEqual(try store.loadSeasonBook(), book)
+        store.assignNewGame(id, toPersonalCup: cup.id)
+        store.assignNewGame(id, toPersonalCup: cup.id)
+        let saved = try store.loadSeasonBook()
+        XCTAssertEqual(saved.cups.last?.members, [key("g2")])
+        XCTAssertEqual(saved.cups.first, book.cups.first)
+        XCTAssertNil(store.actionErrorMessage)
+        store.assignNewGame(SeasonCFixture.uuid("g1"), toPersonalCup: cup.id)
+        XCTAssertNotNil(store.actionErrorMessage)
+        XCTAssertEqual(try store.loadSeasonBook(), saved)
+        store.actionErrorMessage = nil
+        store.assignNewGame(id, toPersonalCup: "removed")
+        XCTAssertNotNil(store.actionErrorMessage)
+        XCTAssertEqual(try store.loadSeasonBook(), saved)
+        XCTAssertEqual(store.games, original)
+    }
+
     func testPreparedScopeFollowsCorrectionsMembershipAndRevocation() throws {
         let store = try loaded()
         var book = SeasonCFixture.book

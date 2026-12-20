@@ -405,6 +405,20 @@ actor TeamServiceClient: TeamDirectoryService {
         guard let response = response as? HTTPURLResponse, (200...299).contains(response.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode
             let code = (try? JSONDecoder().decode(TeamServiceProblem.self, from: data))?.error.code
+            if path.hasSuffix("/cups") {
+                let message: String
+                switch (status, code) {
+                case (401, _): message = "设备授权已失效，请重新授权。"
+                case (403, _): message = "当前角色没有此权限，请刷新球队后重试。"
+                case (404, _) where method == "GET": message = "球队服务暂不支持共享赛会，本机赛会仍可使用。"
+                case (404, _): message = "球队或比赛已变动，请刷新后再选择。"
+                case (_, "cup_game_conflict"): message = "比赛已加入其他赛会，请刷新后重新选择。"
+                case (409, _): message = "赛会已更新，请核对最新内容后重试。"
+                case (400, _), (413, _): message = "请检查赛会名称和所选比赛。"
+                default: message = "暂时无法连接球队赛会，请稍后重试。"
+                }
+                throw TeamServiceError.response(status ?? 503, message)
+            }
             if path == "game-analysis" || path.hasPrefix("game-analysis/") {
                 let message: String
                 switch (status, code) {

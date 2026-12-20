@@ -173,7 +173,7 @@ struct SeasonFilterScreen: View {
                 Text("比赛模式").font(.subheadline.weight(.medium)).foregroundStyle(BMTheme.navy)
                 GameModeFilter(selection: Binding(
                     get: { draft.mode == "baseball" ? .standard : draft.mode.flatMap(GameMode.init(rawValue:)) },
-                    set: { mode in draft.mode = mode == .standard ? "baseball" : mode?.rawValue }))
+                    set: { mode in draft.chooseMode(mode == .standard ? "baseball" : mode?.rawValue) }))
             }
         }
     }
@@ -181,12 +181,12 @@ struct SeasonFilterScreen: View {
     private var calendar: some View {
         VStack {
             DatePicker(period == .day ? "比赛日期" : "开始日期", selection: Binding(get: { date(draft.from) }, set: { value in
-                draft.from = day(value)
-                if period == .day || day(value) > (draft.to ?? "") { draft.to = day(value) }
+                let start = day(value)
+                draft.choosePeriod(start, period == .day ? start : max(start, draft.to ?? ""))
             }), displayedComponents: .date)
             if period == .range {
                 DatePicker("结束日期", selection: Binding(get: { date(draft.to) }, set: { value in
-                    draft.to = day(value)
+                    draft.choosePeriod(draft.from, day(value))
                     }), in: date(draft.from)..., displayedComponents: .date)
             }
         }.environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
@@ -199,20 +199,18 @@ struct SeasonFilterScreen: View {
     }
 
     private func chooseYear(_ year: String) {
-        draft.from = "\(year)-01-01"
-        draft.to = "\(year)-12-31"
+        draft.chooseYear(year)
     }
 
     private func changePeriod(_ choice: Period) {
         let initial = anchor
         period = choice
         switch choice {
-        case .all: draft.from = nil; draft.to = nil
+        case .all: draft.choosePeriod(nil, nil)
         case .year: chooseYear(String(initial.prefix(4)))
-        case .day: draft.from = initial; draft.to = initial
+        case .day: draft.choosePeriod(initial, initial)
         case .range:
-            draft.from = initial
-            draft.to = max(initial, preview?.matches.compactMap(\.date).max() ?? initial)
+            draft.choosePeriod(initial, max(initial, preview?.matches.compactMap(\.date).max() ?? initial))
         }
     }
 
@@ -262,10 +260,10 @@ struct SeasonFilterScreen: View {
 
     private var actions: some View {
         Menu {
-            Button("新建赛会") {
+            Button("新建个人赛会") {
                 editor = SeasonCup(id: UUID().uuidString, name: "", members: preview?.selectedIds ?? [])
             }
-            ForEach(catalog.cups) { cup in
+            ForEach(book.cups) { cup in
                 Button("加入「" + cup.name + "」") {
                     var edited = cup
                     edited.members = Set(cup.members + (preview?.selectedIds ?? [])).sorted()
@@ -273,7 +271,7 @@ struct SeasonFilterScreen: View {
                 }
             }
         } label: {
-            Label("将所选比赛加入赛会", systemImage: "trophy")
+            Label("将所选比赛加入个人赛会", systemImage: "trophy")
                 .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 .background(BMTheme.surface, in: RoundedRectangle(cornerRadius: 10))
         }

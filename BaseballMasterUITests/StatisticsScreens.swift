@@ -6,13 +6,14 @@ import XCTest
 @MainActor final class StatisticsScreens: XCTestCase {
     private let app = XCUIApplication()
 
-    private func launch() throws {
+    private func launch(sharedCup: Bool = false) throws {
         let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
         try XCTSkipUnless(device.hasPrefix("BM-LiveStats-"),
                           "Run scripts/validation/kmp-apple-statistics-live.py on a disposable simulator")
         continueAfterFailure = false
         let fixture = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "season", withExtension: "json"))
         app.launchEnvironment["BM_SEASON_FIXTURE"] = String(decoding: try Data(contentsOf: fixture), as: UTF8.self)
+        if sharedCup { app.launchEnvironment["BM_SHARED_CUP"] = "1" }
         app.launchArguments = ["--season-c-preview", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         require(app.buttons["stats-team-picker"], timeout: 20)
@@ -85,7 +86,8 @@ import XCTest
         tap("2026 年")
         record(1, 1)
         shot("overview")
-        tap("season-tournament")
+        tap("赛会")
+        tap("season-card-跨年杯")
         require(app.staticTexts["赛会对阵"])
         shot("tournament")
         tap("season-use-跨年杯", scroll: true)
@@ -116,17 +118,44 @@ import XCTest
     }
 
     func testTeamCupChoice() throws {
-        try launch()
+        try launch(sharedCup: true)
+        tap("stats-season-picker")
+        tap("2026 年")
+        record(1, 1)
+        tap("stats-open-game-filter")
+        tap("stats-select-game-" + matchID("g2"))
+        tap("stats-apply-game-filter")
+        record(1, 0)
+        tap("stats-season-picker")
+        tap("2027 年")
+        record(0, 0, 1)
+        shot("year-changed")
+        tap("赛会")
+        require(app.buttons["season-card-跨年杯"])
+        shot("tournaments")
+        tap("球队赛会")
+        require(app.buttons["shared-cup-stats-冬季邀请赛"])
+        XCTAssertFalse(app.buttons["shared-cup-create-星野"].exists)
+        shot("shared-tournaments")
+        tap("shared-cup-stats-冬季邀请赛")
+        require(app.staticTexts["1 场进行中，暂不计入战绩。"])
+        record(0, 0)
+        shot("unplayed")
         team("东港")
         record(0, 0)
         XCTAssertFalse(app.buttons["stats-cup-menu"].exists)
-        tap("season-tournament")
+        tap("赛会")
+        tap("个人赛会")
         tap("season-create")
         member("g2")
+        shot("create-personal")
         let field = nameField()
         field.tap()
         field.typeText("2026 Coastal League U12")
         tap("保存")
+        require(app.staticTexts["赛会对阵"])
+        shot("personal-detail")
+        tap("season-use-2026 Coastal League U12", scroll: true)
         // A single game has two equally valid participants. Do not silently guess.
         let opponent = "season-team-" + matchID("B")
         require(app.buttons[opponent])
@@ -151,6 +180,7 @@ import XCTest
         require(app.staticTexts["已选 1 场"])
         tap("season-cancel")
         cupMenu("跨年杯", count: 2)
+        tap("球队")
         tap("season-links")
         require(app.staticTexts["同一支球队有两份记录？"])
         shot("merge-team")
@@ -158,6 +188,7 @@ import XCTest
         require(app.staticTexts["同一名球员有两份记录？"])
         shot("merge-player")
         tap("season-close")
+        tap("统计")
         cupMenu("跨年杯", count: 2)
         tap("stats-cup-menu")
         tap("不限赛会")
@@ -216,8 +247,8 @@ import XCTest
     }
 
     private func verifyAllTeams() {
-        tap("season-tournament")
-        tap("season-all")
+        tap("stats-cup-menu")
+        tap("不限赛会")
         record(2, 1)
         shot("all-games")
         team("飞羽")
@@ -257,7 +288,7 @@ import XCTest
     }
 
     private func verifyTournamentChanges() {
-        tap("season-tournament")
+        tap("赛会")
         tap("season-create")
         require(app.textFields["season-cup-name"])
         XCTAssertFalse(app.buttons["保存"].isEnabled)
@@ -268,8 +299,10 @@ import XCTest
         name.typeText("Coast")
         shot("create")
         tap("保存")
+        tap("season-use-Coast", scroll: true)
         record(1, 0) // Only g2 involves 海鹰.
-        tap("season-tournament")
+        tap("赛会")
+        tap("season-card-Coast")
         tap("season-more-Coast", scroll: true)
         tap("编辑赛会")
         member("g5")
@@ -286,18 +319,21 @@ import XCTest
         tap("保存")
         require(conflict)
         conflict.buttons["确认转入"].tap()
+        tap("season-use-Coast U12", scroll: true)
         record(2, 0)
 
         app.terminate()
         app.launch()
-        require(app.buttons["season-tournament"], timeout: 20)
-        tap("season-tournament")
-        require(app.staticTexts["Coast U12"])
-        XCTAssertFalse(app.staticTexts["Coast"].exists)
+        require(app.buttons["stats-team-picker"], timeout: 20)
+        tap("赛会")
+        require(app.buttons["season-card-Coast U12"])
+        XCTAssertFalse(app.buttons["season-card-Coast"].exists)
+        tap("season-card-跨年杯")
         tap("season-use-跨年杯", scroll: true)
         team("海鹰")
         record(0, 1) // g3 is no longer in 跨年杯.
-        tap("season-tournament")
+        tap("赛会")
+        tap("season-card-Coast U12")
         tap("season-use-Coast U12", scroll: true)
         record(2, 0)
         cupMenu("Coast U12", count: 2)
@@ -309,7 +345,8 @@ import XCTest
         tap("Coast U12")
         record(2, 0)
         shot("reopened")
-        tap("season-tournament")
+        tap("赛会")
+        tap("season-card-Coast U12")
         tap("season-more-Coast U12", scroll: true)
         tap("删除赛会")
         let deletion = app.alerts["删除赛会？"]
@@ -320,14 +357,12 @@ import XCTest
         tap("删除赛会")
         require(deletion)
         deletion.buttons["删除赛会"].tap()
-        record(2, 1)
-        tap("season-tournament")
-        require(app.buttons["season-all"])
-        XCTAssertFalse(app.staticTexts["Coast U12"].exists)
-        tap("season-all")
+        require(app.buttons["season-create"])
+        XCTAssertFalse(app.buttons["season-card-Coast U12"].exists)
+        tap("统计")
         record(2, 1)
         // 海鹰 is selected, but only 青松 is common to these two games.
-        tap("season-tournament")
+        tap("赛会")
         tap("season-create")
         member("g5")
         member("g6")
@@ -335,6 +370,7 @@ import XCTest
         field.tap()
         field.typeText("Lake U12")
         tap("保存")
+        tap("season-use-Lake U12", scroll: true)
         record(1, 1)
         cupMenu("Lake U12", count: 1)
         XCTAssertFalse(app.buttons["跨年杯"].exists)
@@ -347,7 +383,7 @@ import XCTest
         team("东港")
         record(0, 0)
         XCTAssertFalse(app.buttons["stats-cup-menu"].exists)
-        require(app.buttons["season-tournament"])
+        require(app.buttons["赛会"])
         shot("no-team-cups")
         openAllGames()
         tap("全选")
@@ -401,10 +437,10 @@ import XCTest
             app.swipeDown()
         }
         tap("season-add-selected")
-        require(app.buttons["新建赛会"])
+        require(app.buttons["新建个人赛会"])
         require(app.buttons["加入「跨年杯」"])
         shot("home-choice")
-        tap("新建赛会")
+        tap("新建个人赛会")
         require(app.textFields["season-cup-name"])
         tap("取消")
         require(app.staticTexts["已选 2 场"])
@@ -487,8 +523,9 @@ import XCTest
         let fresh = empty.waitForExistence(timeout: 4) || app.buttons["stats-team-picker"].exists ||
             app.descendants(matching: .any)["stats-no-teams"].exists
         func shot(_ name: String) {
-            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            screenshot.name = name
+            Thread.sleep(forTimeInterval: 0.5)
+            let screenshot = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+            screenshot.name = "stats-live-" + name
             screenshot.lifetime = .keepAlways
             add(screenshot)
         }
@@ -521,5 +558,38 @@ import XCTest
         app.buttons["2026 年"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'stats-team-record' AND label BEGINSWITH '2 场比赛'")).firstMatch.waitForExistence(timeout: 5))
         shot("two-games")
+        XCTAssertFalse(app.buttons["stats-cup-menu"].exists)
+        app.buttons["赛会"].firstMatch.tap()
+        let create = app.buttons["season-create"]
+        XCTAssertTrue(create.waitForExistence(timeout: 6))
+        shot("no-tournaments")
+        create.tap()
+        let name = app.textFields["season-cup-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 6))
+        name.tap()
+        name.typeText("Summer Cup")
+        app.buttons["保存"].tap()
+        let stats = app.buttons["season-use-Summer Cup"]
+        XCTAssertTrue(stats.waitForExistence(timeout: 6))
+        XCTAssertFalse(stats.isEnabled)
+        shot("empty-tournament")
+        app.buttons["比赛"].firstMatch.tap()
+        let start = app.buttons["start-new-game"]
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+        start.tap()
+        let choice = app.buttons["new-game-personal-cup"].firstMatch
+        for _ in 0..<7 {
+            if choice.isHittable && choice.frame.maxY < app.frame.maxY - 90 { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(choice.isHittable)
+        choice.tap()
+        let option = app.buttons["Summer Cup"].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 6))
+        option.tap()
+        let selected = NSPredicate(format: "identifier == 'new-game-personal-cup' AND (label CONTAINS 'Summer Cup' OR value == 'Summer Cup')")
+        XCTAssertTrue(app.buttons.matching(selected).firstMatch.waitForExistence(timeout: 5))
+        shot("new-game-cup")
+        app.terminate()
     }
 }

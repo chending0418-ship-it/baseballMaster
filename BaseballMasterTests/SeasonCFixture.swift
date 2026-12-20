@@ -9,6 +9,41 @@ import CryptoKit
         func load() throws -> TeamDirectoryState { value }
         func save(_ state: TeamDirectoryState) throws {}
     }
+    /// Read-only directory for the disposable UI-test simulator. No account or real network is used.
+    private struct CupDirectory: TeamDirectoryService, SharedCupService, MatchService {
+        let list: SharedTeamList
+        let cup: SharedCup?
+        private let unsupported = TeamServiceError.message("只读样例")
+        func enroll(deviceName: String) async throws -> UUID { list.recoveryEpoch }
+        func teams() async throws -> SharedTeamList { list }
+        func detail(teamID: UUID) async throws -> SharedTeamDetail {
+            guard let team = list.teams.first(where: { $0.id == teamID }) else { throw unsupported }
+            let profile = SharedTeamProfile(id: teamID, name: team.name, revision: team.revision,
+                                            shortName: team.name, city: "", players: [])
+            return .init(team: profile, role: team.role, memberID: team.memberID)
+        }
+        func cups(teamID: UUID) async throws -> SharedCupPage {
+            SharedCupPage(teamID: teamID, cups: cup.map { [$0] } ?? [], addableGameIDs: [])
+        }
+        func matchPage(teamID: UUID, cursor: Int) async throws -> SharedMatchPage {
+            // The seed documents are already cached. There are no newer server documents.
+            SharedMatchPage(games: [], cursor: cursor, hasMore: false, recoveryEpoch: list.recoveryEpoch)
+        }
+        func match(teamID: UUID, gameID: UUID) async throws -> SharedMatch { throw unsupported }
+        func matchCommand(path: String, method: String, body: MatchJSON) async throws -> MatchJSON { throw unsupported }
+        func matchDevices(teamID: UUID, gameID: UUID) async throws -> [MatchDevice] { throw unsupported }
+        func matchViewers(teamID: UUID, gameID: UUID) async throws -> MatchViewers { throw unsupported }
+        func updateCup(teamID: UUID, change: SharedCupChange) async throws -> SharedCupPage { throw unsupported }
+        func createTeam(name: String, nickname: String, operationID: UUID, profile: SharedRosterSeed?, recoveryToken: String?) async throws -> SharedTeamMembership { throw unsupported }
+        func preview(token: String) async throws -> SharedInvitationPreview { throw unsupported }
+        func invite(teamID: UUID, role: SharedTeamRole, token: String, operationID: UUID) async throws -> SharedTeamInvitation { throw unsupported }
+        func join(token: String, nickname: String, operationID: UUID) async throws -> SharedTeamMembership { throw unsupported }
+        func invitations(teamID: UUID) async throws -> [SharedTeamInvitation] { throw unsupported }
+        func revoke(teamID: UUID, invitationID: UUID, operationID: UUID) async throws { throw unsupported }
+        func members(teamID: UUID) async throws -> [SharedTeamMember] { throw unsupported }
+        func changeMember(teamID: UUID, member: SharedTeamMember, role: SharedTeamRole, remove: Bool, operationID: UUID) async throws { throw unsupported }
+        func leave(teamID: UUID, operationID: UUID) async throws { throw unsupported }
+    }
     private struct Documents: SharedMatchStorage {
         let value: SharedMatchLocalState
         func load() throws -> SharedMatchLocalState { value }
@@ -28,14 +63,21 @@ import CryptoKit
 
     static func load(_ store: GameStore, data: Data) throws {
         request = try JSONDecoder().decode(SeasonRequest.self, from: data)
+        let preview = ProcessInfo.processInfo.arguments.contains("--season-c-preview")
         func roster(_ id: String, _ appearances: [SeasonAppearance]) -> Team {
             let name = request.teams.first { $0.id == id }!.name
             var seen = Set<String>()
-            let players = appearances.filter { $0.team == id && seen.insert($0.id).inserted }.map { item in
+            var players = appearances.filter { $0.team == id && seen.insert($0.id).inserted }.map { item in
                 var player = Player(id: uuid(item.id), name: item.name, number: Int(item.number) ?? 0,
                                     primaryPosition: item.pitching != nil ? .pitcher : .shortstop)
                 player.jerseyNumbers = [item.number]
                 return player
+            }
+            // The aggregate fixture intentionally has no individual stats for g6.
+            // A synchronized game must still carry a valid lineup across app restarts.
+            if preview && appearances.isEmpty && players.isEmpty {
+                players = [Player(id: uuid("starter-" + id), name: id == "F" ? "陶然" : "方越",
+                                  number: 1, primaryPosition: .pitcher)]
             }
             return Team(id: uuid(id), name: name, shortName: name, city: "", players: players)
         }
@@ -45,6 +87,7 @@ import CryptoKit
         store.opponentTeams = ["B", "C", "G"].map { roster($0, rosterRows) }
         store.archivedTeams = []
         store.playerGameRecords = []
+        let inProgress = preview && ProcessInfo.processInfo.environment["BM_SHARED_CUP"] == "1"
         var games = [StoredGame]()
         var directory = TeamDirectoryState()
         var documents = SharedMatchLocalState()
@@ -55,7 +98,7 @@ import CryptoKit
             var state = GameState(homeTeam: home, awayTeam: away)
             state.awayRunsByInning[0] = game.awayRuns ?? 0
             state.homeRunsByInning[0] = game.homeRuns ?? 0
-            state.isFinal = game.status == "final"
+            state.isFinal = game.status == "final" && !(inProgress && game.id == "g6")
             var events = [ScoringEventRecord]()
             for row in rows {
                 let id = uuid(row.id)
@@ -88,11 +131,11 @@ import CryptoKit
             let item = StoredGame(id: uuid(game.id), createdAt: instant, updatedAt: instant, startedAt: instant,
                 playedAt: instant, playedTimeZoneID: game.zone, seasonID: String(game.date!.prefix(4)),
                 ourTeamID: game.observation ? nil : ours.id, opponentTeamID: opponent.id, isHome: isHome,
-                isSpectator: game.observation, rules: GameRules(), lineup: [], status: .completed, state: state)
+                isSpectator: game.observation, rules: GameRules(), lineup: [], status: state.isFinal ? .completed : .ongoing, state: state)
             if game.access == "confirmed" {
                 directory.teams.append(SharedTeamSummary(id: ours.id, name: ours.name, revision: 1, role: .member, memberID: uuid("member")))
                 documents.matches.append(SharedMatch(id: item.id, teamID: ours.id, serverRevision: game.revision,
-                    writerEpoch: 0, writerDeviceID: uuid("writer"), responsibleMemberID: uuid("member"), updatedAt: 0,
+                    writerEpoch: 0, writerDeviceID: uuid("writer"), responsibleMemberID: uuid("member"), updatedAt: Double(game.actualMs!),
                     deleted: false, digest: "", accessMode: .closed, accessVersion: 0, viewCode: "", liveEnabled: false,
                     liveCode: nil, liveExpiresAt: nil, canWrite: false, writerActive: false, canManageAccess: false,
                     handoff: nil, payload: item, title: nil, status: nil,
@@ -101,9 +144,16 @@ import CryptoKit
         }
         store.games = games
         let service = try TeamServiceClient(baseURL: URL(string: "http://127.0.0.1:1")!)
-        store.teamSharing = TeamSharingStore(service: service, storage: Directory(value: directory))
+        var source: TeamDirectoryService = service
+        if preview {
+            let list = SharedTeamList(teams: directory.teams, recoveryEpoch: uuid("epoch"))
+            let cup = SharedCup(id: uuid("shared-cup"), name: "冬季邀请赛", gameIDs: [uuid("g6")], revision: 1)
+            source = CupDirectory(list: list, cup: inProgress ? cup : nil)
+        }
+        store.teamSharing = TeamSharingStore(service: source, storage: Directory(value: directory))
         store.teamSharing.loadCachedDirectory()
-        store.sharedMatches = SharedMatchCoordinator(store: store, service: service, storage: Documents(value: documents))
+        store.sharedMatches = SharedMatchCoordinator(store: store, service: source as? MatchService ?? service,
+                                                     storage: Documents(value: documents))
         store.selectedTab = 2
     }
 }

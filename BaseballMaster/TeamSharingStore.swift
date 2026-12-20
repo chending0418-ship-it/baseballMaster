@@ -116,8 +116,13 @@ struct TeamDirectoryFile: TeamDirectoryStorage {
 @MainActor
 final class TeamSharingStore: ObservableObject {
     @Published private(set) var state = TeamDirectoryState() {
-        didSet { stateRevision &+= 1 }
+        didSet {
+            stateRevision &+= 1
+            sharedCups.updateAccess(from: oldValue, to: state)
+        }
     }
+    // Team-owned groups never enter TeamDirectoryState, SeasonBook or a personal backup.
+    let sharedCups = SharedCupDirectory()
     private(set) var stateRevision: UInt = 0
     @Published private(set) var isBusy = false
     @Published var errorMessage: String?
@@ -402,6 +407,11 @@ final class TeamSharingStore: ObservableObject {
             }
             report(error); return false
         }
+    }
+    func handleCupAuthenticationFailure(_ error: Error) {
+        // A 404 can mean the server predates the optional cups route. Only an
+        // expired device credential invalidates the entire team directory.
+        if case TeamServiceError.response(401, _) = error { report(error) }
     }
     private func report(_ error: Error) {
         if case TeamServiceError.response(401, _) = error { credentialExpired = true }

@@ -89,15 +89,19 @@ struct SeasonHub<Content: View>: View {
     @State private var stale = false
     @State private var retry = 0
     let invalidate: () -> Void
+    let didSave: (SeasonBook, SeasonBook) -> Void
     let content: (SeasonScope, @escaping (SeasonBook, SeasonQuery) -> Void) -> Content
 
-    init(initialTeamID: UUID?, access: TeamSharingStore, invalidate: @escaping () -> Void,
+    init(initialTeamID: UUID?, initialCupID: String? = nil, access: TeamSharingStore, invalidate: @escaping () -> Void,
+         didSave: @escaping (SeasonBook, SeasonBook) -> Void = { _, _ in },
          @ViewBuilder content: @escaping (SeasonScope, @escaping (SeasonBook, SeasonQuery) -> Void) -> Content) {
         var initial = SeasonQuery(team: initialTeamID?.uuidString.lowercased())
-        initial.chooseYear(MatchYear.current)
+        if let initialCupID { initial.chooseCup(initialCupID) }
+        else { initial.chooseYear(MatchYear.current) }
         _query = State(initialValue: initial)
         self.access = access
         self.invalidate = invalidate
+        self.didSave = didSave
         self.content = content
     }
 
@@ -154,7 +158,8 @@ struct SeasonHub<Content: View>: View {
         do {
             let value = try store.loadSeasonBook()
             if book == nil, query.team == nil { query.team = store.currentTeam?.id.uuidString.lowercased() }
-            if let active = query.cup, !value.cups.contains(where: { $0.id == active }) { query.chooseCup(nil) }
+            if let active = query.cup, !value.cups.contains(where: { $0.id == active }),
+               !store.sharedSeasonCups.contains(where: { $0.id == active }) { query.chooseCup(nil) }
             book = value
             failed = false
         } catch { failed = true }
@@ -167,6 +172,7 @@ struct SeasonHub<Content: View>: View {
                 try store.saveSeasonBook(next, replacing: expected.book, snapshot: expected.snapshot)
                 book = next
                 revision &+= 1
+                didSave(expected.book, next)
             }
             query = filter
         } catch SeasonBook.Problem.stale {
