@@ -132,10 +132,17 @@ import XCTest
         require(app.buttons["跨年杯"])
         require(app.buttons["2026 Coastal League U12"])
         XCTAssertTrue(app.buttons["2026 Coastal League U12"].isSelected)
+        tap("跨年杯")
+        XCTAssertTrue(app.buttons["跨年杯"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(app.buttons["2026 Coastal League U12"].isSelected)
         shot("direct-cups")
         team("飞羽")
         record(0, 1)
-        XCTAssertFalse(app.buttons["stats-cup-all"].exists)
+        // The full suite can leave 飞羽's own Lake U12 in this simulator.
+        // Neither of 海鹰's tournaments may follow the team switch.
+        XCTAssertFalse(app.buttons["2026 Coastal League U12"].exists)
+        XCTAssertFalse(app.buttons["跨年杯"].exists)
+        if app.buttons["stats-cup-all"].exists { XCTAssertTrue(app.buttons["stats-cup-all"].isSelected) }
         tap("stats-open-game-filter")
         require(app.staticTexts["已选 1 场"])
         XCTAssertFalse(app.buttons["2026 Coastal League U12"].exists)
@@ -210,9 +217,12 @@ import XCTest
 
     private func nameField() -> XCUIElement {
         let field = app.textFields["season-cup-name"]
+        let list = app.collectionViews.containing(.textField, identifier: "season-cup-name").firstMatch
         for _ in 0..<3 {
-            if field.isHittable { break }
-            app.swipeDown()
+            // On a tablet the sheet's navigation bar may cover the tap point
+            // even when a sliver of the name field is still hittable.
+            if field.isHittable && (!list.exists || list.frame.contains(field.frame)) { break }
+            if list.exists { list.swipeDown() } else { app.swipeDown() }
         }
         require(field)
         return field

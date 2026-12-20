@@ -1,4 +1,4 @@
-"""Validate the 3.3.0 (2) artwork, editorial placements, review text and synthetic sample."""
+"""Validate the 3.3.0 (3) artwork, editorial placements, review text and synthetic sample."""
 from pathlib import Path
 import hashlib
 import json
@@ -10,9 +10,10 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "ios/docs/releases/3.3.0"
-OUT = ROOT / "output/releases/3.3.0"
+RELEASE = ROOT / "output/releases/3.3.0"
+OUT = RELEASE / "build3"
 UI = ROOT / "output/validation/3.3.0/season-handoff"
-ART = OUT / "proof/artwork-build2"
+ART = RELEASE / "proof/artwork-build3"
 DEVICES = {"iPhone-6.3": (1206, 2622), "iPad-13": (2064, 2752), "iPhone-6.9": (1320, 2868)}
 PLACEMENTS = {"标题": [(3840, 1646), (5244, 2950)],
               "搜索结果": [(3840, 2560), (1920, 1280), (5244, 2950)]}
@@ -36,7 +37,7 @@ def package(stage):
         size = len(text.encode()) if key.startswith("keywords") else len(text)
         require(0 < size <= limit, key)
         shutil.copyfile(source, stage / source.name)
-    for name in ("APPSTORE-填写清单.md", "PRIVACY-REVIEW.md", "Build2-归档与分发.md", "截图索引.md"):
+    for name in ("APPSTORE-填写清单.md", "PRIVACY-REVIEW.md", "Build3-归档与分发.md", "截图索引.md"):
         shutil.copyfile(DOCS / name, stage / name)
     sample = UI / "apple.bmbackup"
     # Only the exact, reviewed synthetic SeasonBackupTests fixture may be attached.
@@ -75,11 +76,11 @@ def package(stage):
 
 
 if __name__ == "__main__":
-    app = OUT / "build2/BaseballMaster-3.3.0-build2.xcarchive/Products/Applications/BaseballMaster.app"
+    app = OUT / "BaseballMaster-3.3.0-build3.xcarchive/Products/Applications/BaseballMaster.app"
     info = plistlib.loads((app / "Info.plist").read_bytes())
-    require((info["CFBundleShortVersionString"], info["CFBundleVersion"]) == ("3.3.0", "2"), "Archive")
-    require(sha(app / "BaseballMaster") in (DOCS / "Build2-归档与分发.md").read_text(), "Wrong binary")
-    archive = OUT / "BaseballMaster-3.3.0-AppStore.zip"
+    require((info["CFBundleShortVersionString"], info["CFBundleVersion"]) == ("3.3.0", "3"), "Archive")
+    require(sha(app / "BaseballMaster") in (DOCS / "Build3-归档与分发.md").read_text(), "Wrong binary")
+    archive = OUT / "BaseballMaster-3.3.0-Build3-AppStore.zip"
     require(not archive.exists() and not (OUT / "AppStore").exists(), "Existing delivery, choose a clean directory")
     with tempfile.TemporaryDirectory(dir=OUT) as t:
         stage = Path(t) / "AppStore"

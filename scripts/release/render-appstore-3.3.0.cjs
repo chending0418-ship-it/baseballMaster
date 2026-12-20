@@ -5,8 +5,11 @@ const root = path.resolve(__dirname, '../..');
 const modules = process.env.CODEX_ARTIFACT_NODE_MODULES || path.join(process.env.HOME, '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules');
 const {chromium} = require(path.join(modules,'playwright')), sharp = require(path.join(modules,'sharp'));
 const release = path.join(root, 'output/releases/3.3.0');
-const out = path.join(release, 'proof/artwork-build2');
+const out = path.join(release, 'proof/artwork-build3');
 const proof = path.join(release, 'proof');
+const teamCups = path.join(proof, 'team-cups-build3');
+const previous = path.join(proof, 'artwork-build2');
+const approved = JSON.parse(fs.readFileSync(path.join(previous,'manifest.json')));
 const image63 = path.join(proof, 'iphone-63');
 const dark = path.join(proof, 'iphone-63-dark');
 const sources = {};
@@ -135,7 +138,16 @@ async function main() {
    }
    const dest=path.join(out,relative);
    fs.mkdirSync(path.dirname(dest),{recursive:true});
-   await sharp(await page.screenshot()).removeAlpha().withIccProfile('srgb').png().toFile(dest);
+   // Only the team statistics images changed. Preserve all other approved PNGs byte for byte.
+   if (relative.endsWith('/03-对手统计.png')) {
+     await sharp(await page.screenshot()).removeAlpha().withIccProfile('srgb').png().toFile(dest);
+   } else {
+     const old=approved.files.find(f=>f.relative===relative);
+     const data=fs.readFileSync(path.join(previous,relative));
+     assert.equal(sha(data),old.sha256,relative);
+     assert.deepEqual([w,h,safe,bounds],[old.width,old.height,old.safe,old.bounds],relative);
+     fs.writeFileSync(dest,data);
+   }
    await page.close();
    const meta=await sharp(dest).metadata();
    assert.deepEqual([meta.width,meta.height,meta.channels,meta.hasAlpha,meta.space,meta.depth],[w,h,3,false,'srgb','uchar']);
@@ -156,10 +168,13 @@ async function main() {
      const log=JSON.parse(fs.readFileSync(path.join(stats,platform+'.json')));
      for(const [i,scene] of pages.entries()) {
        const [id,label]=scene;
-       const src=id==='loaded'?path.join(base,'desk/screens/'+platform.slice(1)+'-loaded.png'):path.join(stats,'screens/'+platform+'-'+id+'.png');
+       const direct = id==='cup';
+       const src=direct?path.join(teamCups,'screens',folder+'-direct-cups.png'):
+         id==='loaded'?path.join(base,'desk/screens/'+platform.slice(1)+'-loaded.png'):path.join(stats,'screens/'+platform+'-'+id+'.png');
        const meta=await sharp(src).metadata();
        assert.deepEqual([meta.width,meta.height],[w,h],src);
-       const shot=imageURL(src,id==='loaded'?undefined:log.screens[id].sha256);
+       const screen=direct?JSON.parse(fs.readFileSync(path.join(teamCups,folder+'.json'))).screens['direct-cups']:log.screens[id];
+       const shot=imageURL(src,id==='loaded'?undefined:screen.sha256);
        const relative='screenshots/'+folder+'/0'+(i+1)+'-'+label+'.png';
        await render(w,h,pageHtml(d,scene,shot),relative);
        paths.push(relative);
@@ -175,6 +190,9 @@ async function main() {
      await render(v.w,v.h,art(v),'creative/'+(v.placement==='header'?'标题':'搜索结果')+'/'+v.id+'.png',v.safe);
    }
    assert.equal(new Set(files.map(f=>f.sha256)).size,23);
+   for (const [src,hash] of Object.entries(sources)) {
+     if (!src.includes('/team-cups-build3/')) assert.equal(hash,approved.sources[src],src);
+   }
    fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({sources,files},null,2));
  } finally {await browser.close()}
 }
