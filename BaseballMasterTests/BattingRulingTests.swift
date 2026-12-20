@@ -344,6 +344,32 @@ final class BattingRulingTests: XCTestCase {
         XCTAssertEqual(legacy.game.pendingDecision, .walkOff)
     }
 
+    func testWalkOffBatterCanReachHomeAfterAnotherRunnerIsTaggedOut() throws {
+        let store = match([.homeRun, .groundOut, .groundOut, .groundOut, .single, .double], innings: 1)
+        let decisions = moves(store, .homeRun, [3: .score, 2: .out, 0: .score])
+        XCTAssertEqual(decisions.count, 3)
+        XCTAssertEqual(BattingRuling.winningRunNumber(game: store.game), 2)
+        func settle(overFence: Bool) throws -> BattingRuling {
+            try BattingRuling(game: store.game, outcome: .homeRun, initial: decisions, final: decisions,
+                              input: PlayRuling(walkOffBases: overFence ? 4 : 1), defense: nil, observation: nil,
+                              fielders: store.activeFielders, hasFollowUps: false, legacyReplay: false,
+                              needsTiming: false, timing: nil, remainingRuns: 10)
+        }
+        let result = try settle(overFence: false)
+        XCTAssertEqual(result.credited, .homeRun)
+        XCTAssertEqual(result.ruling?.walkOffBases, 1)
+        XCTAssertEqual(result.decisions.filter { $0.scoredBeforeThirdOut == true }.map(\.originNumber).sorted(), [0, 3])
+        XCTAssertThrowsError(try settle(overFence: true))
+        let before = store.game
+        XCTAssertTrue(store.applyPlay(.homeRun, decisions: decisions, playRuling: PlayRuling(walkOffBases: 1)),
+                      store.actionErrorMessage ?? "")
+        XCTAssertEqual(store.game.homeScore, 2)
+        XCTAssertEqual(store.game.awayScore, 1)
+        XCTAssertEqual(store.game.pendingDecision, .walkOff)
+        XCTAssertEqual(store.game.batting[before.currentBatter.id]?.homeRuns, 1)
+        try review(store, before: before)
+    }
+
     func testC14WinningHitLimitedByWinningRunnerButFenceScoresEveryone() throws {
         for fence in [false, true] {
             let store = match([.groundOut, .groundOut, .groundOut, .single, .double], innings: 1)

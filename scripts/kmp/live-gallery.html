@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>现场记分 · 三端原图对照</title>
+<style>
+:root{font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#142e43;background:#f6f7f5;--green:#17654e;--line:#d3ddd7;--muted:#526971}
+*{box-sizing:border-box}body{margin:0}main{max-width:1600px;width:94%;margin:0 auto;padding:20px 0 24px}
+header,nav,.switch,.screens,figcaption,.details{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,figcaption{justify-content:space-between}h1{font-size:22px;margin:0;font-weight:680;letter-spacing:.02em}
+button,a{font:inherit;color:inherit}a{color:var(--green);text-underline-offset:3px}
+button{border:1px solid transparent;background:transparent;padding:6px 12px;border-radius:6px;cursor:pointer;white-space:nowrap}
+button:hover{background:#e4eee9}button[aria-pressed=true]{background:var(--green);color:white}
+button:focus-visible,a:focus-visible{outline:3px solid #cb7c11;outline-offset:2px}
+.switch{border:1px solid var(--line);padding:3px;border-radius:8px;background:white;gap:2px}
+nav{border-top:1px solid var(--line);margin-top:13px;padding-top:11px;gap:4px}
+#note{margin:8px 0 14px;font-size:16px;min-height:25px}
+.screens{align-items:start;justify-content:center;gap:clamp(14px,3vw,48px);flex-wrap:nowrap}
+figure{min-width:0;margin:0;width:min(calc(var(--ratio) * var(--h)),100%)}
+figure a{display:block}img{width:100%;height:auto;display:block;box-shadow:0 1px 7px #102f491f;outline:1px solid #122c4012}
+figcaption{margin-bottom:7px;gap:2px}figcaption strong{font-weight:650}
+small,footer,.details{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+footer{border-top:1px solid var(--line);margin-top:22px;padding-top:14px}
+.details{gap:12px 18px;margin-top:9px}
+@media(max-width:780px){main{width:92%;padding:12px 0}header{gap:9px}h1{font-size:19px}
+nav{margin-top:9px}button{padding:5px 8px}nav button{font-size:14px}
+.screens{flex-direction:column;align-items:center;gap:22px}figure{width:min(100%,calc(var(--ratio)*82vh))}#note{font-size:15px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>现场记分 · 三端原图对照</h1>
+<div class="switch" role="group" aria-label="选择构建版本">
+<button data-version="before">接入前</button><button data-version="after">接入 KMP 后</button>
+</div></header>
+<nav aria-label="比赛进程"></nav>
+<p id="note" aria-live="polite"></p>
+<section class="screens" aria-label="三端模拟器原图"></section>
+<footer>海浪对飞鹰 · 一局上 · 合成比赛 · 正式记分页面的模拟器截图。点图片查看原始 PNG，切换版本可对照同一局面。两次实测的比赛用时可能不同。
+<div class="details" id="more"></div></footer>
+</main>
+<script>
+const evidence = __PROOF__
+const nav = document.querySelector("nav")
+const versionButtons = document.querySelectorAll("[data-version]")
+let version = "after"
+for (const [key,name] of evidence.steps) {
+  const b = document.createElement("button")
+  b.textContent = name
+  b.dataset.scene = key
+  b.onclick = () => {location.hash = key}
+  nav.append(b)
+}
+for (const b of versionButtons) b.onclick = () => {version = b.dataset.version; render()}
+function picture(path, label) {
+  const link = document.createElement("a")
+  link.href = path
+  link.target = "_blank"
+  link.rel = "noopener"
+  link.textContent = label
+  return link
+}
+function render() {
+  const [scene, name, note] = evidence.steps.find(s => s[0] === location.hash.slice(1)) || evidence.steps[0]
+  for (const b of versionButtons) b.setAttribute("aria-pressed", b.dataset.version === version)
+  for (const b of nav.children) b.setAttribute("aria-pressed", b.dataset.scene === scene)
+  document.querySelector("#note").textContent = note
+  const group = document.querySelector(".screens")
+  group.replaceChildren()
+  group.style.setProperty("--h", "max(440px, 100svh - 302px)")
+  for (const [key, device] of Object.entries(evidence.devices)) {
+    const path = "images/" + version + "/" + key + "-" + scene + ".png"
+    const info = evidence.images[path]
+    const fig = document.createElement("figure")
+    fig.style.setProperty("--ratio", info.width / info.height)
+    const caption = document.createElement("figcaption")
+    const label = document.createElement("strong")
+    label.textContent = device
+    const res = document.createElement("small")
+    res.textContent = info.width + " × " + info.height
+    caption.append(label, res)
+    const a = picture(path, "")
+    const img = new Image(info.width, info.height)
+    img.src = path
+    img.alt = device + " · " + name + (version === "after" ? " · 接入后" : " · 接入前")
+    a.append(img)
+    fig.append(caption, a)
+    group.append(fig)
+  }
+  const extra = document.querySelector("#more")
+  extra.replaceChildren()
+  for (const [id, name] of evidence.extra) for (const device of ["phone", "pad"])
+    extra.append(picture("images/" + version + "/" + device + "-" + id + ".png", evidence.devices[device] + " " + name))
+}
+window.addEventListener("hashchange", render)
+render()
+</script>
+</body>
+</html>

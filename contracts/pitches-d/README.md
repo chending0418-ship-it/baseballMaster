@@ -6,7 +6,7 @@
 
 [PitchEngine](../../shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/PitchEngine.kt) 供 Swift 和 Kotlin 调用。每次从独立初态重算一段操作。程序只提交完整成功的结果。没有数据库、直播、时区库、UUID 生成器或设备时间依赖。独立练习入口不打开当前比赛，关闭练习不会留下比赛。整场版本、检查点和持久化另见 E 至 H。
 
-KMP 的 [rules](../../shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/rules) 基于现有 [Android 规则](../../android/core/src/main/kotlin/cc/baseballmaster/core) 提取，在 commonMain 编译成同一套 JVM 和 Apple 实现。保留历史类型名、旧命令和操作版本语义。日期调整、时区合法性、在线赛程快照及用户权限由宿主处理。原有 Swift 和 Kotlin 路径继续独立运行并作为对照。D 通过前后均未替换正式记分。
+KMP 的 [rules](../../shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/rules) 基于现有 [Android 规则](../../android/core/src/main/kotlin/cc/baseballmaster/core) 提取，在 commonMain 编译成同一套 JVM 和 Apple 实现。保留历史类型名、旧命令和操作版本语义。日期调整、时区合法性、在线赛程快照及用户权限由宿主处理。D 阶段以原 Swift 和 Kotlin 路径作独立对照。此后的[正式记分台接入](../season-play/live-desk.md)使用共用判定，仍保留原页面和平台存储。
 
 ## 输入
 

@@ -117,8 +117,8 @@ def app_documents(device):
                                          "com.jasonchen.baseballmaster", "data"], text=True).strip()) / "Documents"
 
 
-def inject(device, stage, archive):
-    if not DD["load_archived_examples"](device, DERIVED, archive):
+def inject(device, stage, archive, derived=DERIVED):
+    if not DD["load_archived_examples"](device, derived, archive):
         raise FileNotFoundError("Build 38 archive needed for legacy round trips")
     documents = app_documents(device)
     files = {"Cross37/live-swing.bmandroid": ARCHIVE / "3.2.0/cross-build37/live-swing.bmandroid",

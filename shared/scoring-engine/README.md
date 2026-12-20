@@ -1,11 +1,19 @@
 # KMP 共用记分库
 
-`ScoringProbe` 保留 [A＋B 的四场跨年杯与满垒第四坏球试算](../../contracts/scoring-ab/README.md)。`SeasonEngine` 提供 [C 阶段的球队与赛会统计](../../contracts/statistics-c/README.md)。KMP 也为独立测试宿主提供逐球判定、阵容、责任、历史和整场恢复。平台负责访问控制、写入、来源核验、本机关系、页面与文件。日常构建和实时记分不依赖新库。
+`ScoringProbe` 保留 [A＋B 的四场跨年杯与满垒第四坏球试算](../../contracts/scoring-ab/README.md)。`SeasonEngine` 提供 [C 阶段的球队与赛会统计](../../contracts/statistics-c/README.md)。KMP 也为独立测试宿主提供逐球判定、阵容、责任、历史和整场恢复。平台负责访问控制、写入、来源核验、本机关系、页面与文件。正式记分使用 [LiveScoring](src/commonMain/kotlin/cc/baseballmaster/scoring/rules/LiveScoring.kt)。普通构建不含独立练习台和试用文件写入器。
 
 - `commonMain` 是共享规则源集。整场模式额外从 `src/seasonPlayMain` 引入场次记录、路由和历史接口。JVM 和 Kotlin/Native 共用规则。测试期望仅由 `embedPilot` 送进 `commonTest`。Android App 和 Apple App 的正式目标均不包含测试夹具。
 - 项目使用现有 Gradle 9.6.0 Wrapper 独立构建，KMP 插件 2.5.0、序列化 JSON 1.9.0。语言和 API 级别固定 2.2，使旧版 Android Kotlin 2.2.10 直接读取 JVM 17 产物。2.5.0 编译器已提示 2.2 将淘汰。后续升级先验证消费方，不启用跳过元数据检查的选项。
 - Apple Silicon 上产出静态 ScoringKit，含 iosArm64 和 iosSimulatorArm64 两个切片。Swift 只接收字符串和结构化结果。设备构建用 generic iOS、不签名。Android 的 `-PscoringProbe=enabled` 与 `-PstatisticsC=enabled` 分别用于 A＋B 和 C，使用独立输出目录。应用标识与发布签名没有改动。
-- 初次构建会获取工具与依赖。默认使用 Android Studio JBR，或提供 JAVA_HOME。默认 Gradle 和 Native 缓存位于本工作树 output/cache 下。若预装了对应版本的 Kotlin/Native，可通过 KOTLIN_NATIVE_HOME 指定目录。日常原生开发不需要执行本实验。
+- 初次构建会获取工具与依赖。默认使用 Android Studio JBR，或提供 JAVA_HOME。默认 Gradle 和 Native 缓存位于本工作树 output/cache 下。若预装了对应版本的 Kotlin/Native，可通过 KOTLIN_NATIVE_HOME 指定目录。日常记分开发无须手动准备实验 JAR 或运行整场测试。
+
+## 正式现场记分
+
+[接入和复验说明](../../contracts/season-play/live-desk.md) · [Swift 适配器](../../BaseballMaster/LiveScoring.swift) · [Android 入口](../../android/core/src/main/kotlin/cc/baseballmaster/core/MatchEngine.kt)
+
+- 打开原有 Xcode 工程即可构建。编译 Swift 前由 [Build ScoringKit](../../scripts/kmp/build-live-ios.sh) 运行 Gradle 的 `-PliveScoring=enabled`，为当前配置生成 arm64 模拟器或设备静态框架。首次构建需安装 JDK、Xcode 及对应平台工具链，缓存可用后支持离线编译。默认构建不依赖手工复制的制品。
+- Android 的常规 Gradle 任务从相同源码构建。保持既有命令、UUID、系统时钟、日期、赛程和 Room 数据模型。正式入口直接调用共用判定。试验构建另有独立命名空间，与参考 JAR 同时编译。
+- 两端均在既有操作中调用，不更换记分页面、比赛标识或文件格式。独立统计、练习与私有整场试用保留原验证入口。
 
 ## D 至 H · 逐球、责任与整场恢复
 
