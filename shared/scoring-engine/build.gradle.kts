@@ -39,16 +39,20 @@ kotlin {
             commonTest { kotlin.srcDir("src/seasonPlayTest/kotlin") }
         }
         if (liveScoring) {
-            // The shipping Apple target links just the same scoring rules used by MatchEngine.
-            configureEach { kotlin.include("**/scoring/rules/LiveScoring.kt") }
+            // Keep the live rule and statistics APIs separate from experimental launchers.
+            configureEach {
+                if (name.endsWith("Test")) kotlin.exclude("**/*.kt")
+                else kotlin.include("**/scoring/rules/LiveScoring.kt", "**/scoring/Season*.kt",
+                    "**/scoring/VenueCalendar.kt", "**/scoring/ScoringInput.kt")
+            }
         } else {
             if (!pitches) configureEach {
                 // The A-C verification hosts also compile the regular GameStore adapter.
                 kotlin.exclude("**/scoring/PitchEngine*.kt")
                 kotlin.exclude { !it.isDirectory && "/scoring/rules/" in it.path && it.name != "LiveScoring.kt" }
             }
-            commonMain.dependencies { implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0") }
         }
+        commonMain.dependencies { implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0") }
         commonTest.dependencies { implementation(kotlin("test")) }
     }
 }

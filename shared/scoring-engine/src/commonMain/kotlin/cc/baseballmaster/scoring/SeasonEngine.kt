@@ -4,32 +4,58 @@ import kotlinx.serialization.json.*
 
 /** Offline read-only projection. No account state, persistable cache or callbacks. */
 class SeasonEngine {
-    fun evaluate(input: String): String = try {
+    fun evaluate(input: String): String = guardSeason(::failure) {
+        val request = parse(input)
+        render(SeasonIndex(request), request.field("query").jsonObject)
+    }
+
+    /** Prepare only an already-authorized snapshot. Hosts discard this object whenever
+     * visible sources, revisions, permissions or group membership change. */
+    fun prepare(input: String): PreparedSeason = guardSeason({ PreparedSeason(null, failure(it)) }) {
+        PreparedSeason(SeasonIndex(parse(input)), null)
+    }
+
+    private fun parse(input: String): JsonObject {
         require(input.length <= 32 * 1024 * 1024 && input.hasBoundedDepth())
         val request = Json.parseToJsonElement(input).jsonObject
         if (request.integer("version") != 1) reject("UNSUPPORTED_VERSION")
         request.only("version", "teams", "cups", "teamLinks", "playerLinks", "games", "query")
-        val index = SeasonIndex(request)
-        val query = SeasonFilter(request.field("query").jsonObject, index)
-        val result = SeasonResult(index, query)
-        for (match in index.matches) if (query.accepted(match)) result.visit(match)
-        buildJsonObject {
-            put("ok", true)
-            put("result", result.render())
-        }.toString()
-    } catch (failure: ProbeRejection) {
-        error(failure.code)
-    } catch (_: IllegalArgumentException) {
-        error("INVALID_INPUT")
-    } catch (_: IllegalStateException) {
-        error("INVALID_INPUT")
+        return request
     }
+}
 
-    private fun error(code: String) = buildJsonObject {
-        put("ok", false)
-        put("error", code)
+/** One immutable index, fresh counters per query. No global cache across users or windows. */
+class PreparedSeason internal constructor(private val index: SeasonIndex?, private val error: String?) {
+    fun evaluate(query: String): String = error ?: guardSeason(::failure) {
+        require(query.length <= 32 * 1024 * 1024 && query.hasBoundedDepth())
+        render(checkNotNull(index), Json.parseToJsonElement(query).jsonObject)
+    }
+}
+
+private fun render(index: SeasonIndex, request: JsonObject): String {
+    val query = SeasonFilter(request, index)
+    val result = SeasonResult(index, query)
+    for (match in index.matches) if (query.accepted(match)) result.visit(match)
+    return buildJsonObject {
+        put("ok", true)
+        put("result", result.render())
     }.toString()
 }
+
+private inline fun <T> guardSeason(onError: (String) -> T, run: () -> T): T = try {
+    run()
+} catch (failure: ProbeRejection) {
+    onError(failure.code)
+} catch (_: IllegalArgumentException) {
+    onError("INVALID_INPUT")
+} catch (_: IllegalStateException) {
+    onError("INVALID_INPUT")
+}
+
+private fun failure(code: String) = buildJsonObject {
+    put("ok", false)
+    put("error", code)
+}.toString()
 
 private class SeasonResult(private val index: SeasonIndex, private val query: SeasonFilter) {
     private val rows = mutableListOf<JsonObject>()

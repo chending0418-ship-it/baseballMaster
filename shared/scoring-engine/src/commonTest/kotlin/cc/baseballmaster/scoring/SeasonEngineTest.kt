@@ -10,6 +10,20 @@ class SeasonEngineTest {
     private val cup = season.rows("cups").single()
     private val first = games.first()
 
+    @Test fun preparedScopeMatchesFreshQueriesWithoutCarryingEarlierSelections() {
+        val prepared = engine.prepare(JsonObject(season - "query").toString())
+        val team = season.query("team" to "B")
+        val tournament = team.query("team" to "B", "cup" to cup.id("id"))
+        for (input in listOf(team, tournament, tournament.pick(), team, season.query())) {
+            assertEquals(engine.evaluate(input.toString()), prepared.evaluate(input.field("query").toString()))
+        }
+        assertContains(prepared.evaluate("""{"team":"B","unknown":true}"""), "UNSUPPORTED_FIELD")
+        assertContains(engine.prepare("""{"version":2}""").evaluate("{}"), "UNSUPPORTED_VERSION")
+        assertContains(prepared.evaluate("[".repeat(40)), "INVALID_INPUT")
+        val empty = engine.prepare(season.withGames().toString())
+        assertContains(empty.evaluate("{}"), "\"matches\":[]")
+    }
+
     private fun JsonObject.rows(key: String) = field(key).jsonArray.map { it.jsonObject }
     private fun JsonObject.change(key: String, value: JsonElement) = JsonObject(this + (key to value))
     private fun JsonObject.set(key: String, value: String) = change(key, JsonPrimitive(value))
