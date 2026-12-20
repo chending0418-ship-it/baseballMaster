@@ -219,6 +219,8 @@ private fun PlayerBattingHighlights(b: BattingLine) {
     val largeType = LocalDensity.current.fontScale > 1.25f
     BoxWithConstraints {
         val columns = if (maxWidth < 300.dp || largeType) 2 else 4
+        // Keep five-character rates such as 1.100 on one line on a narrow cover display.
+        val horizontalPadding = if (columns == 4 && maxWidth < 320.dp) 5.dp else 6.dp
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             values.chunked(columns).forEach { group ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -228,7 +230,7 @@ private fun PlayerBattingHighlights(b: BattingLine) {
                             semanticTestTag = "stats-player-batting-$label"; contentDescription = "$label：$value"
                         }, shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f))) {
-                            Column(Modifier.padding(horizontal = 6.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            Column(Modifier.padding(horizontal = horizontalPadding, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = tint)
                                 Text(short, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
