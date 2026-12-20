@@ -1,15 +1,15 @@
 # 棒球比赛记录大师 · iOS 当前入口
 
-更新于 2026-12-20。本文件是 iOS 唯一现行状态入口。
+更新于 2026-12-21。本文件是 iOS 唯一现行状态入口。
 
 | 项目 | 当前依据 |
 | --- | --- |
-| 3.3.0（5）待负责人真机自测 · 2026-12-20 | [归档、正式服务与双端验证](releases/3.3.0/Build5-球队赛会与双端验证.md) · [商店材料](releases/3.3.0/tournament/APPSTORE-填写清单.md) · [PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。23:29 正式服务新增球队赛会，已验证 iOS 与 Android（43）双向读写。Xcode 本地设备归档和登记设备开发测试包已核验。未上传 TestFlight、未送审，Android 官网仍分发 0.9.0（38）。 |
+| 3.3.0（5）准备送审 · 2026-12-21 | [归档、正式服务与双端验证](releases/3.3.0/Build5-球队赛会与双端验证.md) · [商店材料](releases/3.3.0/tournament/APPSTORE-填写清单.md) · [PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。12 月 20 日 23:29 正式服务新增球队赛会，已验证 iOS 与 Android（43）双向读写。Xcode 本地设备归档和登记设备开发测试包已核验。由负责人自行上传并提交审核，目前无 Apple 审核或上架回执。[Android 1.0.0（43）](../../android/docs/releases/1.0.0-Build43-官网正式版.md)已在官网分发。 |
 | 3.3.0 五入口材料 · 2026-12-20 | [商店填写清单](releases/3.3.0/tournament/APPSTORE-填写清单.md) · [截图、标题与搜索结果](releases/3.3.0/tournament/截图索引.md) · [微信与小红书](../../docs/design/marketing/ios-3.3.0-android-1.0.0/tournament/README.md)。iPhone 6.3、iPad 13、iPhone 6.9 英寸各 6 张商店图，另含 5 张编辑素材。传播材料含 2 版短片、16 张图及 5 份文案。配套归档是（5）。未提交、未投放。请勿搭配（4）提交。 |
-| 3.3.0 五入口开发版 · 2026-12-20 | [赛会与统计](../../contracts/statistics-c/team-cups.md#五个入口) · [版本计划](<plans/3.3.0 发布功能计划.md#five-tabs>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。比赛、球队、赛会、统计、我的。支持个人赛会、单支共享球队赛会和直接查看参赛队统计。选定回归 562 项通过，iPhone 6.3 英寸与 iPad 13 英寸原生模拟器留存 53 张截图。该阶段仅做本地联调。后续部署见（5），下面的（4）不含本轮功能。 |
+| 3.3.0 五入口开发版 · 2026-12-20 | [赛会与统计](../../contracts/statistics-c/team-cups.md#五个入口) · [版本计划](<plans/3.3.0 发布功能计划.md#five-tabs>) · [PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。比赛、球队、赛会、统计、我的。支持个人赛会、单支共享球队赛会和直接查看参赛队统计。选定回归 562 项通过，iPhone 6.3 英寸与 iPad 13 英寸原生模拟器留存 53 张截图。该阶段仅做本地联调。后续部署见（5），下面的（4）不含本轮功能。 |
 | 3.3.0 模拟器验证 | [统计页深色复验](../../contracts/statistics-c/team-cups.md#复验)和记分台截图使用 `--dark`。脚本会等 SpringBoard 稳定后再切换外观。App 和归档不变。 |
-| 3.3.0（4）五入口改动前的本地候选 · 2026-12-20 | [赛会下拉菜单和合并统计](../../contracts/statistics-c/team-cups.md)，[草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。选队后只占一行，显示赛会数和当前选项。球队改名、球员重复建档时可预览合并统计。已完成[设备归档](releases/3.3.0/Build4-归档与分发.md)、[审核说明](releases/3.3.0/APPSTORE-填写清单.md)和[三种尺寸的统计图](releases/3.3.0/截图索引.md)。由用户自行上传和送审，未上传、未提交审核。|
-| 3.3.0（3）已被（4）替代 | [按参赛球队直接选择赛会](../../contracts/statistics-c/team-cups.md)，[草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。已有赛会自动识别，统计页不会把赛会套用在未参赛的球队上。已完成[本地归档](releases/3.3.0/Build3-归档与分发.md)。曾在统计页展开全部赛会。审核清单已更新至（4）。|
+| 3.3.0（4）五入口改动前的本地候选 · 2026-12-20 | [赛会下拉菜单和合并统计](../../contracts/statistics-c/team-cups.md)，[PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。选队后只占一行，显示赛会数和当前选项。球队改名、球员重复建档时可预览合并统计。已完成[设备归档](releases/3.3.0/Build4-归档与分发.md)、[审核说明](releases/3.3.0/APPSTORE-填写清单.md)和[三种尺寸的统计图](releases/3.3.0/截图索引.md)。由用户自行上传和送审，未上传、未提交审核。|
+| 3.3.0（3）已被（4）替代 | [按参赛球队直接选择赛会](../../contracts/statistics-c/team-cups.md)，[PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。已有赛会自动识别，统计页不会把赛会套用在未参赛的球队上。已完成[本地归档](releases/3.3.0/Build3-归档与分发.md)。曾在统计页展开全部赛会。审核清单已更新至（4）。|
 | 3.3.0（2）已被（3）替代 | [3.3.0（2）](releases/3.3.0/Build2-归档与分发.md)解决未建赛会时本机与归档副本冲突、练习打开正式比赛结果。无 Build 2 上传、审核或上架回执。|
 | 3.2.0 联调 | [iOS 计划](<plans/3.2.0 发布功能计划.md>) · [PR #89](https://github.com/chending0418-ship-it/baseballMaster/pull/89) · [Android 0.9.0 PR #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)。两项 PR 均已合入 main。[Android Build 38 已在官网分发](<../../android/docs/plans/0.9.0 发布功能计划.md#website-build38>)。已实现同球进垒、先发投手与 DH、非空库双向迁移、组合判定及按半局与投手重建自责分。iPhone 517 项单机测试、iPad 123 项专项、两台 Apple 设备各 23 项界面测试通过。另通过一轮双 Apple 设备交接与三轮混合设备交接。实测和限制见 [Build 38 交接记录](<plans/3.2.0 发布功能计划.md#i320-build38>)。 |
 | 3.2.0 分发 | [商店文案与审核说明](releases/3.2.0/APPSTORE-填写清单.md)。[Build 3](releases/3.2.0/Build3-归档与分发.md) 已在 Xcode 归档并核验。双尺寸共 12 张截图。锁屏时无法读取分发签名凭据，尚未上传、提交审核或上架。 |
