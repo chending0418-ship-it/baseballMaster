@@ -111,8 +111,53 @@ internal fun SeasonCups(facts: SeasonFacts, book: SeasonBook, view: SeasonResult
     }
 }
 
+/** Reused from statistics and the full match list. An editor always previews
+ * the union with the target's existing members before confirming a transfer. */
 @Composable
-private fun SeasonCupEditor(cup: SeasonCup, all: SeasonResult, book: SeasonBook, busy: Boolean, cancel: () -> Unit,
+internal fun SeasonCupDestination(facts: SeasonFacts, book: SeasonBook, selected: Set<String>, busy: Boolean,
+    save: SaveBook, back: () -> Unit, done: (SeasonCup) -> Unit) {
+    var target by rememberSaveable { mutableStateOf<String?>(null) }
+    val createID = rememberSaveable { UUID.randomUUID().toString() }
+    val all = seasonValue(facts, book) { facts.overview(book, SeasonQuery()) }
+    val available = all?.getOrNull()
+    val visible = remember(available) { available?.matches.orEmpty().mapTo(mutableSetOf()) { it.display("source") } }
+    val picked = selected.intersect(visible)
+    val existing = book.cups.find { it.id == target }
+    val edit = if (target == createID) SeasonCup(createID, "", picked)
+        else existing?.copy(members = existing.members + picked)
+    if (edit != null && available != null && picked.isNotEmpty()) {
+        SeasonCupEditor(edit, available, book, busy, { target = null }) { proposal ->
+            save(proposal) {
+                val saved = proposal.cups.find { it.id == edit.id }
+                if (saved == null) back() else done(saved)
+            }
+        }
+    } else ProductPage("加入赛会", onBack = back, backTag = "season-destination-close", busy = busy) {
+        if (all == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else if (all.isFailure || picked.isEmpty()) SeasonHint("所选比赛暂时不可用，请返回核对。")
+        else {
+            SeasonHeading("已选 ${picked.size} 场比赛")
+            CardBlock {
+                SeasonRow("新建赛会", "将所选比赛加入新赛会", "season-destination-new", onClick = { target = createID })
+            }
+            if (book.cups.isNotEmpty()) {
+                SeasonHeading("已有赛会")
+                CardBlock {
+                    for ((index, cup) in book.cups.withIndex()) {
+                        if (index > 0) HorizontalDivider()
+                        val additions = picked - cup.members
+                        val tag = "season-destination-${cup.id}"
+                        if (additions.isEmpty()) SeasonRow(cup.name, "已包含所选比赛", tag) { }
+                        else SeasonRow(cup.name, "将加入 ${additions.size} 场", tag, onClick = { target = cup.id })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SeasonCupEditor(cup: SeasonCup, all: SeasonResult, book: SeasonBook, busy: Boolean, cancel: () -> Unit,
     submit: (SeasonBook) -> Unit) {
     var name by rememberSaveable(cup.id) { mutableStateOf(cup.name) }
     var selected by rememberSaveable(cup.id) { mutableStateOf(cup.members) }
@@ -141,7 +186,7 @@ private fun SeasonCupEditor(cup: SeasonCup, all: SeasonResult, book: SeasonBook,
                 }) { Checkbox(id in selected, null) }
             }
         }
-        if (exists) TextButton({ confirm = "delete" }, Modifier.testTag("season-cup-delete")) {
+        if (exists && book.cups.any { it == cup }) TextButton({ confirm = "delete" }, Modifier.testTag("season-cup-delete")) {
             Text("删除赛会", color = MaterialTheme.colorScheme.error)
         }
         if (confirm.isNotBlank()) {

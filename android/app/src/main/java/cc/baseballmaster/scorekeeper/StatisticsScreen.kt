@@ -441,7 +441,7 @@ internal fun StatisticsScreen(
     val request = SeasonQuery(team.id, cup?.id, from, to, mode?.seasonCode, teamSelection)
     val year = request.calendarYear ?: Year.now().value
     fun applyScope(next: SeasonQuery) {
-        next.team?.let { teamID = it; scopeOwnerTeamID = it }
+        next.team?.let { if (it != team.id) teamID = it; scopeOwnerTeamID = it }
         cupID = next.cup
         from = next.from
         to = next.to
@@ -524,6 +524,7 @@ internal fun StatisticsScreen(
             if (!scoped) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     StatsPicker("球队", team.id, teamLabels, "stats-team-picker", Modifier.weight(1f)) {
+                        teamID = it
                         applyScope(request.copy(team = it, selected = null))
                     }
                     TextButton({ overlays.removeState("cups"); page = "cups" }, Modifier.testTag("stats-open-cups")) { Text("赛会管理") }
@@ -560,7 +561,13 @@ internal fun StatisticsScreen(
                 Text("已选 ${selectedValid?.size ?: eligibleIDs.size} / ${eligibleIDs.size} 场", Modifier.testTag("stats-game-scope"),
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (teamSelection != null) TextButton({ selected = null }, Modifier.testTag("stats-reset-games")) { Text("恢复当前范围全选") }
+            if (teamSelection != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ selected = null }, Modifier.testTag("stats-reset-games")) { Text("恢复当前范围全选") }
+                if (!scoped && !selectedValid.isNullOrEmpty()) {
+                    TextButton({ overlays.removeState("destination"); page = "destination" },
+                        Modifier.testTag("stats-add-cup")) { Text("加入赛会") }
+                }
+            }
         }
     }
     if (sharedTeam && !matchingShared) return
@@ -658,6 +665,10 @@ internal fun StatisticsScreen(
     if (workspace != null && view != null) {
         if (page == "cups") overlays.SaveableStateProvider("cups") {
             SeasonCups(workspace.facts, workspace.book, view, workspace.saving, workspace.save, { page = "" }, ::applyScope)
+        }
+        if (page == "destination" && ownsScope) overlays.SaveableStateProvider("destination") {
+            SeasonCupDestination(workspace.facts, workspace.book, selectedValid.orEmpty(), workspace.saving,
+                workspace.save, { page = "" }) { saved -> applyScope(request.forCup(saved.id)) }
         }
         if (ownsScope && filterOpen) overlays.SaveableStateProvider("filter") {
             SeasonFilters(workspace.facts, workspace.book, view, { filterOpen = false; filterDraft = null }, originalControls = true, apply = ::applyScope)
