@@ -31,7 +31,8 @@ MODELS = {"iphone": "iPhone-17-Pro-Max", "ipad": "iPad-Pro-11-inch-M5-12GB"}
 REVIEW_MODELS = {"iPhone-6.3": "iPhone-17-Pro", "iPad-13": "iPad-Pro-13-inch-M4-8GB", "iPhone-6.9": "iPhone-17-Pro-Max"}
 TEST = "-only-testing:BaseballMasterUITests/StatisticsScreens"
 NO_CUPS = "-only-testing:BaseballMasterUITests/NoCupStatisticsScreens"
-NO_CUP_SCENES = {"new-install", "history-without-cups", "two-games", "no-tournaments", "empty-tournament", "new-game-cup"}
+NO_CUP_SCENES = {"new-install", "history-without-cups", "two-games", "no-tournaments", "empty-tournament", "new-game-cup",
+                 "scheduled-tournament", "scheduled-statistics"}
 MANY = "-only-testing:BaseballMasterUITests/ManyCupStatisticsScreens"
 LEGACY = "-only-testing:BaseballMasterUITests/BaseballMasterUITests/testV22TeamGameSelectionEmptyRestoreAndPlayerScope"
 FILTER_SCENES = {"home-list", "home-all", "home-choice"}

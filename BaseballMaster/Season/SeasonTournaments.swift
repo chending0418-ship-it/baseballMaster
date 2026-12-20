@@ -220,29 +220,43 @@ private struct SeasonTournaments: View {
                     SeasonStat(value: "\(matches.filter { $0.status == "final" }.count)", label: "已完赛", color: BMTheme.green)
                 }
                 Divider()
-                if horizontal == .regular {
-                    HStack(alignment: .top, spacing: 28) {
-                        participants(cup, teams)
-                        lineup(matches)
+                if matches.isEmpty {
+                    Text("还没有可查看的比赛").font(.headline).foregroundStyle(BMTheme.navy)
+                    if catalog.matches.isEmpty {
+                        Text("新建比赛时，在「个人赛会」选择「\(cup.name)」。")
+                            .foregroundStyle(BMTheme.secondaryText)
+                        Button("前往比赛") { store.returnToGameHome() }.buttonStyle(PrimaryButtonStyle())
+                    } else {
+                        Text("可以从已有比赛中添加，或在新建比赛时选择「\(cup.name)」。")
+                            .foregroundStyle(BMTheme.secondaryText)
+                        Button("添加已有比赛") { editing = cup }.buttonStyle(PrimaryButtonStyle())
+                            .accessibilityIdentifier("season-add-games")
                     }
                 } else {
-                    participants(cup, teams)
-                    Divider()
-                    lineup(matches)
-                }
-                HStack(spacing: 12) {
-                    Button("管理比赛") { editing = cup }.buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
-                    Button("查看统计") {
-                        if let team = roster?.suggestedTeam {
-                            choose(cup, team: team)
-                        } else {
-                            teamChoice = CupTeamChoice(title: "选择参赛球队", teams: catalog.teams.filter { teams.contains($0.id) }) {
-                                teamChoice = nil
-                                choose(cup, team: $0)
-                            }
+                    if horizontal == .regular {
+                        HStack(alignment: .top, spacing: 28) {
+                            participants(cup, teams)
+                            lineup(matches)
                         }
-                    }.buttonStyle(PrimaryButtonStyle()).disabled(teams.isEmpty)
-                        .accessibilityIdentifier("season-use-\(cup.name)")
+                    } else {
+                        participants(cup, teams)
+                        Divider()
+                        lineup(matches)
+                    }
+                    HStack(spacing: 12) {
+                        Button("管理比赛") { editing = cup }.buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
+                        Button("查看统计") {
+                            if let team = roster?.suggestedTeam {
+                                choose(cup, team: team)
+                            } else {
+                                teamChoice = CupTeamChoice(title: "选择参赛球队", teams: catalog.teams.filter { teams.contains($0.id) }) {
+                                    teamChoice = nil
+                                    choose(cup, team: $0)
+                                }
+                            }
+                        }.buttonStyle(PrimaryButtonStyle()).disabled(teams.isEmpty)
+                            .accessibilityIdentifier("season-use-\(cup.name)")
+                    }
                 }
             }
         }

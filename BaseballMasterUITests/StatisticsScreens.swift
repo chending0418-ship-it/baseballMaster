@@ -570,13 +570,22 @@ import XCTest
         name.typeText("Summer Cup")
         app.buttons["保存"].tap()
         let stats = app.buttons["season-use-Summer Cup"]
-        XCTAssertTrue(stats.waitForExistence(timeout: 6))
-        XCTAssertFalse(stats.isEnabled)
+        let addGames = app.buttons["season-add-games"]
+        XCTAssertTrue(addGames.waitForExistence(timeout: 6))
+        XCTAssertFalse(stats.exists)
         shot("empty-tournament")
+        addGames.tap()
+        XCTAssertTrue(app.textFields["season-cup-name"].waitForExistence(timeout: 6))
+        app.buttons["取消"].firstMatch.tap()
         app.buttons["比赛"].firstMatch.tap()
         let start = app.buttons["start-new-game"]
         XCTAssertTrue(start.waitForExistence(timeout: 6))
         start.tap()
+        let future = app.switches["安排未来比赛"]
+        for _ in 0..<5 where !future.isHittable { app.swipeUp() }
+        XCTAssertTrue(future.isHittable)
+        future.tap()
+        XCTAssertTrue(app.staticTexts["开赛时间"].waitForExistence(timeout: 6))
         let choice = app.buttons["new-game-personal-cup"].firstMatch
         for _ in 0..<7 {
             if choice.isHittable && choice.frame.maxY < app.frame.maxY - 90 { break }
@@ -590,6 +599,25 @@ import XCTest
         let selected = NSPredicate(format: "identifier == 'new-game-personal-cup' AND (label CONTAINS 'Summer Cup' OR value == 'Summer Cup')")
         XCTAssertTrue(app.buttons.matching(selected).firstMatch.waitForExistence(timeout: 5))
         shot("new-game-cup")
+        let save = app.buttons["continue-to-lineup"]
+        for _ in 0..<4 where !save.isHittable { app.swipeUp() }
+        XCTAssertTrue(save.isHittable && save.isEnabled)
+        save.tap()
+        let confirm = app.alerts["保存比赛安排？"].buttons["保存安排"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        confirm.tap()
+        let home = app.alerts["比赛安排已保存"].buttons["返回比赛首页"]
+        XCTAssertTrue(home.waitForExistence(timeout: 6))
+        home.tap()
+        app.buttons["赛会"].firstMatch.tap()
+        let card = app.buttons["season-card-Summer Cup"]
+        if card.waitForExistence(timeout: 2) && card.isHittable { card.tap() }
+        XCTAssertTrue(stats.waitForExistence(timeout: 6))
+        XCTAssertTrue(stats.isEnabled)
+        shot("scheduled-tournament")
+        stats.tap()
+        XCTAssertTrue(app.staticTexts["1 场未开赛，暂不计入战绩。"].waitForExistence(timeout: 6))
+        shot("scheduled-statistics")
         app.terminate()
     }
 }
