@@ -72,7 +72,8 @@ def prepare(candidate, baseline):
         for label, version in versions.items():
             folder = Path(staging) / label
             folder.mkdir()
-            files = ["android", "scripts/android/gradle.sh", "shared/scoring-engine/src/commonMain"]
+            files = ["android", "scripts/android/gradle.sh", "shared/scoring-engine/src/commonMain",
+                     "shared/scoring-engine/src/jvmMain", "contracts/statistics-c/season.json"]
             tasks = [":app:assembleDebug"]
             if label == "candidate":
                 tasks.append(":app:assembleDebugAndroidTest")
