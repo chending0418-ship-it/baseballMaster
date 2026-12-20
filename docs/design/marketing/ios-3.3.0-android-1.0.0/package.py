@@ -40,6 +40,12 @@ def content():
         path = OUT / "wechat" / row["file"]
         verify(digest(path) == row["sha256"], path)
         yield path, "微信"
+    devices = json.loads((OUT / "devices.json").read_text())
+    verify([(row["w"], row["h"]) for row in devices] == [(1080, 1440), (2350, 1000), (1080, 1080)], "双机版尺寸")
+    for row in devices:
+        path = OUT / "devices" / row["file"]
+        verify(digest(path) == row["sha256"], path)
+        yield path, "微信/双机版"
     movies = {"跨年杯-3D操作.mp4", "跨年杯-小红书.mp4", "跨年杯-封面.png"}
     for entry in (FILM / "SHA256SUMS").read_text().splitlines():
         sha, name = entry.split()
@@ -80,7 +86,7 @@ def main():
                 if path.is_file():
                     package.write(path, "棒球比赛记录大师-跨年杯/" + path.relative_to(stage).as_posix())
         with ZipFile(ARCHIVE.with_suffix(".tmp")) as package:
-            verify(package.testzip() is None and len(package.namelist()) == 14, "压缩包复核")
+            verify(package.testzip() is None and len(package.namelist()) == 17, "压缩包复核")
         if DELIVERY.exists():
             # Keep unrelated edits intact. Overwrite only the named export files.
             shutil.copytree(stage, DELIVERY, dirs_exist_ok=True)

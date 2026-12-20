@@ -86,6 +86,22 @@ p{font-weight:400;line-height:1.62;font-size:31px;letter-spacing:-.4px;color:var
 #square .ball{width:240px;top:632px;left:326px;}
 #square .field{top:90px}
 #square .head p{font-size:32px}
+.devices .pair{position:absolute;inset:0 0 115px;mask-image:linear-gradient(black 85%,transparent)}
+.devices .pair .phone{z-index:1}
+.devices #cover .head,.devices #square .head{inset:213px 55px auto;text-align:center}
+.devices .head .version{justify-content:center}
+.devices #banner .head .version{justify-content:start}
+.devices #cover .head h1,.devices #square .head h1{font-size:88px;letter-spacing:-.035em;margin:28px 0 18px}
+.devices #cover .head p,.devices #square .head p{max-width:none;font-size:32px}
+.devices #cover .phone{width:437px;left:114px;top:548px;transform:perspective(2500px) rotateY(8deg) rotateZ(-8deg)}
+.devices #cover .droid{width:416px;left:558px;top:598px;transform:perspective(2500px) rotateY(-8deg) rotateZ(8deg)}
+.devices #square .head{top:187px}
+.devices #square .head h1{margin:18px 0 13px}
+.devices #square .phone{width:398px;left:142px;top:489px;transform:perspective(2500px) rotateY(6deg) rotateZ(-8deg)}
+.devices #square .droid{width:381px;left:539px;top:517px;transform:perspective(2500px) rotateY(-8deg) rotateZ(7deg)}
+.devices #banner .pair{bottom:0;mask-image:none}
+.devices #banner .phone{width:369px;left:1267px;top:95px;transform:perspective(2500px) rotateY(6deg) rotateZ(-8deg)}
+.devices #banner .droid{width:341px;left:1652px;top:146px;transform:perspective(2500px) rotateY(-8deg) rotateZ(7deg)}
 </style>
 <body>
 <template id="field"><div class="lanes"><svg class="field" viewBox="0 0 1200 1100" fill="none" stroke="currentColor">
@@ -133,6 +149,25 @@ p{font-weight:400;line-height:1.62;font-size:31px;letter-spacing:-.4px;color:var
 <img class="ball" src="assets/Tage-Olsin-baseball.png"></article>
 <script>
 const brands='../../../../../../brand/'
+if(location.search==='?devices'){
+ document.body.classList.add('devices')
+ for(const page of document.querySelectorAll('article')){
+  if(!page.querySelector('.ball')){page.remove();continue}
+  page.querySelector('.ball').remove()
+  page.querySelectorAll('.dates,.trail').forEach(node=>node.remove())
+  page.dataset.title=page.dataset.title+'-双机版'
+  if(page.id!=='banner'){
+   page.querySelector('h1').innerHTML='比赛跨了年，<em>战绩一起看</em>'
+   page.querySelector('p').textContent='三场比赛，一届跨年杯。点开海鹰，看看对手的战绩。'
+  }
+  const pair=document.createElement('div')
+  pair.className='pair'
+  pair.append(page.querySelector('.phone'))
+  pair.insertAdjacentHTML('beforeend','<div class="frame droid"><img src="assets/android-cup.png"></div>')
+  page.querySelector('.phonecrop')?.remove()
+  page.append(pair)
+ }
+}
 for(const article of document.querySelectorAll('article')){
  const reverse=article.classList.contains('dark')?'-reverse':''
  if(reverse && article.id!=='player')article.prepend(document.getElementById('field').content.cloneNode(true))

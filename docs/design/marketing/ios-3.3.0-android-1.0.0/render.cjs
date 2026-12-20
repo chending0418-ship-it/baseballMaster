@@ -3,7 +3,8 @@ const fs = require('node:fs'), path = require('node:path'), { createHash } = req
 const {pathToFileURL,fileURLToPath} = require('node:url')
 const {chromium}=require('playwright')
 const base=path.resolve(__dirname,'../../../..')
-const out=path.resolve(base,'output/marketing/3.3.0-1.0.0/wechat')
+const devices=process.argv.includes('--devices')
+const out=path.resolve(base,'output/marketing/3.3.0-1.0.0',devices?'devices':'wechat')
 const sha=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex')
 const dir=path.dirname(out)
 fs.mkdirSync(out,{recursive:true})
@@ -11,7 +12,7 @@ fs.mkdirSync(out,{recursive:true})
  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--allow-file-access-from-files','--disable-background-networking']})
  try{
  const page=await browser.newPage({viewport:{width:2370,height:1490},deviceScaleFactor:1})
- await page.goto(pathToFileURL(path.join(__dirname,'微信配图.html')).href)
+ await page.goto(pathToFileURL(path.join(__dirname,'微信配图.html')).href+(devices?'?devices':''))
  const layout=await page.evaluate(async()=>{
   await document.fonts.ready
   await Promise.all(Array.from(document.images, i=>i.decode()))
@@ -36,6 +37,12 @@ fs.mkdirSync(out,{recursive:true})
   const image=await page.locator('article').nth(i).screenshot({path:file,animations:'disabled'})
   if (image.readUInt32BE(16)!==s.w||image.readUInt32BE(20)!==s.h)throw Error('Unexpected export size')
   results.push({file:path.basename(file),w:s.w,h:s.h,sha256:sha(file)})
+ }
+ if(devices){
+  if(assets.has(path.join(__dirname,'assets/Tage-Olsin-baseball.png')))throw Error('Unexpected photo')
+  fs.writeFileSync(path.join(dir,'devices.json'),JSON.stringify(results,null,2)+'\n')
+  console.log(results.map(r=>r.file).join('\n'))
+  return
  }
  for(const f of fs.readdirSync(path.join(__dirname,'assets')))assets.add(path.join(__dirname,'assets',f))
  const index=Array.from(assets).sort().map(f=>({file:path.relative(__dirname,f),sha256:sha(f)}))

@@ -11,6 +11,8 @@ iOS 3.3.0 与 Android 1.0.0 宣传稿。基于同一个跨年杯示例制作，�
 | 小红书 | 跨年杯-小红书.mp4 和跨年杯-封面.png，封面为 1080 × 1440。按品牌规范省去版本号和站外引导 | [标题、正文与话题](小红书.md) |
 | 双版本演示 | 跨年杯-3D操作.mp4，片尾列出两个目标版本 | [分镜、配乐与渲染说明](film/README.md) |
 
+微信 01、05、06 各有两版，合计 9 张。建议采用「微信/双机版」的三张，02–04 使用上一层的共用图。双机版和短片均未使用棒球照片。实拍棒球版的三张图含摄影署名，使用时保留图片来源和许可信息。
+
 两条视频为 32 秒、1080 × 1920、30 fps、H.264 与立体声 AAC。三维设备模型贴合原生截图，触点演示操作位置，折叠屏从外屏切换到内屏。换设备一段展示两端球员资料，手动备份流程以字幕说明，未录制系统文件选择器。片中未使用建模棒球。
 
 ## 图像来源与署名
@@ -26,6 +28,7 @@ iOS 3.3.0 与 Android 1.0.0 宣传稿。基于同一个跨年杯示例制作，�
 ```sh
 campaign=docs/design/marketing/ios-3.3.0-android-1.0.0
 node "$campaign/render.cjs"
+node "$campaign/render.cjs" --devices
 "$campaign/film/render.sh"
 "$campaign/film/render.sh" --check
 python3 -B "$campaign/package.py"
