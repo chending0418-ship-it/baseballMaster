@@ -4,7 +4,9 @@
 
 **Android 1.0.0（39）已撤下。** 2026-12-20 16:58（北京时间）[官网](https://baseballmaster.cc/scorekeeper#download)恢复 0.9.0（38）。两个入口、客户端识别来源及四个网页已复核，39 的 APK 和校验文件均返回 404。已安装用户保留现有数据，等待覆盖更新。
 
-**1.0.0（41）本地候选。** [按参赛球队选择赛会](../../contracts/statistics-c/team-cups.md) · [版本计划](<plans/1.0.0 发布功能计划.md#team-cups>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。统计页直接列出当前球队参加的赛会。切换球队后只保留有效选择，旧分组按已有比赛自动识别。手机、折叠屏模拟器和签名包 39 → 40 → 41 连续覆盖验证通过。未恢复官网分发。
+**1.0.0（42）本地候选。** [下拉菜单与合并统计](../../contracts/statistics-c/team-cups.md) · [版本计划](<plans/1.0.0 发布功能计划.md#cup-menu>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。统计和筛选比赛页用一行菜单列出当前球队参加的赛会。「合并统计」解释重复记录的处理方式，预览按选中的对象计算。手机和折叠屏模拟器验证通过，手机另测 24 个赛会及签名包 39 → 42 直接覆盖。已完成本地签名，未恢复官网分发。
+
+**1.0.0（41）已被（42）替代。** [按参赛球队选择赛会](../../contracts/statistics-c/team-cups.md) · [版本计划](<plans/1.0.0 发布功能计划.md#team-cups>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。统计页直接列出当前球队参加的赛会。切换球队后只保留有效选择，旧分组按已有比赛自动识别。手机、折叠屏模拟器和签名包 39 → 40 → 41 连续覆盖验证通过。未恢复官网分发。
 
 **1.0.0（40）上次本地候选。** [修复与回归](../../contracts/statistics-c/installation-regression.md) · [签名与验证](releases/1.0.0-Build40-统计及练习.md)。使用相同包名与签名轮换链。尚未重新开放下载或更新。
 

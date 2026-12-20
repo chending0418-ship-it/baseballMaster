@@ -194,8 +194,21 @@ class SeasonLiveFlowTest {
         text("不限赛会")
         node("stats-cup-long-0")
         shot("many-open")
-        val menu = device.findObjects(By.scrollable(true)).first { it.hasObject(By.res("stats-cup-long-0")) }
-        menu.scrollUntil(Direction.DOWN, Until.hasObject(By.res("stats-cup-long-22")))
+        val menu = device.findObjects(By.scrollable(true)).first { it.hasObject(By.res("stats-cup-long-0")) }.visibleBounds
+        val last = By.res("stats-cup-long-22")
+        val height = node("stats-cup-long-0").visibleBounds.height()
+        // Compose can report the end of a scroll before the popup settles.
+        // Swipe within the popup until the entire last row can be tapped.
+        for (i in 1..8) {
+            UiTreeCache.refresh()
+            if ((device.findObject(last)?.visibleBounds?.height() ?: 0) >= height) break
+            val gap = menu.height() / 6
+            device.swipe(menu.centerX(), menu.bottom - gap, menu.centerX(), menu.top + gap, 28)
+            device.waitForIdle(650)
+            Thread.sleep(250)
+        }
+        assertEquals(height, node("stats-cup-long-22").visibleBounds.height())
+        shot("many-end")
         click("stats-cup-long-22")
         text("第23届青少年邀请赛")
         text("已选 1 / 1 场")
@@ -211,7 +224,8 @@ class SeasonLiveFlowTest {
         assertTrue(device.wait(Until.hasObject(By.textContains("南湾 共有 2 场已完赛记录")), 10_000))
         shot("target-preview")
         text("取消").click()
-        click("stats-links-back")
+        assertTrue(device.wait(Until.gone(By.text("取消")), 8_000))
+        device.wait(Until.findObject(By.res("stats-links-back")), 8_000).click()
         text("第23届青少年邀请赛")
         assertEquals(original, store.load())
     }

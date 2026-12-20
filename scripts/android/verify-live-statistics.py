@@ -77,7 +77,7 @@ def run(layout, many_cups=False):
                 postures["ready"] = FOLD["transition"](device, dest, "ready", "open")
             if many_cups:
                 exercise(device, dest, layout, "manyCupsAndMergePreview", (), postures)
-                for scene in ("many-closed", "many-open", "many-chosen", "target-preview"):
+                for scene in ("many-closed", "many-open", "many-end", "many-chosen", "target-preview"):
                     sizes[scene] = FOLD["pull"](device, dest, scene)
                 result["passed"] = True
                 print(sizes, flush=True)
