@@ -6,9 +6,11 @@ plugins {
     kotlin("multiplatform") version "2.5.0"
     kotlin("plugin.serialization") version "2.5.0"
 }
+val liveScoring = providers.gradleProperty("liveScoring").orNull == "enabled"
 val seasonPlay = providers.gradleProperty("seasonPlay").orNull == "enabled"
 val pitches = seasonPlay || providers.gradleProperty("pitchesD").orNull == "enabled"
 val outputGroup = when {
+    liveScoring -> "kmp-live"
     seasonPlay -> "kmp-season-play"
     pitches -> "kmp-d"
     providers.gradleProperty("statisticsC").orNull == "enabled" -> "kmp-c"
@@ -36,10 +38,17 @@ kotlin {
             commonMain { kotlin.srcDir("src/seasonPlayMain/kotlin") }
             commonTest { kotlin.srcDir("src/seasonPlayTest/kotlin") }
         }
-        if (!pitches) configureEach {
-            kotlin.exclude("**/scoring/rules/**", "**/scoring/PitchEngine*.kt")
+        if (liveScoring) {
+            // The shipping Apple target links just the same scoring rules used by MatchEngine.
+            configureEach { kotlin.include("**/scoring/rules/LiveScoring.kt") }
+        } else {
+            if (!pitches) configureEach {
+                // The A-C verification hosts also compile the regular GameStore adapter.
+                kotlin.exclude("**/scoring/PitchEngine*.kt")
+                kotlin.exclude { !it.isDirectory && "/scoring/rules/" in it.path && it.name != "LiveScoring.kt" }
+            }
+            commonMain.dependencies { implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0") }
         }
-        commonMain.dependencies { implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0") }
         commonTest.dependencies { implementation(kotlin("test")) }
     }
 }

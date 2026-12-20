@@ -262,7 +262,7 @@ internal object MatchEngine {
                 Decision(
                     id,
                     base,
-                    if ((1 until base).all { game.bases[it - 1] != null }) base + 1 else 0,
+                    LiveScoring.forcedDestination(base, game.bases[0] != null, game.bases[1] != null),
                 )
             }
         } + Decision(game.batter.id, 0, 1)
@@ -368,7 +368,7 @@ internal class Session(
     fun run(): Game {
         c.validateActions(g)
         c.validateRuling(g)
-        require(c.kind != "scheduleSnapshot") { "赛程快照由平台处理" }
+        if (c.kind == "scheduleSnapshot") return replaySchedule(g, c, id)
         require(c.kind == "lineup" || c.benchAdditions.isEmpty() && !c.matchOnlyProfiles && c.playerUpdates.isNullOrEmpty() && c.lineupReplacements.isNullOrEmpty()) { "球员资料和替补映射只能随阵容保存" }
         require(c.runnerErrorResponsibility == null || c.kind == "runner" && c.runnerKind == "defensiveErrorAdvance") {
             "失误责任人只用于守备失误进垒"
@@ -650,7 +650,11 @@ internal class Session(
                 title = "TB 自动跑者安排"
                 notation = "TB"
             }
-            "date", "schedule" -> error("日期与赛程由平台处理")
+            "date", "schedule" -> {
+                val metadata = applyCalendar(g, c)
+                title = metadata.first
+                notation = metadata.second
+            }
             "note" -> {
                 require(c.text.isNotBlank())
                 title=c.text
@@ -711,46 +715,32 @@ internal class Session(
     }
 
     private fun pitch(action: PitchAction, thrown: Boolean) {
-        if (thrown) {
-            g.totalPitches++
-            g.appearancePitches++
-            pit(g.pitcher.id).apply {
-                pitches++
-                if (action != PitchAction.ball) strikes++
-            }
+        val result = LiveScoring.pitch(
+            LivePitch.valueOf(action.name), g.balls, g.strikes, g.appearancePitches, thrown,
+            if (g.rules.mode == GameMode.coachPitch) g.rules.coachPitchLimit else 0,
+            g.rules.mode == GameMode.slowPitch, g.rules.oneExtraFoul, g.extraFoulUsed,
+        )
+        g.totalPitches += result.pitchDelta
+        g.appearancePitches = result.appearancePitches
+        if (thrown) pit(g.pitcher.id).apply {
+            pitches += result.pitchDelta
+            strikes += result.strikeDelta
         }
         title = "${g.batter.name} · ${action.title}"
-        notation =
-            when (action) {
-                PitchAction.ball -> "B"
-                PitchAction.calledStrike -> "C"
-                PitchAction.swingingStrike -> "S"
-                PitchAction.foul -> "F"
-            }
-        when (action) {
-            PitchAction.ball -> {
-                if (g.rules.mode != GameMode.coachPitch) g.balls++
-                if (g.balls >= 4) award("BB")
-            }
-            PitchAction.calledStrike,
-            PitchAction.swingingStrike -> {
-                g.strikes++
-                if (g.strikes >= 3)
-                    strikeout(if (action == PitchAction.swingingStrike) "K" else "ꓘ")
-            }
-            PitchAction.foul -> {
-                if (g.strikes < 2) g.strikes++
-                else if (g.rules.mode == GameMode.slowPitch) {
-                    if (!g.rules.oneExtraFoul || g.extraFoulUsed) strikeout("K-F")
-                    else g.extraFoulUsed = true
-                }
-            }
+        notation = result.pitchNotation
+        g.balls = result.balls
+        g.strikes = result.strikes
+        g.extraFoulUsed = result.extraFoul
+        when (result.finish) {
+            LiveFinish.ongoing -> Unit
+            LiveFinish.walk -> award("BB")
+            LiveFinish.calledOut, LiveFinish.swingingOut, LiveFinish.foulOut -> strikeout(result.notation)
+            LiveFinish.pitchLimit -> coachLimit()
         }
-        if (notation in listOf("B", "C", "S", "F")) coachLimit()
     }
 
     private fun coachLimit() {
-        if (g.rules.mode == GameMode.coachPitch && g.appearancePitches >= g.rules.coachPitchLimit) {
+        if (g.rules.mode == GameMode.coachPitch && LiveScoring.reachedPitchLimit(g.appearancePitches, g.rules.coachPitchLimit)) {
             bat(g.batter.id).apply {
                 plateAppearances++
                 atBats++
@@ -881,8 +871,8 @@ internal class Session(
     private fun advance() {
         g.walkResponsiblePitcherID = null
         g.strikeoutResponsibleBatterID = null
-        if (g.isTop) g.awayBatterIndex = (g.awayBatterIndex + 1) % g.battingOrder.size
-        else g.homeBatterIndex = (g.homeBatterIndex + 1) % g.battingOrder.size
+        if (g.isTop) g.awayBatterIndex = LiveScoring.nextBatter(g.awayBatterIndex, g.battingOrder.size)
+        else g.homeBatterIndex = LiveScoring.nextBatter(g.homeBatterIndex, g.battingOrder.size)
         g.balls = g.rules.initialBalls
         g.strikes = g.rules.initialStrikes
         g.appearancePitches = 0
@@ -935,30 +925,21 @@ internal class Session(
     ): Pair<List<String>, Int> {
         g.unearnedRunnerIDs += g.automaticRunnerIDs
         for (pid in g.bases.filterNotNull()) g.runnerPitcherIDs.getOrPut(pid) { g.pitcher.id }
+        val resolved = LiveScoring.resolve(ds.mapIndexed { i, d ->
+            LiveMove(i, d.origin, d.arrivedAt, true)
+        }, g.remainingRuns)
         val newBases = MutableList<String?>(3) { null }
-        val scored = mutableListOf<String>()
-        var out = 0
+        for (move in resolved.occupied) newBases[move.destination - 1] = ds[move.index].playerID
         for (d in ds) {
             if (d.origin == 0) {
                 g.runnerPitcherIDs[d.playerID] = batterOwner
                 g.unearnedRunnerIDs -= d.playerID
                 if (unearnedBatter) g.unearnedRunnerIDs += d.playerID
             }
-            when (d.destination) {
-                -1 -> {
-                    out++
-                    g.automaticRunnerIDs -= d.playerID
-                }
-                4 -> {
-                    scored += d.playerID
-                    g.automaticRunnerIDs -= d.playerID
-                }
-                0 -> if (d.origin > 0) newBases[d.origin - 1] = d.playerID
-                else -> newBases[d.destination - 1] = d.playerID
-            }
+            if (d.destination == -1 || d.destination == 4) g.automaticRunnerIDs -= d.playerID
         }
         g.bases = newBases
-        return scored.take(g.remainingRuns) to out
+        return resolved.scorers.map { ds[it.index].playerID } to resolved.outs
     }
 
     private fun credit(res: Pair<List<String>, Int>, earned: Boolean, unearned: List<String> = emptyList()) {
@@ -1097,18 +1078,27 @@ internal class Session(
             pitches++
             strikes++
         }
-        when {
-            credited.isHit -> {
-                b.atBats++
-                b.hits++
-                pit(pitcher).hits++
-                if (credited == Outcome.double) b.doubles++
-                if (credited == Outcome.triple) b.triples++
-                if (credited == Outcome.homeRun) b.homeRuns++
-                if (g.isTop) g.awayHits++ else g.homeHits++
-            }
-            credited in listOf(Outcome.sacrificeBunt, Outcome.sacrificeFly) -> b.sacrifices++
-            credited != Outcome.other -> b.atBats++
+        val contact = when (credited) {
+            Outcome.single -> LiveContact.single
+            Outcome.double -> LiveContact.double
+            Outcome.triple -> LiveContact.triple
+            Outcome.homeRun -> LiveContact.homeRun
+            Outcome.sacrificeBunt, Outcome.sacrificeFly -> LiveContact.sacrifice
+            Outcome.error -> LiveContact.error
+            Outcome.pending, Outcome.pendingOut -> LiveContact.pending
+            Outcome.other -> LiveContact.other
+            else -> LiveContact.ordinary
+        }
+        val stats = LiveScoring.credit(contact, interference, call in setOf("groundDoublePlay", "doublePlayDrop"))
+        if (stats.atBat) b.atBats++
+        if (stats.sacrifice) b.sacrifices++
+        if (stats.bases > 0) {
+            b.hits++
+            pit(pitcher).hits++
+            if (stats.bases == 2) b.doubles++
+            if (stats.bases == 3) b.triples++
+            if (stats.bases == 4) b.homeRuns++
+            if (g.isTop) g.awayHits++ else g.homeHits++
         }
         for (d in ds) if (d.cause == "error" && d.destination != 0)
             g.unearnedRunnerIDs += d.playerID
@@ -1141,14 +1131,13 @@ internal class Session(
                 (o == Outcome.runnerTagOut || obs?.fielding != null || timing) && c.timingRunCounts == false
         )) res = emptyList<String>() to res.second
         if (interference) b.runsBattedIn += res.first.size
-        else if (call !in setOf("groundDoublePlay", "doublePlayDrop") &&
-            credited !in listOf(Outcome.error, Outcome.pendingOut, Outcome.pending, Outcome.other))
+        else if (stats.allowRBI)
             b.runsBattedIn +=
                 res.first.count { pid ->
                     val move = initial.first { it.playerID == pid }
                     move.destination == 4 && move.cause !in listOf("relay", "error", "award", "pending")
                 }
-        credit(res, !interference && credited !in listOf(Outcome.error, Outcome.pendingOut, Outcome.pending))
+        credit(res, stats.earned)
         val initialOuts = if (interference) 0 else initial.count { it.destination == -1 }
         val defense = c.playRuling?.adjudicatedDefense() ?:
             obs?.fielding?.let { main ->
@@ -2072,18 +2061,15 @@ internal class Session(
     }
 
     private fun registerOuts(n: Int) {
-        val actual = min(n, 3 - g.outs).coerceAtLeast(0)
-        pit(g.pitcher.id).outsRecorded += actual
-        g.outs += actual
-        if (g.outs >= 3) endHalf()
+        val result = LiveScoring.outs(g.outs, n)
+        pit(g.pitcher.id).outsRecorded += result.recorded
+        g.outs = result.total
+        if (result.endsHalf) endHalf()
     }
 
     private fun endHalf() {
         g.appearancePitches = 0
-        val regulation = g.rules.regulationInnings
-        val decision =
-            regulation != null && g.inning >= regulation && (!g.isTop || g.homeRuns > g.awayRuns)
-        if (decision) {
+        if (LiveScoring.needsDecision(g.inning, g.isTop, g.rules.regulationInnings ?: 0, g.homeRuns, g.awayRuns)) {
             // The winning run was already settled before the out. Legacy
             // operations without a walk-off ruling keep the old decision.
             if (adjudicated?.walkOffBases == null || g.pendingDecision != "walkOff")
@@ -2115,12 +2101,8 @@ internal class Session(
     }
 
     private fun walkOff() {
-        if (
-            !g.isTop &&
-                g.rules.regulationInnings?.let { g.inning >= it } == true &&
-                g.homeRuns > g.awayRuns &&
-                g.dismissedWalkOffHalf != g.halfKey
-        )
+        if (LiveScoring.walkOff(g.inning, g.isTop, g.rules.regulationInnings ?: 0,
+                g.homeRuns, g.awayRuns, g.dismissedWalkOffHalf == g.halfKey))
             g.pendingDecision = "walkOff"
     }
 

@@ -69,33 +69,26 @@ internal data class RunAdjudication(
             require(!needsTiming || c.timingRunCounts != null || runners.all { it.scoredBeforeThirdOut != null }) {
                 "请确认各跑者触本垒与第三出局的先后"
             }
-            var valid = when {
-                cancel || (needsTiming && c.timingRunCounts == false) -> emptyList()
-                needsTiming -> runners.filter { it.scoredBeforeThirdOut != false }
-                else -> runners
-            }
-            var credit = play
-            var walkOffBases: Int? = null
-            if (walkOffPossible && valid.size >= win) {
-                // Scorecard order can differ across entry screens. The lead runner scores first.
-                valid = valid.sortedByDescending { it.origin }
-                val value = hits.indexOf(play) + 1
-                if (play == Outcome.homeRun && (ruling?.walkOffBases ?: 4) == 4) {
-                    require(valid.size == ds.size) { "越墙本垒打请核对所有跑者合法踏垒" }
-                    walkOffBases = 4
-                } else {
-                    require(ruling?.walkOffBases == null || ruling.walkOffBases in 1..3) { "请核对再见安打垒数" }
-                    val actual = (c.decisions ?: ds).firstOrNull { it.origin == 0 }?.arrivedAt ?: value
-                    walkOffBases = minOf(value, 4 - valid[win - 1].origin, maxOf(1, actual))
-                    credit = hits[walkOffBases - 1]
-                    valid = valid.take(win)
-                }
+            val value = hits.indexOf(play) + 1
+            val result = LiveScoring.adjudicate(
+                ds.mapIndexed { i, d -> LiveMove(i, d.origin, d.arrivedAt, !needsTiming || d.scoredBeforeThirdOut != false) },
+                cancel || (needsTiming && c.timingRunCounts == false), ruling?.appealOrigin ?: -1, g.remainingRuns,
+                if (walkOffPossible) win else 0, value,
+                (c.decisions ?: ds).firstOrNull { it.origin == 0 }?.arrivedAt ?: value,
+                play == Outcome.homeRun && (ruling?.walkOffBases ?: 4) == 4,
+            )
+            val walkOffBases = result.walkOffBases.takeIf { it > 0 }
+            if (walkOffBases == 4) {
+                require(result.valid.size == ds.size) { "越墙本垒打请核对所有跑者合法踏垒" }
+            } else if (walkOffBases != null) {
+                require(ruling?.walkOffBases == null || ruling.walkOffBases in 1..3) { "请核对再见安打垒数" }
             } else {
                 require(ruling?.walkOffBases == null) { "请核对本场再见安打的适用局次和有效得分" }
                 if (!explicit && !individual) return null
             }
-            val scorers = valid.map { it.playerID }
-            val effective = scorers.take(g.remainingRuns)
+            val credit = walkOffBases?.let { hits[it - 1] } ?: play
+            val scorers = result.valid.map { ds[it.index].playerID }
+            val effective = result.effective.map { ds[it.index].playerID }
             return RunAdjudication(
                 scorers,
                 ds.map { if (it.destination == 4) it.copy(scoredBeforeThirdOut = it.playerID in effective) else it },

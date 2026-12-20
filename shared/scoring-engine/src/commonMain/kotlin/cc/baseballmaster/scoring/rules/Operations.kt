@@ -17,3 +17,13 @@ internal fun Game.nextOperationID(kind: String, draft: List<RecordedCommand> = e
     if (base !in used) return base
     return generateSequence(1) { it + 1 }.map { "$base-$it" }.first { it !in used }
 }
+
+// Only the Android host has access to its schedule snapshots and calendar.
+// A stand-alone replay must fail closed for these platform-only operations.
+@Suppress("UNUSED_PARAMETER")
+internal fun replaySchedule(game: Game, command: Command, id: String): Game =
+    error("赛程快照由平台处理")
+
+@Suppress("UNUSED_PARAMETER")
+internal fun applyCalendar(game: Game, command: Command): Pair<String, String> =
+    error("日期与赛程由平台处理")
