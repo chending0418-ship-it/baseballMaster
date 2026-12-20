@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Check a real fourth-ball ART trace and compare native scorebook layouts."""
+"""Verify fourth-ball ART traces and compare native scorebook layouts.
+
+--before expects the pre-KMP scorebook. Add --before-kmp for two builds
+that both use the common reducer. --pixels compares all but the clocks.
+"""
 from pathlib import Path
 from struct import iter_unpack, unpack_from
 from xml.etree import ElementTree
@@ -132,10 +136,12 @@ def check_pixels(root, scene):
 
 if __name__ == "__main__":
     root = Path(sys.argv[1])
+    if "--before-kmp" in sys.argv:
+        assert "--before" in sys.argv, "A KMP baseline requires two traces"
     check_trace(root / "after", True)
     saved = stored_situations(root / "after")
     if "--before" in sys.argv:
-        check_trace(root / "before", False)
+        check_trace(root / "before", "--before-kmp" in sys.argv)
         assert saved == stored_situations(root / "before"), "Stored score, revision or cursor changed"
         print(len(saved), "stored situations and journal positions match")
     for scene in ["ready", "walk", "undo", "redo", "wild", "reopened", "next"]:

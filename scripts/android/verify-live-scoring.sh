@@ -13,14 +13,20 @@ mkdir -p "$out"
 gradle=(scripts/android/gradle.sh --console plain --max-workers=1)
 emulator=false
 exchange=false
+before_kmp=false
 for arg in "$@"; do
     case "$arg" in
         --offline) gradle+=(--offline) ;;
         --emulator) emulator=true ;;
         --exchange) exchange=true ;;
-        *) echo "Usage: $0 [--offline] [--emulator] [--exchange]" >&2; exit 2 ;;
+        --before-kmp) before_kmp=true ;;
+        *) echo "Usage: $0 [--offline] [--emulator] [--exchange] [--before-kmp]" >&2; exit 2 ;;
     esac
 done
+if "$before_kmp" && [[ "$emulator" != true || -z "${BM_BASELINE_APK:-}" ]]; then
+    echo 'Use --before-kmp with --emulator and BM_BASELINE_APK.' >&2
+    exit 2
+fi
 tasks=(:core:test :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest)
 if "$exchange"; then
     # Optional historical exchanges are synthetic. Keep the original archives
@@ -192,4 +198,7 @@ instrument "$out/after/regressions" "$storage,$rulings" 4
 live_adb exec-out cat "/sdcard/Android/data/$app/files/090-third-out-order.png" > "$out/after/screens/android-third-out.png"
 file "$out/after/screens/android-third-out.png" | grep -F 'PNG image data'
 shasum -a 256 "$out/after/screens"/android-*.png > "$out/after/screens.sha256"
-python3 scripts/android/check-live-scoring.py "$out" ${BM_BASELINE_APK:+--before} | tee "$out/trace-layout.txt"
+checks=("$out")
+if [[ -n "${BM_BASELINE_APK:-}" ]]; then checks+=(--before); fi
+if "$before_kmp"; then checks+=(--before-kmp); fi
+python3 scripts/android/check-live-scoring.py "${checks[@]}" | tee "$out/trace-layout.txt"
