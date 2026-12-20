@@ -1,18 +1,20 @@
 # 棒球比赛记录大师 · Android 当前入口
 
-更新于 2026-12-20。本文件是 Android 唯一现行状态入口。
+更新于 2026-12-21。本文件是 Android 唯一现行状态入口。
 
-**Android 1.0.0（39）已撤下。** 2026-12-20 16:58（北京时间）[官网](https://baseballmaster.cc/scorekeeper#download)恢复 0.9.0（38）。两个入口、客户端识别来源及四个网页已复核，39 的 APK 和校验文件均返回 404。已安装用户保留现有数据，等待覆盖更新。
+**Android 1.0.0（43）官网正式版。** 2026-12-21 00:16（北京时间）[官网下载区](https://baseballmaster.cc/scorekeeper#download)已恢复 1.0.0。[签名、覆盖更新和验证](releases/1.0.0-Build43-官网正式版.md) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>)。原官网版在本机直接更新，保留比赛。官网的（39）下载继续关闭。
 
-**1.0.0（43）已签名，暂停分发。** [正式服务与双端验证](../../ios/docs/releases/3.3.0/Build5-球队赛会与双端验证.md) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>)。12 月 20 日 23:29 球队赛会服务上线。签名 APK 在模拟器通过 38 → 43、39 → 43 直接覆盖和公网双向读写。632 项测试及手机、折叠屏调试版回归通过。负责人先自测 iOS，再决定是否恢复 Android 更新。官网仍为 0.9.0（38）。
+**Android 1.0.0（39）历史撤回记录。** 2026-12-20 16:58（北京时间）[官网](https://baseballmaster.cc/scorekeeper#download)恢复 0.9.0（38）。两个入口、客户端识别来源及四个网页已复核，39 的 APK 和校验文件均返回 404。已安装用户可直接更新到（43）。
 
-**1.0.0 五入口开发阶段记录。** [赛会与统计](../../contracts/statistics-c/team-cups.md#五个入口) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。比赛、球队、赛会、统计、我的。个人赛会离线可用。球队赛会按单支共享球队授权，该阶段仅做本地联调。632 项测试通过，手机与折叠屏完成原生模拟器验证。已构建 Debug 和未签名 Release，未重新开放下载或更新。下面的（42）不含五入口改动。
+**1.0.0（43）分发前验证。** [正式服务与双端验证](../../ios/docs/releases/3.3.0/Build5-球队赛会与双端验证.md) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>)。12 月 20 日 23:29 球队赛会服务上线。签名 APK 在模拟器通过 38 → 43、39 → 43 直接覆盖和公网双向读写。632 项测试及手机、折叠屏调试版回归通过。该阶段官网提供 0.9.0（38），现已更新。
+
+**1.0.0 五入口开发阶段记录。** [赛会与统计](../../contracts/statistics-c/team-cups.md#五个入口) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>) · [PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。比赛、球队、赛会、统计、我的。个人赛会离线可用。球队赛会按单支共享球队授权，该阶段仅做本地联调。632 项测试通过，手机与折叠屏完成原生模拟器验证。已构建 Debug 和未签名 Release，未重新开放下载或更新。下面的（42）不含五入口改动。
 
 **1.0.0 五入口功能预览。** [三场比赛，一届赛会](../../docs/design/marketing/ios-3.3.0-android-1.0.0/tournament/README.md)用 Android 手机和折叠屏原生模拟器画面展示球队赛会及对手统计。微信与小红书材料统一留存于 iOS 工作树。尚未投放，未恢复官网下载。
 
-**1.0.0（42）五入口改动前的本地候选。** [下拉菜单与合并统计](../../contracts/statistics-c/team-cups.md) · [版本计划](<plans/1.0.0 发布功能计划.md#cup-menu>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。统计和筛选比赛页用一行菜单列出当前球队参加的赛会。「合并统计」解释重复记录的处理方式，预览按选中的对象计算。手机和折叠屏模拟器验证通过，手机另测 24 个赛会及签名包 39 → 42 直接覆盖。已完成本地签名，未恢复官网分发。
+**1.0.0（42）五入口改动前的本地候选。** [下拉菜单与合并统计](../../contracts/statistics-c/team-cups.md) · [版本计划](<plans/1.0.0 发布功能计划.md#cup-menu>) · [PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。统计和筛选比赛页用一行菜单列出当前球队参加的赛会。「合并统计」解释重复记录的处理方式，预览按选中的对象计算。手机和折叠屏模拟器验证通过，手机另测 24 个赛会及签名包 39 → 42 直接覆盖。已完成本地签名，未恢复官网分发。
 
-**1.0.0（41）已被（42）替代。** [按参赛球队选择赛会](../../contracts/statistics-c/team-cups.md) · [版本计划](<plans/1.0.0 发布功能计划.md#team-cups>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。统计页直接列出当前球队参加的赛会。切换球队后只保留有效选择，旧分组按已有比赛自动识别。手机、折叠屏模拟器和签名包 39 → 40 → 41 连续覆盖验证通过。未恢复官网分发。
+**1.0.0（41）已被（42）替代。** [按参赛球队选择赛会](../../contracts/statistics-c/team-cups.md) · [版本计划](<plans/1.0.0 发布功能计划.md#team-cups>) · [PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。统计页直接列出当前球队参加的赛会。切换球队后只保留有效选择，旧分组按已有比赛自动识别。手机、折叠屏模拟器和签名包 39 → 40 → 41 连续覆盖验证通过。未恢复官网分发。
 
 **1.0.0（40）上次本地候选。** [修复与回归](../../contracts/statistics-c/installation-regression.md) · [签名与验证](releases/1.0.0-Build40-统计及练习.md)。使用相同包名与签名轮换链。尚未重新开放下载或更新。
 
