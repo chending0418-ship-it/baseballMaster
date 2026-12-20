@@ -1,8 +1,9 @@
 package cc.baseballmaster.scorekeeper
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -28,40 +29,39 @@ import android.app.DatePickerDialog
 import java.time.LocalDate
 
 @Composable
-internal fun SeasonOption(label: String, value: String, tag: String, items: Map<String, String>, choose: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+internal fun SeasonOption(label: String, value: String, tag: String, items: Map<String, String>,
+    selectedKey: String? = null, choose: (String) -> Unit) {
+    var open by remember(items, selectedKey) { mutableStateOf(false) }
     Box {
-        Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clickable { open = true }.testTag(tag),
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = true }.testTag(tag),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+            Text(label, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(8.dp))
             Text(value, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 190.dp))
+                modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
             Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.primary)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false },
+            modifier = Modifier.heightIn(max = 360.dp).semantics { testTagsAsResourceId = true }) {
             items.forEach { (key, option) ->
-                DropdownMenuItem({ Text(option) }, { open = false; choose(key) }, Modifier.testTag("$tag-$key"))
+                val active = selectedKey == key
+                DropdownMenuItem(text = { Text(option) }, onClick = {
+                    open = false
+                    if (!active) choose(key)
+                }, modifier = Modifier.testTag("$tag-$key").semantics {
+                    if (selectedKey != null) selected = active
+                }, trailingIcon = if (active) { { Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary) } } else null)
             }
         }
     }
 }
 
 @Composable
-internal fun SeasonCupChoices(cups: List<SeasonCup>, current: String?, tag: String, choose: (String?) -> Unit) {
-    Column(Modifier.fillMaxWidth().selectableGroup()) {
-        @Composable fun option(id: String?, name: String) {
-            val selected = current == id
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-${id ?: "all"}")
-                .selectable(selected, role = Role.RadioButton) { if (!selected) choose(id) },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RadioButton(selected, onClick = null)
-                Text(name, style = MaterialTheme.typography.bodyMedium,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-            }
-        }
-        option(null, "不限赛会")
-        for (cup in cups) option(cup.id, cup.name)
+internal fun SeasonCupMenu(cups: List<SeasonCup>, current: String?, tag: String, choose: (String?) -> Unit) {
+    val items = remember(cups) { mapOf("" to "不限赛会") + cups.associate { it.id to it.name } }
+    val key = current.orEmpty()
+    SeasonOption("赛会（${cups.size}）", items[key] ?: "不限赛会", tag, items, selectedKey = key) {
+        choose(it.ifBlank { null })
     }
 }
 
@@ -123,7 +123,7 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
                             period = "all"
                         }
                     }
-                } else SeasonCupChoices(cups, draft.cup, "filter-cup") {
+                } else SeasonCupMenu(cups, draft.cup, "filter-cup") {
                     draft = draft.forCup(it)
                     period = "all"
                 }
@@ -147,7 +147,7 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
         if (period != "all") CardBlock {
             val from = draft.from ?: latest
             val to = draft.to ?: latest
-            if (period == "year") SeasonOption("年度", from.take(4), "season-year", years.associateWith { it }, ::year)
+            if (period == "year") SeasonOption("年度", from.take(4), "season-year", years.associateWith { it }, choose = ::year)
             else {
                 SeasonRow(if (period == "day") "比赛日期" else "起始日期", "", "season-start", onClick = {
                     calendar(from) { span(it, if (period == "day") it else to) }

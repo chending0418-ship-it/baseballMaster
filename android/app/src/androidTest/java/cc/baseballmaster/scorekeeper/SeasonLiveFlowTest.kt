@@ -133,7 +133,7 @@ class SeasonLiveFlowTest {
         Log.i("BMSeason", "opponent=B cup=g1,g3 runs=7/6 player=B7 H/AB=2/5 contacts=5 analysis=2 reports=2")
     }
 
-    private fun scenario(seed: Boolean, run: () -> Unit) {
+    private fun scenario(seed: Boolean, extraCups: Int = 0, run: () -> Unit) {
         check(args.getString("isolatedSeasonAvd") == "yes")
         check(android.os.Build.HARDWARE.startsWith("ranchu") && context.packageName == "cc.baseballmaster.scorekeeper.preview")
         Configurator.getInstance().setWaitForIdleTimeout(500).setWaitForSelectorTimeout(3000)
@@ -150,18 +150,22 @@ class SeasonLiveFlowTest {
                 else throw java.io.IOException("offline fixture")
             }
             androidTeamDirectoryTestOverride = { TeamDirectorySession(TeamDirectoryClient(offline), session, "Season") }
+            val extra = (1..extraCups).map { i -> fixture.local.first().copy(id = "extra-$i") }
+            val local = fixture.local + extra
             if (seed) {
                 val empty = snapshot()
                 check(empty.first.isEmpty() && empty.second.isEmpty() && empty.third.isEmpty() && store.load() == SeasonBook())
                 runBlocking {
                     for (team in fixture.teams) database.dao().insertTeam(TeamEntity(team.id, team.name, GameJson.encodeToString(team), team.isOpponent))
-                    for (game in fixture.local) database.dao().insertGame(GameEntity(game.id, GameJson.encodeToString(game), game.revision, game.updatedAt, 1))
+                    for (game in local) database.dao().insertGame(GameEntity(game.id, GameJson.encodeToString(game), game.revision, game.updatedAt, 1))
                 }
-                store.save(initial)
-                checkReports(remote)
+                store.save(initial.copy(cups = initial.cups + extra.mapIndexed { n, game ->
+                    SeasonCup("long-$n", "第${n + 1}届青少年邀请赛", setOf(game.id))
+                }))
+                if (extra.isEmpty()) checkReports(remote)
             }
             val before = snapshot()
-            assertEquals(fixture.local.map { it.id }.sorted(), before.first.map { it.id })
+            assertEquals(local.map { it.id }.sorted(), before.first.map { it.id })
             activity.launchActivity(null)
             assertTrue(device.wait(Until.hasObject(By.res("tab-2")), 30_000))
             click("tab-2")
@@ -169,13 +173,47 @@ class SeasonLiveFlowTest {
             assertFalse(device.hasObject(By.res("season-enable")))
             run()
             assertEquals(before, snapshot())
-            Log.i("BMSeason", "Room unmodified games=5 seed=$seed")
+            Log.i("BMSeason", "Room unmodified games=${local.size} seed=$seed")
         } catch (failure: Throwable) {
             runCatching { shot("failure") }
             throw failure
         } finally {
             androidTeamDirectoryTestOverride = null
         }
+    }
+
+    @Test fun manyCupsAndMergePreview() = scenario(true, extraCups = 23) {
+        val original = store.load()
+        click("stats-team-picker")
+        click("stats-team-picker-option-B")
+        text("赛会（24）")
+        val top = node("stats-open-game-filter").visibleBounds.top
+        assertFalse(device.hasObject(By.res("stats-cup-long-0")))
+        shot("many-closed")
+        click("stats-cup")
+        text("不限赛会")
+        node("stats-cup-long-0")
+        shot("many-open")
+        val menu = device.findObjects(By.scrollable(true)).first { it.hasObject(By.res("stats-cup-long-0")) }
+        menu.scrollUntil(Direction.DOWN, Until.hasObject(By.res("stats-cup-long-22")))
+        click("stats-cup-long-22")
+        text("第23届青少年邀请赛")
+        text("已选 1 / 1 场")
+        assertEquals(top, node("stats-open-game-filter").visibleBounds.top)
+        shot("many-chosen")
+        device.wait(Until.findObject(By.desc("统计口径")), 8_000).click()
+        text("合并统计").click()
+        click("season-link-from")
+        scrollClick("season-link-from-G")
+        click("season-link-to")
+        click("season-link-to-C")
+        text("预览合并统计").click()
+        assertTrue(device.wait(Until.hasObject(By.textContains("南湾 共有 2 场已完赛记录")), 10_000))
+        shot("target-preview")
+        text("取消").click()
+        click("stats-links-back")
+        text("第23届青少年邀请赛")
+        assertEquals(original, store.load())
     }
 
     @Test fun statisticsAndTournaments() = scenario(true) {
@@ -187,6 +225,7 @@ class SeasonLiveFlowTest {
         click("stats-season-picker-option-all")
         text("已选 3 / 3 场")
         click("stats-open-game-filter")
+        click("filter-cup")
         click("filter-cup-cup")
         capture("filter") {
             node("stats-save-filter")
@@ -195,7 +234,8 @@ class SeasonLiveFlowTest {
         }
         click("stats-save-filter")
         capture("cup") {
-            assertTrue(node("stats-cup-cup").isChecked)
+            node("stats-cup")
+            text("跨年杯")
             text("已选 2 / 2 场")
             text("2 场比赛 · 1胜1负0平")
         }
@@ -257,13 +297,29 @@ class SeasonLiveFlowTest {
         val id = created.cups.single { it.name == "周末友谊赛" }.id
         assertEquals(setOf("g2", "g5"), created.cups.single { it.id == id }.members)
         capture("team-cups") {
-            assertTrue(node("stats-cup-$id").isChecked)
-            node("stats-cup-cup")
+            node("stats-cup")
+            text("周末友谊赛")
+            text("赛会（2）")
+            assertFalse(device.hasObject(By.res("stats-cup-cup")))
             text("已选 1 / 1 场")
         }
+        click("stats-cup")
+        node("stats-cup-$id")
+        text("不限赛会")
+        shot(if (fold) "fold-open-cup-menu" else "android-cup-menu")
         click("stats-cup-cup")
         text("已选 2 / 2 场")
+        click("stats-cup")
         click("stats-cup-$id")
+        text("已选 1 / 1 场")
+        device.wait(Until.findObject(By.desc("统计口径")), 8_000).click()
+        text("合并统计").click()
+        text("同一支球队有两份记录？")
+        shot(if (fold) "fold-open-merge-team" else "android-merge-team")
+        click("choice-links-player")
+        text("同一名球员有两份记录？")
+        shot(if (fold) "fold-open-merge-player" else "android-merge-player")
+        click("stats-links-back")
         text("已选 1 / 1 场")
         click("stats-open-cups")
         text("周末友谊赛")
@@ -328,7 +384,7 @@ class SeasonLiveFlowTest {
         click("stats-team-picker")
         click("stats-team-picker-option-E")
         node("stats-open-cups")
-        assertFalse(device.hasObject(By.res("stats-cup-all")))
+        assertFalse(device.hasObject(By.res("stats-cup")))
         click("stats-open-cups")
         click("season-cup-create")
         node("season-edit-name").text = "海湾邀请赛"
@@ -337,15 +393,15 @@ class SeasonLiveFlowTest {
         scrollClick("season-cup-save")
         text("确认转入").click()
         await("new cup") { store.load().cups.any { it.name == "海湾邀请赛" } }
-        val newID = store.load().cups.single { it.name == "海湾邀请赛" }.id
         text("已选 2 / 2 场")
-        assertTrue(node("stats-cup-$newID").isChecked)
+        node("stats-cup")
+        text("海湾邀请赛")
         text("海鹰 · 对手")
         shot(if (fold) "fold-open-other-team-created" else "android-other-team-created")
         click("stats-team-picker")
         click("stats-team-picker-option-E")
         text("已选 1 / 1 场")
-        assertFalse(device.hasObject(By.res("stats-cup-all")))
+        assertFalse(device.hasObject(By.res("stats-cup")))
         shot(if (fold) "fold-open-team-switched" else "android-team-switched")
     }
 }

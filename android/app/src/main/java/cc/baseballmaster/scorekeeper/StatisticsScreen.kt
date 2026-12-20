@@ -482,7 +482,7 @@ internal fun StatisticsScreen(
         if (selectedValid == null) requireNotNull(eligible) else SeasonStatisticsCalculator.calculate(team, games, year, mode, selectedValid)
     } else response?.getOrNull()?.second
     if (workspace != null && page == "links") {
-        ProductPage("身份关联", onBack = { page = "" }, busy = workspace.saving) {
+        ProductPage("合并统计", onBack = { page = "" }, busy = workspace.saving, backTag = "stats-links-back") {
             SeasonLinks(workspace.facts, workspace.book, team.id, workspace.saving, workspace.save)
         }
     }
@@ -490,8 +490,8 @@ internal fun StatisticsScreen(
         ProductTabHeader("统计")
         if (response == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else CardBlock {
-            Text("当前统计资料存在冲突，请核对比赛来源和身份关联。")
-            TextButton({ page = "links" }) { Text("核对身份关联") }
+            Text("当前统计资料存在冲突，请核对比赛来源和合并统计的记录。")
+            TextButton({ page = "links" }) { Text("检查合并统计") }
         }
         return
     }
@@ -552,7 +552,7 @@ internal fun StatisticsScreen(
                 }
             }
             if (choices.isNotEmpty()) {
-                SeasonCupChoices(choices, request.cup, "stats-cup") { applyScope(request.forCup(it)) }
+                SeasonCupMenu(choices, request.cup, "stats-cup") { applyScope(request.forCup(it)) }
             } else if (scoped) Text("按比赛日期自动归入年度，无需创建或划分赛季。",
                 modifier = Modifier.padding(vertical = 5.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if(team.source=="sharedSnapshot") Text("本机统计 · 未计入球队正式档案", Modifier.testTag("stats-shared-snapshot-note"), fontSize=12.sp)
@@ -938,5 +938,5 @@ private fun StatisticsHelp(modifier: Modifier = Modifier, links: () -> Unit) {
     if(open) AlertDialog(onDismissRequest={open=false},title={Text("统计口径")},text={
         Text("按所选球队和比赛当地日期统计。已结束的观赛记录计入双方，练习和未结束的比赛不计入。\n\nERA 按 7 局计算。局数的小数位表示出局数，0.1 为 1 人出局。\n\n守备率 =（刺杀 + 助杀）÷ 守备机会；DP 为球员参与次数。\n\n“—”表示缺少计算该比率所需的记录。")
     },confirmButton={TextButton({open=false}) {Text("完成")}},
-        dismissButton={TextButton({open=false;links()},Modifier.testTag("stats-links")) {Text("关联球队或球员")}})
+        dismissButton={TextButton({open=false;links()},Modifier.testTag("stats-links")) {Text("合并统计")}})
 }

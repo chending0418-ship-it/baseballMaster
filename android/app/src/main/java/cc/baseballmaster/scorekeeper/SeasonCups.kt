@@ -228,9 +228,13 @@ internal fun SeasonLinks(facts: SeasonFacts, book: SeasonBook, team: String?, bu
     var to by remember(group) { mutableStateOf("") }
     var pending by remember { mutableStateOf<SeasonBook?>(null) }
     val options = if (group == "team") teams else candidates
-    SeasonHeading("身份关联")
-    SeasonHint("只合并统计中的同一身份。请根据来源编号核对，原始比赛和名单保持不变。")
     StatisticsSegmented("links", mapOf("team" to "球队", "player" to "当前球队的球员"), group) { group = it }
+    val player = group == "player"
+    SeasonHeading(if (player) "同一名球员有两份记录？" else "同一支球队有两份记录？")
+    val club = team?.let { facts.teams[it]?.name } ?: "当前球队"
+    Text(if (player) "例如，球员换了背号后又建了一份资料。选出「$club」里这名球员的两份记录，就能一起看个人数据。"
+        else "例如，球队改名后，新旧队名下都有比赛。把旧队名下的比赛计入新队名，就能一起看战绩。")
+    SeasonHint("先预览，确认后才生效。原比赛和名单不变，随时可以解除。")
     CardBlock {
         val links = if (group == "team") book.teamLinks else book.playerLinks.filter { it.team == team }.associate { it.from to it.to }
         for ((a,b) in links) {
@@ -241,22 +245,29 @@ internal fun SeasonLinks(facts: SeasonFacts, book: SeasonBook, team: String?, bu
                 }) { Text("解除") }
             }
         }
-        if (options.size < 2) SeasonHint("暂无可关联的其他记录") else {
-            SeasonOption("历史记录", options[from] ?: "选择来源", "season-link-from",
-                options.filterKeys { it !in links && it !in links.values }) { from = it; to = "" }
-            SeasonOption("保留身份", options[to] ?: "选择目标", "season-link-to",
+        val sources = options.filterKeys { it !in links && it !in links.values }
+        if (sources.isEmpty() || options.keys.count { it !in links } < 2) {
+            SeasonHint(if (player) "当前球队没有其他可选球员。" else "没有其他可选球队。")
+        } else {
+            SeasonOption(if (player) "原球员记录" else "原球队记录", options[from] ?: "请选择", "season-link-from",
+                sources) { from = it; to = "" }
+            SeasonOption(if (player) "计入球员" else "计入球队", options[to] ?: "请选择", "season-link-to",
                 options.filterKeys { it != from && it !in links }) { to = it }
             TextButton({
                 pending = if (group == "team") book.copy(teamLinks = links + (from to to))
                 else book.copy(playerLinks = book.playerLinks + SeasonLink(requireNotNull(team), from, to))
-            }, enabled = from in options && to in options && !busy) { Text("预览关联") }
+            }, enabled = from in options && to in options && !busy) { Text("预览合并统计") }
         }
     }
     pending?.let { proposal ->
-        val preview = seasonValue(proposal) {
-            facts.overview(proposal, SeasonQuery(team?.let(proposal::team)))
+        // The user can link two teams other than the one currently being viewed.
+        val affected = (proposal.teamLinks.keys + book.teamLinks.keys).firstOrNull {
+            proposal.teamLinks[it] != book.teamLinks[it]
+        } ?: team
+        val preview = seasonValue(facts, proposal, affected) {
+            facts.overview(proposal, SeasonQuery(affected?.let(proposal::team)))
         }
-        AlertDialog(onDismissRequest = { pending = null }, title = { Text("核对身份变更") }, text = {
+        AlertDialog(onDismissRequest = { pending = null }, title = { Text("核对统计结果") }, text = {
             when {
                 preview == null -> LinearProgressIndicator()
                 preview.isFailure -> Text("存在重复上场或同场对阵冲突，请重新选择。")

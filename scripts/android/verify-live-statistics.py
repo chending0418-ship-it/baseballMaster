@@ -51,7 +51,7 @@ def exercise(device, dest, layout, case, scenes, receipts):
                 proc.wait(timeout=10)
 
 
-def run(layout):
+def run(layout, many_cups=False):
     model = "7.6in Foldable" if layout == "fold" else "pixel_5"
     dest = ROOT / "output/validation/1.0.0/stats-live" / (layout + "-" + uuid4().hex[:8])
     dest.mkdir(parents=True)
@@ -75,12 +75,20 @@ def run(layout):
                 result["sha256"][package] = device.adb("shell", "sha256sum", path).split()[0]
             if layout == "fold":
                 postures["ready"] = FOLD["transition"](device, dest, "ready", "open")
+            if many_cups:
+                exercise(device, dest, layout, "manyCupsAndMergePreview", (), postures)
+                for scene in ("many-closed", "many-open", "many-chosen", "target-preview"):
+                    sizes[scene] = FOLD["pull"](device, dest, scene)
+                result["passed"] = True
+                print(sizes, flush=True)
+                return
             exercise(device, dest, layout, "statisticsAndTournaments", SCENES[:-1], postures)
             device.guard()
             device.adb("shell", "am", "force-stop", PKG)
             exercise(device, dest, layout, "reopenAfterProcessStop", SCENES[-1:], postures)
             prefix = "fold-open-" if layout == "fold" else "android-"
-            for scene in (*SCENES, "teams", "day", "contacts", "transfer", "other-team-created", "team-switched"):
+            for scene in (*SCENES, "teams", "day", "contacts", "transfer", "other-team-created", "team-switched",
+                          "cup-menu", "merge-team", "merge-player"):
                 sizes[prefix + scene] = FOLD["pull"](device, dest, prefix + scene)
             if layout == "fold":
                 for scene in SCENES:
@@ -116,12 +124,13 @@ def run(layout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", choices=["phone", "fold", "both"], default="both")
+    parser.add_argument("--many-cups", action="store_true", help="Scroll 24 tournaments and verify the merge preview target")
     args = parser.parse_args()
     os.environ.setdefault("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))
     os.environ.setdefault("JAVA_HOME", "/Applications/Android Studio.app/Contents/jbr/Contents/Home")
     os.environ["PATH"] = os.environ["ANDROID_HOME"] + "/platform-tools:" + os.environ["PATH"]
     for layout in ("phone", "fold") if args.device == "both" else [args.device]:
-        run(layout)
+        run(layout, args.many_cups)
 
 
 if __name__ == "__main__":
