@@ -942,7 +942,7 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             .updateGame(
                 GameEntity(
                     gameID,
-                    GameJson.encodeToString(next),
+                    if (imported == null && writer == null) localGameJson.encodeToString(next) else GameJson.encodeToString(next),
                     next.revision,
                     System.currentTimeMillis(),
                     if(next.scheduledSetupPending) 5 else 4,
@@ -999,6 +999,10 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
     )
 
     companion object {
+        // Room only. The same generated serializer reads both full and compact
+        // records. Keep imported Apple sources and shared documents canonical.
+        internal val localGameJson = kotlinx.serialization.json.Json(GameJson) { encodeDefaults = false }
+
         fun decode(entity: GameEntity): Game {
             check(entity.payloadVersion in 1..5) { "比赛格式较新，原资料已保留，请使用兼容版本" }
             return GameJson.decodeFromString<Game>(entity.payload).also {

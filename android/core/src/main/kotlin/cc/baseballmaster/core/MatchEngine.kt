@@ -10,6 +10,7 @@ import java.util.UUID
  */
 object MatchEngine {
     internal fun checkpoint(game: Game) = Shared.checkpoint(game)
+    internal fun checkpointState(game: Game) = Shared.checkpointState(game)
 
     fun changeRecordingMethod(input: Game, method: String, at: Long = System.currentTimeMillis()) =
         Shared.changeRecordingMethod(input, method, at)
