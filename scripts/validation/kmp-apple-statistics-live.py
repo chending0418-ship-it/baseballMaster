@@ -5,6 +5,7 @@ python3 scripts/validation/kmp-apple-statistics-live.py
 python3 scripts/validation/kmp-apple-statistics-live.py --model iphone
 python3 scripts/validation/kmp-apple-statistics-live.py --model ipad --reuse-build
 python3 scripts/validation/kmp-apple-statistics-live.py --filter-only
+python3 scripts/validation/kmp-apple-statistics-live.py --team-cups
 
 Only a successful run publishes original, unmodified XCTest attachments under screens/.
 The separate runs/ folders preserve all earlier results and build logs.
@@ -23,13 +24,16 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "output/validation/3.3.0/statistics-live"
 DERIVED = OUT / "DerivedDataUI"
 MODELS = {"iphone": "iPhone-17-Pro-Max", "ipad": "iPad-Pro-11-inch-M5-12GB"}
+REVIEW_MODELS = {"iPhone-6.3": "iPhone-17-Pro", "iPad-13": "iPad-Pro-13-inch-M4-8GB", "iPhone-6.9": "iPhone-17-Pro-Max"}
 TEST = "-only-testing:BaseballMasterUITests/StatisticsScreens"
 LEGACY = "-only-testing:BaseballMasterUITests/BaseballMasterUITests/testV22TeamGameSelectionEmptyRestoreAndPlayerScope"
 FILTER_SCENES = {"home-list", "home-all", "home-choice"}
+CUP_SCENES = {"choose-participant", "direct-cups"}
 SCENES = {
     "overview", "tournament", "teams", "cup", "analysis", "pdf", "player", "filter", "date",
     "empty", "all-games", "create", "transfer", "reopened", "delete", "retained",
-} | FILTER_SCENES
+    "team-cups", "other-team-created", "team-switched", "no-team-cups",
+} | FILTER_SCENES | CUP_SCENES
 
 
 def run(command, log):
@@ -90,9 +94,11 @@ def export(bundle, expected):
 
 
 def simulate(model, manifest, digest, out, runtime, filter_only):
+    cups_only = model in REVIEW_MODELS
+    product = (REVIEW_MODELS if cups_only else MODELS)[model]
     name = f"BM-LiveStats-{model}-{uuid4().hex[:10]}"
     device = subprocess.check_output(["xcrun", "simctl", "create", name,
-                                      "com.apple.CoreSimulator.SimDeviceType." + MODELS[model],
+                                      "com.apple.CoreSimulator.SimDeviceType." + product,
                                       "com.apple.CoreSimulator.SimRuntime.iOS-" + runtime.replace(".", "-")],
                                      text=True).strip()
     bundle = out / f"{model}.xcresult"
@@ -100,20 +106,21 @@ def simulate(model, manifest, digest, out, runtime, filter_only):
         run(["xcrun", "simctl", "bootstatus", device, "-b"], out / f"{model}-boot.log")
         subprocess.run(["xcrun", "simctl", "status_bar", device, "override", "--time", "9:41",
                         "--batteryState", "charged", "--batteryLevel", "100"], check=True)
-        selection = TEST + "/testAllGamesSelectionAndAccessibility" if filter_only else TEST
+        selection = [TEST + "/testTeamCupChoice"] if cups_only else [
+            TEST + "/testAllGamesSelectionAndAccessibility" if filter_only else TEST, LEGACY]
         run(["xcodebuild", "test-without-building", "-xctestrun", manifest,
              "-destination", "platform=iOS Simulator,id=" + device, "-parallel-testing-enabled", "NO",
-             "-resultBundlePath", bundle, selection, LEGACY], out / f"{model}.log")
+             "-resultBundlePath", bundle, *selection], out / f"{model}.log")
     finally:
         subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
         subprocess.run(["xcrun", "simctl", "delete", device], check=True)
     result = json.loads(subprocess.check_output(
         ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", bundle]))
-    expected_tests = 2 if filter_only else 3
+    expected_tests = 1 if cups_only else 2 if filter_only else 4
     if result["result"] != "Passed" or result["passedTests"] != expected_tests or result["totalTestCount"] != expected_tests:
         raise RuntimeError("Incomplete UI test: " + str(bundle))
-    shots = export(bundle, FILTER_SCENES if filter_only else SCENES)
-    summary = {**digest, "model": MODELS[model], "runtime": runtime, "result": result,
+    shots = export(bundle, CUP_SCENES if cups_only else FILTER_SCENES if filter_only else SCENES)
+    summary = {**digest, "model": product, "runtime": runtime, "result": result,
                "xcresult": str(bundle.relative_to(OUT)), "screens": shots}
     screens = OUT / "screens"
     screens.mkdir(exist_ok=True)
@@ -127,18 +134,23 @@ def simulate(model, manifest, digest, out, runtime, filter_only):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", choices=MODELS)
+    parser.add_argument("--model", choices=[*MODELS, *REVIEW_MODELS])
     parser.add_argument("--runtime", default="26.2")
-    parser.add_argument("--filter-only", action="store_true", help="Only check the match list and existing team/player filter")
+    cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--filter-only", action="store_true", help="Only check the match list and existing team/player filter")
+    cases.add_argument("--team-cups", action="store_true", help="Verify team selection at the three review sizes")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--build-only", action="store_true")
     mode.add_argument("--reuse-build", action="store_true", help="Reuse this script's last UI build")
     args = parser.parse_args()
+    models = REVIEW_MODELS if args.team_cups else MODELS
+    if args.model and args.model not in models:
+        parser.error("Use --team-cups with the review sizes only")
     out = OUT / "runs" / uuid4().hex[:10]
     out.mkdir(parents=True)
     manifest, digest = build(out, args.reuse_build)
     if not args.build_only:
-        for model in ([args.model] if args.model else MODELS):
+        for model in ([args.model] if args.model else models):
             simulate(model, manifest, digest, out, args.runtime, args.filter_only)
 
 

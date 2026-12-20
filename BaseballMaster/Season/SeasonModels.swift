@@ -28,6 +28,7 @@ struct SeasonQuery: Codable, Equatable {
         cup = id
         from = nil
         to = nil
+        mode = nil
         selected = nil
     }
 

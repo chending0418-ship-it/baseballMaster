@@ -15,6 +15,7 @@ struct SeasonScope {
     let book: SeasonBook
     let input: SeasonRequest
     let catalog: SeasonResult
+    let teamCups: [SeasonCup]
     let result: SeasonResult
     let team: Team?
     let summary: TeamSeasonStatistics
@@ -48,6 +49,18 @@ struct SeasonScope {
             }
         }
         if scope.team == nil { scope.team = catalog.teams.first?.id }
+        if let previous, previous.input.index === request.index, previous.query.team == scope.team {
+            teamCups = previous.teamCups
+        } else {
+            let ids = Set(scope.team.flatMap { request.index?.cupIds(team: $0) } ?? [])
+            teamCups = catalog.cups.filter { ids.contains($0.id) }
+        }
+        // The team owns the statistical scope. Editing a group, revoking a
+        // source or switching clubs must not strand the view on an invalid pair.
+        if let cup = scope.cup, !teamCups.contains(where: { $0.id == cup }) {
+            scope.cup = nil
+            scope.selected = nil
+        }
         request.query = scope
         input = request
         scope.summaryOnly = true
@@ -125,6 +138,7 @@ struct SeasonHub<Content: View>: View {
                     onCancel: { operation.cancel() })
                 guard !Task.isCancelled else { return }
                 output = value
+                if query != value.query { query = value.query }
                 failed = false
             } catch {
                 guard !Task.isCancelled else { return }

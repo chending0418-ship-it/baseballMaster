@@ -1,11 +1,36 @@
 import SwiftUI
 
+/// Only ask when several participants are possible and the current team
+/// cannot be used. Selecting a team changes the statistics query only.
+private struct CupTeamChoice: Identifiable, View {
+    let id = UUID()
+    let title: String
+    let teams: [SeasonClub]
+    let select: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("当前球队未参加此赛会，请选择要查看的参赛球队。") {
+                    ForEach(teams) { team in
+                        Button(team.name) { select(team.id) }
+                            .accessibilityIdentifier("season-team-" + team.id)
+                    }
+                }
+            }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+        }.tint(BMTheme.green).presentationDetents([.medium, .large])
+    }
+}
+
 struct SeasonTournaments: View {
     let input: SeasonRequest
     let catalog: SeasonResult
     let book: SeasonBook
     let save: (SeasonBook, SeasonQuery) -> Void
     @State private var editing: SeasonCup?
+    @State private var teamChoice: CupTeamChoice?
     @State private var deleting: SeasonCup?
     @Environment(\.horizontalSizeClass) private var horizontal
 
@@ -36,9 +61,10 @@ struct SeasonTournaments: View {
         }.bmScreenBackground()
         .navigationTitle("赛会管理").navigationBarTitleDisplayMode(.inline).toolbar { SeasonDone() }
         .sheet(item: $editing) { cup in
-            NavigationStack { SeasonCupEditor(cup: cup, catalog: catalog, book: book, query: input.query, save: save) }
+            NavigationStack { SeasonCupEditor(cup: cup, catalog: catalog, book: book, input: input, query: input.query, save: save) }
                 .tint(BMTheme.green)
         }
+        .sheet(item: $teamChoice) { $0 }
         .alert("删除赛会？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                presenting: deleting) { cup in
             Button("删除赛会", role: .destructive) {
@@ -55,7 +81,8 @@ struct SeasonTournaments: View {
     private func summary(_ cup: SeasonCup) -> some View {
         let membership = Set(cup.members)
         let matches = catalog.matches.filter { membership.contains($0.source) }
-        let teams = Set(matches.flatMap { [$0.away, $0.home] })
+        let roster = input.index?.participants(sources: cup.members, preferred: input.query.team)
+        let teams = Set(roster?.teamIds ?? [])
         let dates = matches.compactMap(\.date).sorted()
         let start = dates.first ?? "日期待定"
         let end = dates.last == dates.first ? "" : " 至 \(dates.last ?? "")"
@@ -96,7 +123,16 @@ struct SeasonTournaments: View {
                 }
                 HStack(spacing: 12) {
                     Button("管理比赛") { editing = cup }.buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
-                    Button("查看统计") { choose(cup, team: input.query.team) }.buttonStyle(PrimaryButtonStyle())
+                    Button("查看统计") {
+                        if let team = roster?.suggestedTeam {
+                            choose(cup, team: team)
+                        } else {
+                            teamChoice = CupTeamChoice(title: "选择参赛球队", teams: catalog.teams.filter { teams.contains($0.id) }) {
+                                teamChoice = nil
+                                choose(cup, team: $0)
+                            }
+                        }
+                    }.buttonStyle(PrimaryButtonStyle()).disabled(teams.isEmpty)
                         .accessibilityIdentifier("season-use-\(cup.name)")
                 }
             }
@@ -130,7 +166,7 @@ struct SeasonTournaments: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func choose(_ cup: SeasonCup, team: String?) {
+    private func choose(_ cup: SeasonCup, team: String) {
         var next = input.query
         next.chooseCup(cup.id)
         next.team = team
@@ -142,18 +178,21 @@ struct SeasonCupEditor: View {
     @State private var cup: SeasonCup
     let catalog: SeasonResult
     let book: SeasonBook
+    let input: SeasonRequest
     let query: SeasonQuery
     let save: (SeasonBook, SeasonQuery) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var confirm = false
     @State private var error = false
     @State private var search = ""
+    @State private var teamChoice: CupTeamChoice?
 
-    init(cup: SeasonCup, catalog: SeasonResult, book: SeasonBook, query: SeasonQuery,
+    init(cup: SeasonCup, catalog: SeasonResult, book: SeasonBook, input: SeasonRequest, query: SeasonQuery,
          save: @escaping (SeasonBook, SeasonQuery) -> Void) {
         _cup = State(initialValue: cup)
         self.catalog = catalog
         self.book = book
+        self.input = input
         self.query = query
         self.save = save
     }
@@ -199,6 +238,7 @@ struct SeasonCupEditor: View {
             Button("取消", role: .cancel) {}
         } message: { Text(transferText) }
         .alert("比赛范围已变动，请重新选择。", isPresented: $error) { Button("好") {} }
+        .sheet(item: $teamChoice) { $0 }
     }
 
     private func visible(_ match: SeasonMatch) -> Bool {
@@ -217,10 +257,32 @@ struct SeasonCupEditor: View {
         var edited = book
         do {
             try edited.save(cup, visible: Set(catalog.matches.map(\.source)), transfer: transfer)
-            var next = query
-            next.chooseCup(cup.id)
-            dismiss()
-            save(edited, next)
+            // Creating from the global match list doesn't select a statistics team.
+            guard let current = query.team, let index = input.index else {
+                dismiss()
+                save(edited, query)
+                return
+            }
+            let target = index.participants(sources: cup.members, preferred: current)
+            if let team = target.suggestedTeam {
+                finish(edited, team: team)
+            } else if target.teamIds.isEmpty {
+                finish(edited, team: nil)
+            } else {
+                let ids = Set(target.teamIds)
+                teamChoice = CupTeamChoice(title: "选择球队并保存", teams: catalog.teams.filter { ids.contains($0.id) }) {
+                    teamChoice = nil
+                    finish(edited, team: $0)
+                }
+            }
         } catch { self.error = true }
+    }
+
+    private func finish(_ edited: SeasonBook, team: String?) {
+        var next = query
+        next.chooseCup(team == nil ? nil : cup.id)
+        next.team = team ?? query.team
+        dismiss()
+        save(edited, next)
     }
 }

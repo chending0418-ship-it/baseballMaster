@@ -78,6 +78,34 @@ import XCTest
         XCTAssertTrue(store.sharedMatches.state.pending.isEmpty)
     }
 
+    func testTournamentSelectionFollowsTheTeamWithoutChangingTheScoringClub() throws {
+        let store = try loaded()
+        let scoring = store.currentTeam
+        var book = SeasonCFixture.book
+        book.cups.append(SeasonCup(id: "other", name: "同城杯", members: [key("g2")]))
+        let snapshot = SeasonSnapshot(store)
+        let initial = SeasonQuery(team: key("B"), cup: "other", selected: [key("g2")])
+        let first = try SeasonScope(snapshot: snapshot, book: book, query: initial)
+        XCTAssertEqual(first.teamCups.map(\.name), ["跨年杯", "同城杯"])
+        var shared = initial
+        shared.chooseTeam(key("A"))
+        let alsoInCup = try SeasonScope(snapshot: snapshot, book: book, query: shared, previous: first)
+        XCTAssertEqual(alsoInCup.query.cup, "other")
+        XCTAssertEqual(alsoInCup.result.ids, [key("g2")])
+        let stale = SeasonQuery(team: key("D"), cup: "other", selected: [key("g2")])
+        let switched = try SeasonScope(snapshot: snapshot, book: book, query: stale, previous: alsoInCup)
+        XCTAssertNil(switched.query.cup)
+        XCTAssertNil(switched.query.selected)
+        XCTAssertTrue(switched.teamCups.isEmpty)
+        XCTAssertEqual(switched.result.ids.count, 2)
+        book.cups[1].members = [key("g5"), key("g6")]
+        let edited = try SeasonScope(snapshot: snapshot, book: book, query: initial, previous: first)
+        XCTAssertNil(edited.query.cup)
+        XCTAssertEqual(edited.teamCups.map(\.name), ["跨年杯"])
+        XCTAssertEqual(edited.result.ids.count, 3)
+        XCTAssertEqual(store.currentTeam, scoring)
+    }
+
     func testPreparedScopeFollowsCorrectionsMembershipAndRevocation() throws {
         let store = try loaded()
         var book = SeasonCFixture.book

@@ -1,5 +1,40 @@
 import SwiftUI
 
+/// All options are visible without opening the editor. Long names wrap on
+/// phones and the same controls use the available columns on iPad.
+struct SeasonCupChoices: View {
+    let cups: [SeasonCup]
+    let selection: String?
+    let select: (String?) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .leading)], spacing: 0) {
+            option("不限赛会", id: nil)
+            ForEach(cups) { cup in option(cup.name, id: cup.id) }
+        }
+    }
+
+    private func option(_ name: String, id: String?) -> some View {
+        let active = selection == id
+        return Button {
+            if !active { select(id) }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(active ? BMTheme.green : BMTheme.secondaryText)
+                Text(name).font(.subheadline.weight(active ? .semibold : .regular))
+                    .foregroundStyle(active ? BMTheme.green : BMTheme.navy)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityIdentifier("stats-cup-" + (id ?? "all"))
+    }
+}
+
 struct SeasonFilterScreen: View {
     private enum Period: String, CaseIterable {
         case all = "全部", year = "按年", day = "单日", range = "自定义"
@@ -7,6 +42,7 @@ struct SeasonFilterScreen: View {
     let input: SeasonRequest
     let catalog: SeasonResult
     let book: SeasonBook
+    let teamCups: [SeasonCup]
     let save: (SeasonBook, SeasonQuery) -> Void
     var allGames: Bool { input.query.team == nil }
     @Environment(\.dismiss) private var dismiss
@@ -18,10 +54,12 @@ struct SeasonFilterScreen: View {
     @State private var editor: SeasonCup?
     @State private var error = false
 
-    init(input: SeasonRequest, catalog: SeasonResult, book: SeasonBook, save: @escaping (SeasonBook, SeasonQuery) -> Void) {
+    init(input: SeasonRequest, catalog: SeasonResult, book: SeasonBook, teamCups: [SeasonCup] = [],
+         save: @escaping (SeasonBook, SeasonQuery) -> Void) {
         self.input = input
         self.catalog = catalog
         self.book = book
+        self.teamCups = teamCups
         self.save = save
         var q = input.query
         if q.team == nil { q.selected = [] }
@@ -86,7 +124,7 @@ struct SeasonFilterScreen: View {
         }
         .sheet(item: $editor) { cup in
             NavigationStack {
-                SeasonCupEditor(cup: cup, catalog: catalog, book: book, query: draft, save: save)
+                SeasonCupEditor(cup: cup, catalog: catalog, book: book, input: input, query: draft, save: save)
             }.tint(BMTheme.green)
         }
     }
@@ -104,11 +142,15 @@ struct SeasonFilterScreen: View {
                         .font(.subheadline).accessibilityIdentifier("season-reset")
                 }
                 Divider()
-                Menu {
-                    Button("全部比赛") { changeCup(nil) }
-                    ForEach(catalog.cups) { cup in Button(cup.name) { changeCup(cup.id) } }
-                } label: {
-                    SeasonControlRow(icon: "trophy", title: "赛会", value: catalog.cup(draft.cup) ?? "全部比赛")
+                if allGames && !catalog.cups.isEmpty {
+                    Menu {
+                        Button("全部比赛") { changeCup(nil) }
+                        ForEach(catalog.cups) { cup in Button(cup.name) { changeCup(cup.id) } }
+                    } label: {
+                        SeasonControlRow(icon: "trophy", title: "赛会", value: catalog.cup(draft.cup) ?? "全部比赛")
+                    }
+                } else if !teamCups.isEmpty {
+                    SeasonCupChoices(cups: teamCups, selection: draft.cup, select: changeCup)
                 }
                 Text("比赛当地日期").font(.subheadline.weight(.medium)).foregroundStyle(BMTheme.navy)
                 Picker("时间范围", selection: Binding(get: { period }, set: changePeriod)) {

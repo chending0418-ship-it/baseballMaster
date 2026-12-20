@@ -195,7 +195,8 @@ struct StatsOverviewView: View {
         .fullScreenCover(item: $page) { choice in
             NavigationStack {
                 switch choice {
-                case .filter: SeasonFilterScreen(input: scope.input, catalog: scope.catalog, book: scope.book, save: apply)
+                case .filter: SeasonFilterScreen(input: scope.input, catalog: scope.catalog, book: scope.book,
+                                                teamCups: scope.teamCups, save: apply)
                 case .cups: SeasonTournaments(input: scope.input, catalog: scope.catalog, book: scope.book, save: apply)
                 case .links: SeasonLinkScreen(input: scope.input, catalog: scope.catalog, book: scope.book, save: apply)
                 case .analysis:
@@ -265,11 +266,16 @@ struct StatsOverviewView: View {
                     }.accessibilityIdentifier("stats-season-picker")
                     Spacer()
                     Button { page = .cups } label: {
-                        Label(result.cup(filter.cup) ?? "赛会管理", systemImage: "trophy")
+                        Label("赛会管理", systemImage: "trophy")
                     }.accessibilityIdentifier("season-tournament")
                 }
-                Text(filter.cup == nil ? "按比赛当地日期统计。选择赛会可查看跨年比赛。" : "已选赛会 · \(filter.period)")
-                    .font(.caption).foregroundStyle(BMTheme.secondaryText)
+                if !scope.teamCups.isEmpty {
+                    SeasonCupChoices(cups: scope.teamCups, selection: filter.cup) { id in
+                        var next = filter
+                        next.chooseCup(id)
+                        save(scope.book, next)
+                    }
+                }
                 Divider()
                 HStack {
                     Button { page = .filter } label: {
