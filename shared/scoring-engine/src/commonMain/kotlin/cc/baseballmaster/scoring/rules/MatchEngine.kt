@@ -26,15 +26,7 @@ internal fun Game.validatePlayingState() {
     val awayIDs = HashSet<String>(away.players.size * 2)
     for (player in home.players) require(homeIDs.add(player.id))
     for (player in away.players) require(player.id !in homeIDs && awayIDs.add(player.id))
-    require(bases.size == 3)
-    val offense = if (isTop) awayIDs else homeIDs
-    for (i in bases.indices) {
-        val id = bases[i] ?: continue
-        require(id in offense && bases.indexOf(id) == i)
-    }
-    require(balls in 0..3 && strikes in 0..2 && outs in 0..3 && inning >= 1)
-    require(homeRunsByInning.sum() == homeRuns && awayRunsByInning.sum() == awayRuns)
-    require(homeRuns >= 0 && awayRuns >= 0 && homeRunsByInning.all { it >= 0 } && awayRunsByInning.all { it >= 0 })
+    validateScore()
     val seen = HashSet<String>(rules.fielders * 2)
     fun lineup(ids: Set<String>, positions: Map<Int, String>?, order: List<String>?) {
         if (positions != null) {
@@ -54,18 +46,74 @@ internal fun Game.validatePlayingState() {
     lineup(awayIDs, awayPositions, awayOrder)
 }
 
+private fun Game.validateScore() {
+    require(bases.size == 3)
+    for (i in bases.indices) {
+        val id = bases[i] ?: continue
+        require(battingTeam.players.any { it.id == id } && bases.indexOf(id) == i)
+    }
+    require(balls in 0..3 && strikes in 0..2 && outs in 0..3 && inning >= 1)
+    require(homeRunsByInning.sum() == homeRuns && awayRunsByInning.sum() == awayRuns)
+    require(homeRuns >= 0 && awayRuns >= 0 && homeRunsByInning.all { it >= 0 } && awayRunsByInning.all { it >= 0 })
+}
+
+/**
+ * Owned by one unobserved replay. Only consecutive pitches may reuse an
+ * already validated lineup. Substitutions, cancellations, persisted snapshots
+ * and external observers always take the full path. The first pitch after
+ * switching sides builds fresh defensive credit, even without a substitution.
+ */
+internal class ReplayPitches {
+    private var checked: Game? = null
+    private var defense: Team? = null
+    private var fielders: List<Participant>? = null
+    private var entries: ArrayList<PitchEntry>? = null
+
+    fun participants(g: Game): List<Participant> {
+        if (defense !== g.fieldingTeam) {
+            defense = g.fieldingTeam
+            fielders = g.defensiveSnapshot()
+        }
+        return checkNotNull(fielders)
+    }
+
+    fun append(g: Game, entry: PitchEntry) {
+        // An earned-run ruling may have replaced earlier entries.
+        if (entries !== g.entries) entries = ArrayList(g.entries)
+        val buffer = checkNotNull(entries)
+        buffer.add(entry)
+        g.entries = buffer
+    }
+
+    fun validate(g: Game) {
+        if (checked === g) {
+            // A pitch changes the count, half, runners and score, never the roster.
+            g.validateScore()
+        } else {
+            g.validate()
+            if (g.sharedRosterOrigin == null && !g.scheduledSetupPending && g.scheduleVenue == null) checked = g
+        }
+    }
+}
+
+private fun Game.defensiveSnapshot() = fieldingPositions.map { (pos, pid) ->
+    val p = fieldingTeam.players.first { it.id == pid }
+    Participant(pos, p.id, p.name, p.number)
+}
+
 /** Copy-on-write command processor. No persistence or UI side effects. */
 internal object MatchEngine {
-    internal fun checkpoint(game: Game) =
-        GameJson.encodeToString(game.detachedScoringState().apply {
-            restorePitcherInningUsage()
-            journal = emptyList()
-            cursor = 0
-            checkpoint = null
-            correctionRevisions = emptyList()
-            historyRevisions = emptyList()
-            correctionBoundary = 0
-        })
+    internal fun checkpoint(game: Game) = GameJson.encodeToString(checkpointState(game))
+
+    internal fun checkpointState(game: Game) = game.detachedScoringState().apply {
+        restorePitcherInningUsage()
+        journal = emptyList()
+        cursor = 0
+        checkpoint = null
+        correctionRevisions = emptyList()
+        historyRevisions = emptyList()
+        correctionBoundary = 0
+    }
 
     /** A presentation choice; switching modes never removes scoring history or redo. */
     fun changeRecordingMethod(input: Game, method: String, at: Long = input.nextTick()): Game {
@@ -362,6 +410,7 @@ internal class Session(
     val g: Game, val c: Command, val id: String,
     private val validateNewLineupReplacements: Boolean = false,
     private val priorRecords: List<RecordedCommand> = g.journal.take(g.cursor),
+    private val pitches: ReplayPitches? = null,
 ) {
     init {
         g.restorePitcherInningUsage()
@@ -390,10 +439,7 @@ internal class Session(
     private var incomplete = false
     private val participants = c.participantSnapshots?.also { snapshots ->
         require(snapshots.size <= g.rules.fielders && snapshots.map { it.position }.distinct().size == snapshots.size && snapshots.map { it.playerID }.distinct().size == snapshots.size && snapshots.all { it.position in 1..g.rules.fielders && g.fieldingPositions[it.position] == it.playerID }) { "历史守备球员资料与当时守位不符" }
-    } ?: g.fieldingPositions.map { (pos, pid) ->
-            val p = g.fieldingTeam.players.first { it.id == pid }
-            Participant(pos, p.id, p.name, p.number)
-        }
+    } ?: pitches?.participants(g) ?: g.defensiveSnapshot()
 
     private fun bat(pid: String) = g.batting.getOrPut(pid) { BattingLine() }
 
@@ -756,9 +802,9 @@ internal class Session(
         )
         if (g.rules.mode != GameMode.coachPitch)
             g.includeMoundAppearance(entry.moundAppearance(c, alreadyPlaying))
-        g.entries = g.entries + entry
+        if (pitches == null) g.entries = g.entries + entry else pitches.append(g, entry)
         recoveredEarnedRuns = HalfInningRuns.update(g, entry, c, earnedBefore, priorRecords)
-        g.validate()
+        if (pitches == null) g.validate() else pitches.validate(g)
         return g
     }
 

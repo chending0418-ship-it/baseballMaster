@@ -21,7 +21,8 @@ internal fun PitchEntry.moundAppearance(command: Command?, alreadyPlaying: Boole
 
 internal fun Game.includeMoundAppearance(situation: Situation?) {
     val pitcherID = situation?.pitcherID ?: return
-    pitcherInnings[pitcherID] = pitcherInnings[pitcherID].orEmpty() + situation.inning
+    val used = pitcherInnings[pitcherID].orEmpty()
+    if (situation.inning !in used) pitcherInnings[pitcherID] = used + situation.inning
 }
 
 /** Some older Android snapshots charged unplayed half innings. Rebuild from
