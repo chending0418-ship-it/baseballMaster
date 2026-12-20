@@ -39,6 +39,7 @@ scripts/kmp/run-native-tests.sh stats
 python3 -B scripts/validation/kmp-live-regression.py --exchange
 python3 -B scripts/validation/kmp-apple-statistics-live.py
 python3 -B scripts/validation/kmp-apple-statistics-live.py --team-cups --reuse-build
+python3 -B scripts/validation/kmp-apple-statistics-live.py --team-cups --model iPhone-6.3 --dark --reuse-build
 python3 -B scripts/validation/kmp-apple-statistics-live.py --many-cups --model iPhone-6.3 --reuse-build
 
 # Android
@@ -46,6 +47,8 @@ scripts/android/verify-live-scoring.sh --offline --exchange
 python3 -B scripts/android/verify-live-statistics.py --device both
 python3 -B scripts/android/verify-live-statistics.py --device phone --many-cups
 ```
+
+深色截图使用 `--dark`，由脚本在模拟器启动后等待 SpringBoard 稳定并复核外观。不要在 `bootstatus` 返回时另行切换。统计页的深色结果位于 `output/validation/3.3.0/statistics-live/dark/`，每轮的 `*-appearance.log` 记录进程号和外观。
 
 ## 2026-12-20 下拉菜单复验 · iOS（4）与 Android（42）
 

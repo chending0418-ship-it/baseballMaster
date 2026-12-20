@@ -6,6 +6,7 @@ python3 scripts/validation/kmp-apple-statistics-live.py --model iphone
 python3 scripts/validation/kmp-apple-statistics-live.py --model ipad --reuse-build
 python3 scripts/validation/kmp-apple-statistics-live.py --filter-only
 python3 scripts/validation/kmp-apple-statistics-live.py --team-cups
+python3 scripts/validation/kmp-apple-statistics-live.py --team-cups --model iPhone-6.3 --dark --reuse-build
 python3 scripts/validation/kmp-apple-statistics-live.py --many-cups --model iPhone-6.3
 
 Only a successful run publishes original, unmodified XCTest attachments under screens/.
@@ -19,6 +20,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,7 +72,11 @@ def build(out, reuse):
     }
 
 
-def export(bundle, expected):
+def report_dir(dark):
+    return OUT / "dark" if dark else OUT
+
+
+def export(bundle, expected, root):
     dest = bundle.with_suffix(".attachments")
     subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle, "--output-path", dest],
                    stdout=subprocess.DEVNULL, check=True)
@@ -86,7 +92,7 @@ def export(bundle, expected):
             if key in found or not blob.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise RuntimeError(f"Duplicate or invalid screenshot {key} in {bundle}")
             found[key] = {
-                "attachment": str(png.relative_to(OUT)),
+                "attachment": str(png.relative_to(root)),
                 "pixels": struct.unpack(">II", blob[16:24]),
                 "sha256": hashlib.sha256(blob).hexdigest(),
             }
@@ -95,7 +101,7 @@ def export(bundle, expected):
     return found
 
 
-def simulate(model, manifest, digest, out, runtime, filter_only, many_cups=False):
+def simulate(model, manifest, digest, out, runtime, filter_only, many_cups=False, *, dark=False):
     cups_only = model in REVIEW_MODELS
     product = (REVIEW_MODELS if cups_only else MODELS)[model]
     name = f"BM-LiveStats-{model}-{uuid4().hex[:10]}"
@@ -106,6 +112,9 @@ def simulate(model, manifest, digest, out, runtime, filter_only, many_cups=False
     bundle = out / f"{model}.xcresult"
     try:
         run(["xcrun", "simctl", "bootstatus", device, "-b"], out / f"{model}-boot.log")
+        if dark:
+            run([sys.executable, Path(__file__).with_name("simulator_dark.py"), device],
+                out / f"{model}-appearance.log")
         subprocess.run(["xcrun", "simctl", "status_bar", device, "override", "--time", "9:41",
                         "--batteryState", "charged", "--batteryLevel", "100"], check=True)
         selection = [TEST + "/testTeamCupChoice"] if cups_only else [
@@ -124,15 +133,16 @@ def simulate(model, manifest, digest, out, runtime, filter_only, many_cups=False
     if result["result"] != "Passed" or result["passedTests"] != expected_tests or result["totalTestCount"] != expected_tests:
         raise RuntimeError("Incomplete UI test: " + str(bundle))
     expected = CUP_SCENES if cups_only else FILTER_SCENES if filter_only else SCENES
-    shots = export(bundle, {"many-closed", "many-open", "many-chosen"} if many_cups else expected)
+    root = report_dir(dark)
+    shots = export(bundle, {"many-closed", "many-open", "many-chosen"} if many_cups else expected, root)
     summary = {**digest, "model": product, "runtime": runtime, "result": result,
                "xcresult": str(bundle.relative_to(OUT)), "screens": shots}
-    screens = OUT / "screens"
+    screens = root / "screens"
     screens.mkdir(exist_ok=True)
     for key, item in shots.items():
-        shutil.copyfile(OUT / item["attachment"], screens / f"{model}-{key}.png")
+        shutil.copyfile(root / item["attachment"], screens / f"{model}-{key}.png")
     report = model + ("-filter" if filter_only else "-many" if many_cups else "") + ".json"
-    for directory in (out, OUT):
+    for directory in (out, root):
         (directory / report).write_text(json.dumps(summary, indent=2) + "\n")
     print(f"{model} passed, {len(shots)} original screenshots in {screens}", flush=True)
 
@@ -141,6 +151,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=[*MODELS, *REVIEW_MODELS])
     parser.add_argument("--runtime", default="26.2")
+    parser.add_argument("--dark", action="store_true", help="Check dark mode and save results separately under dark/")
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument("--filter-only", action="store_true", help="Only check the match list and existing team/player filter")
     cases.add_argument("--team-cups", action="store_true", help="Verify team selection at the three review sizes")
@@ -152,12 +163,12 @@ def main():
     models = REVIEW_MODELS if args.team_cups or args.many_cups else MODELS
     if args.model and args.model not in models:
         parser.error("Use --team-cups or --many-cups with the review sizes only")
-    out = OUT / "runs" / uuid4().hex[:10]
+    out = report_dir(args.dark) / "runs" / uuid4().hex[:10]
     out.mkdir(parents=True)
     manifest, digest = build(out, args.reuse_build)
     if not args.build_only:
         for model in ([args.model] if args.model else models):
-            simulate(model, manifest, digest, out, args.runtime, args.filter_only, args.many_cups)
+            simulate(model, manifest, digest, out, args.runtime, args.filter_only, args.many_cups, dark=args.dark)
 
 
 if __name__ == "__main__":
