@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Compare on-disk scoring in two Release simulator apps. No private games or existing devices.
+
+    python3 scripts/validation/kmp-live-timing.py --baseline d05ccb4
+
+The two source trees are git archives kept in ignored output. Only XCTest sources in
+those copies are replaced. The regular post-integration Xcode phase loads the current
+shared rule from the repository root, so HEAD must have the same engine as the working tree.
+"""
+import argparse
+from hashlib import sha256
+import json
+import math
+from pathlib import Path
+import plistlib
+import shutil
+import statistics
+import subprocess
+import time
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+PROBE = Path(__file__).with_name("LiveScoreTiming.swift")
+MODELS = {"phone": "iPhone-17-Pro", "pad": "iPad-Pro-11-inch-M5-12GB"}
+TEST = "-only-testing:BaseballMasterTests/LiveScoreTiming/testSavedMatch"
+ORDER = ("before", "after", "after", "before")
+
+
+def checked(cmd):
+    return subprocess.check_output(cmd, cwd=ROOT, text=True).strip()
+
+
+def run(cmd, log):
+    print(log, flush=True)
+    with log.open("w") as stream:
+        process = subprocess.run(cmd, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
+    if process.returncode:
+        raise RuntimeError(f"See {log}")
+    return log.read_text(errors="replace")
+
+
+def build(out, label, commit):
+    path = out / label
+    path.mkdir()
+    source = path / "source"
+    source.mkdir()
+    with subprocess.Popen(["git", "archive", commit, "BaseballMaster", "BaseballMaster.xcodeproj",
+                           "BaseballMasterTests", "BaseballMasterUITests", "contracts/fixtures"],
+                          stdout=subprocess.PIPE, cwd=ROOT) as archive:
+        subprocess.run(["tar", "-x", "-C", source], stdin=archive.stdout, check=True)
+        if archive.wait():
+            raise RuntimeError("Cannot export application sources")
+    # Skip compiling the extensive suite twice, retaining the original target and host.
+    for swift in (source / "BaseballMasterTests").rglob("*.swift"):
+        swift.write_text("")
+    shutil.copyfile(PROBE, source / "BaseballMasterTests/GameStoreTests.swift")
+    run(["xcodebuild", "-project", source / "BaseballMaster.xcodeproj", "-scheme", "BaseballMaster",
+         "-configuration", "Release", "-destination", "generic/platform=iOS Simulator",
+         "-derivedDataPath", path / "DerivedData", "-jobs", "2", "ARCHS=arm64", "ENABLE_TESTABILITY=YES",
+         "COMPILER_INDEX_STORE_ENABLE=NO", TEST, "build-for-testing"], path / "build.log")
+    products = path / "DerivedData/Build/Products"
+    manifest, = products.glob("BaseballMaster_iphonesimulator*.xctestrun")
+    binary = (products / "Release-iphonesimulator/BaseballMaster.app/BaseballMaster").read_bytes()
+    live = b"ScoringKitLiveScoring" in binary
+    if live != (label == "after"):
+        raise RuntimeError("Unexpected engine in benchmark app")
+    return dict(commit=commit, sha256=sha256(binary).hexdigest(), live=live, manifest=str(manifest.relative_to(out)))
+
+
+def stats(ns):
+    ms = sorted(v / 1e6 for v in ns)
+    return dict(n=len(ms), median=statistics.median(ms), p95=ms[math.ceil(len(ms)*.95)-1],
+                max=max(ms), over16ms=sum(v > 16.667 for v in ms))
+
+
+def validate_inputs(out, binaries):
+    if sha256(PROBE.read_bytes()).hexdigest() != binaries["probe"]:
+        raise RuntimeError("The timing probe changed. Rebuild both applications.")
+    for label in ("before", "after"):
+        info = binaries[label]
+        manifest = (out / info["manifest"]).resolve(strict=True)
+        products = (out / label / "DerivedData/Build/Products").resolve(strict=True)
+        if manifest.parent != products or manifest.suffix != ".xctestrun":
+            raise RuntimeError(f"Unexpected {label} test manifest")
+        binary = (products / "Release-iphonesimulator/BaseballMaster.app/BaseballMaster").read_bytes()
+        if sha256(binary).hexdigest() != info["sha256"] or (b"ScoringKitLiveScoring" in binary) != (label == "after"):
+            raise RuntimeError(f"Unexpected {label} scoring binary")
+
+
+def measure(out, model, binaries):
+    dest = out / (model + "-" + uuid4().hex[:6])
+    dest.mkdir()
+    device = checked(["xcrun", "simctl", "create", "BM-Timing-" + dest.name,
+                      "com.apple.CoreSimulator.SimDeviceType." + MODELS[model],
+                      "com.apple.CoreSimulator.SimRuntime.iOS-26-2"])
+    samples = []
+    try:
+        run(["xcrun", "simctl", "bootstatus", device, "-b"], dest / "boot.log")
+        time.sleep(20)
+        for index, label in enumerate(ORDER):
+            log = run(["xcodebuild", "test-without-building", "-xctestrun", out / binaries[label]["manifest"],
+                       "-destination", f"platform=iOS Simulator,id={device}", "-parallel-testing-enabled", "NO",
+                       TEST], dest / f"{index}-{label}.log")
+            if "TEST EXECUTE SUCCEEDED" not in log or "testSavedMatch]' passed" not in log:
+                raise RuntimeError("Missing passing benchmark test")
+            products = (out / binaries[label]["manifest"]).parent
+            bundle = plistlib.loads((products / "Release-iphonesimulator/BaseballMaster.app/Info.plist").read_bytes())
+            container = Path(checked(["xcrun", "simctl", "get_app_container", device,
+                                      bundle["CFBundleIdentifier"], "data"]))
+            sample = container / "Documents/BMScoreTiming.json"
+            values = json.loads(sample.read_bytes())
+            sample.unlink()  # Each subsequent run must produce its own samples.
+            if ({name: len(xs) for name, xs in values.items()} != dict(pitch=60, undo=24, redo=24, load=24, replay=24)
+                    or any(type(n) is not int or n <= 0 for xs in values.values() for n in xs)):
+                raise RuntimeError("Incomplete benchmark")
+            if "vnode unlinked while in use" in log:
+                raise RuntimeError("Benchmark database was removed while still open")
+            samples.append(dict(label=label, nanoseconds=values))
+    finally:
+        subprocess.run(["xcrun", "simctl", "shutdown", device], capture_output=True)
+        subprocess.run(["xcrun", "simctl", "delete", device], check=True)
+    metrics = {}
+    for key in samples[0]["nanoseconds"]:
+        metrics[key] = {label: stats([n for s in samples if s["label"] == label for n in s["nanoseconds"][key]])
+                        for label in ("before", "after")}
+    result = dict(model=MODELS[model], runtime="26.2", units="milliseconds", order=ORDER,
+                  metrics=metrics, raw=samples, inputs=binaries)
+    (dest / "timings.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(metrics), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", default="d05ccb4")
+    parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--built", type=Path, help="Reuse a previously prepared timing directory")
+    parser.add_argument("--model", choices=list(MODELS), action="append")
+    args = parser.parse_args()
+    if args.built:
+        out = args.built.resolve(strict=True)
+        binaries = json.loads((out / "inputs.json").read_text())
+    else:
+        subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", "BaseballMaster", "BaseballMaster.xcodeproj",
+                        "scripts/kmp/build-live-ios.sh", "shared/scoring-engine/src/commonMain"], check=True, cwd=ROOT)
+        out = ROOT / "output/kmp-live" / ("timing-" + uuid4().hex[:8])
+        out.mkdir(parents=True)
+        binaries = {"probe": sha256(PROBE.read_bytes()).hexdigest(), "xcode": checked(["xcodebuild", "-version"])}
+        for label, ref in [("before", args.baseline), ("after", "HEAD")]:
+            commit = checked(["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"])
+            binaries[label] = build(out, label, commit)
+        (out / "inputs.json").write_text(json.dumps(binaries, indent=2) + "\n")
+    print(out, flush=True)
+    validate_inputs(out, binaries)
+    if not args.build_only:
+        for model in args.model or MODELS:
+            measure(out, model, binaries)
+
+
+if __name__ == "__main__":
+    main()

@@ -65,10 +65,13 @@ def main():
     parser.add_argument("--reuse-build", action="store_true", help="Use this run's build-for-testing products")
     parser.add_argument("--exchange", action="store_true", help="Include Build 37/38 and KMP G synthetic exchanges")
     parser.add_argument("--legacy-pitcher", type=Path, help="Also replay the synthetic pre-fix Swift pitcher backup")
+    parser.add_argument("--continued-pitcher", type=Path, help="Verify the same backup after one more ball on Android")
     parser.add_argument("--runtime", default="26.2")
     args = parser.parse_args()
     if args.legacy_pitcher and not args.exchange:
         parser.error("--legacy-pitcher requires --exchange")
+    if args.continued_pitcher and not args.legacy_pitcher:
+        parser.error("--continued-pitcher requires --legacy-pitcher")
     os.environ.pop("BM_PRODUCTION_ACCEPTANCE", None)
     dest = OUT / ("regression-" + uuid4().hex[:8])
     dest.mkdir(parents=True)
@@ -85,21 +88,24 @@ def main():
             "com.apple.CoreSimulator.SimRuntime.iOS-" + args.runtime.replace(".", "-")], text=True).strip()
         try:
             run(["xcrun", "simctl", "bootstatus", device, "-b"], dest / "boot.log")
+            markers = []
             if args.exchange:
                 # Reuse the same checked Build 38 and G inputs without substituting a lab app.
                 source = runpy.run_path(str(Path(__file__).with_name("kmp-apple-exchange.py")))
                 source["inject"](device, "phone", dest, derived=DERIVED)
-                if args.legacy_pitcher:
-                    data = args.legacy_pitcher.read_bytes()
-                    (source["app_documents"](device) / "Cross38/legacy-pitcher.bmbackup").write_bytes(data)
-                    marker = "BM330_LEGACY_PITCHER " + hashlib.sha256(data).hexdigest()
+                for path, name, label in [(args.legacy_pitcher, "legacy-pitcher", "LEGACY"),
+                                          (args.continued_pitcher, "legacy-pitcher-continued", "CONTINUED")]:
+                    if path:
+                        data = path.read_bytes()
+                        (source["app_documents"](device) / f"Cross38/{name}.bmbackup").write_bytes(data)
+                        markers.append(f"BM330_{label}_PITCHER " + hashlib.sha256(data).hexdigest())
             run(["xcodebuild", "test-without-building", "-xctestrun", test_run, "-destination",
                  "platform=iOS Simulator,id=" + device, "-parallel-testing-enabled", "NO", "-resultBundlePath",
                  dest / "Tests.xcresult", "-only-testing:BaseballMasterTests",
                  *["-skip-testing:BaseballMasterTests/GameStoreTests/" + case for case in EXCLUDE]], dest / "tests.log")
             log = (dest / "tests.log").read_text(errors="replace")
-            if args.legacy_pitcher and marker not in log:
-                raise RuntimeError("The archived Swift pitcher backup was not verified")
+            if any(marker not in log for marker in markers):
+                raise RuntimeError("A pitcher exchange backup was not verified")
             if "TEST EXECUTE SUCCEEDED" not in log or (args.exchange and " skipped (" in log):
                 raise RuntimeError(f"Check {dest / 'tests.log'} for unexpected skips")
             print([line.strip() for line in log.splitlines() if "Executed " in line][-1])

@@ -3980,7 +3980,37 @@ extension GameStoreTests {
             XCTAssertEqual(worker.game, imported.state)
             XCTAssertEqual(try Data(contentsOf: url), data)
             print("BM330_LEGACY_PITCHER \(LocalBackup.digest(data))")
+            let reply = documents.appendingPathComponent("Cross38/legacy-pitcher-continued.bmbackup")
+            if FileManager.default.fileExists(atPath: reply.path) {
+                try verifyContinuedPitcher(reply, original: imported, first: first.id, relief: relief.id)
+            }
         }
+    }
+
+    private func verifyContinuedPitcher(_ reply: URL, original: StoredGame, first: UUID, relief: UUID) throws {
+        let data = try Data(contentsOf: reply)
+        let backup = try LocalBackup.read(reply)
+        let returned = try XCTUnwrap(backup.playableSnapshot().games.first { $0.id == original.id })
+        try BackupGameVersion.validateIncoming(returned)
+        let prior = try XCTUnwrap(original.state.historyJournal?.operations)
+        let operations = try XCTUnwrap(returned.state.historyJournal?.operations)
+        XCTAssertEqual(operations.count, prior.count + 1)
+        XCTAssertEqual(Array(operations.prefix(prior.count)), prior)
+        XCTAssertEqual(returned.state.correctionRevisions, original.state.correctionRevisions)
+        XCTAssertEqual(returned.state.activeHomePitcherID, relief)
+        XCTAssertEqual(returned.state.pitching[first]?.pitches, 1)
+        XCTAssertEqual(returned.state.pitching[relief]?.pitches, 2)
+        XCTAssertEqual(returned.state.balls, 2)
+        XCTAssertEqual(returned.state.strikes, 1)
+        let worker = GameStore(persistenceURL: nil).historyWorker(returned, state: returned.state)
+        worker.isHistoryReplay = false
+        XCTAssertTrue(worker.recordPitch(.calledStrike))
+        XCTAssertEqual(worker.game.balls, 2)
+        XCTAssertEqual(worker.game.strikes, 2)
+        XCTAssertEqual(worker.game.pitching[relief]?.pitches, 3)
+        try BackupGameVersion.validateIncoming(XCTUnwrap(worker.activeStoredGame))
+        XCTAssertEqual(try Data(contentsOf: reply), data)
+        print("BM330_CONTINUED_PITCHER \(LocalBackup.digest(data))")
     }
 
     func testHistoryMissedPitcherPreservesInheritedRunnerAndSaveRevert() throws {
