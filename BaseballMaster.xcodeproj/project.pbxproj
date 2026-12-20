@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A33010000000000000000001 /* LiveScoring.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33010000000000000000001 /* LiveScoring.swift */; };
+		A33010000000000000000002 /* ScoringKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F33010000000000000000002 /* ScoringKit.framework */; };
+		A33020000000000000000001 /* LiveScoringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33020000000000000000001 /* LiveScoringTests.swift */; };
 		A32000000000000000000091 /* same-play-cases.json in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000091 /* same-play-cases.json */; };
 		A32000000000000000000098 /* personal-only.bmandroid in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000098 /* personal-only.bmandroid */; };
 		A32000000000000000000097 /* ios-e9.bmbackup in Resources */ = {isa = PBXBuildFile; fileRef = F32000000000000000000097 /* ios-e9.bmbackup */; };
@@ -117,6 +120,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F33010000000000000000001 /* LiveScoring.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScoring.swift; sourceTree = "<group>"; };
+		F33010000000000000000002 /* ScoringKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = ScoringKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		F33020000000000000000001 /* LiveScoringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScoringTests.swift; sourceTree = "<group>"; };
 		F32000000000000000000091 /* same-play-cases.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "contracts/fixtures/ios-320-android-090/same-play-cases.json"; sourceTree = SOURCE_ROOT; };
 		F32000000000000000000098 /* personal-only.bmandroid */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/personal-only.bmandroid"; sourceTree = SOURCE_ROOT; };
 		F32000000000000000000097 /* ios-e9.bmbackup */ = {isa = PBXFileReference; lastKnownFileType = file; path = "contracts/fixtures/ios-320-android-090/ios-e9.bmbackup"; sourceTree = SOURCE_ROOT; };
@@ -217,6 +223,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A33010000000000000000002 /* ScoringKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -273,6 +280,7 @@
 				F10000000000000000000016 /* StatisticsViews.swift */,
 				F10000000000000000000015 /* Statistics.swift */,
 				F10000000000000000000004 /* GameStore.swift */,
+				F33010000000000000000001 /* LiveScoring.swift */,
 				F32010000000000000000014 /* PitchRulingViews.swift */,
 				F32010000000000000000015 /* EarnedRunReconstruction.swift */,
 				F32010000000000000000012 /* BattingRulingEditor.swift */,
@@ -331,6 +339,7 @@
 				F32000000000000000000094 /* ios-seasons.bmbackup */,
 				F32000000000000000000092 /* native-games.bmandroid */,
 				F20000000000000000000001 /* GameStoreTests.swift */,
+				F33020000000000000000001 /* LiveScoringTests.swift */,
 				F32020000000000000000011 /* PlayRulingMigrationTests.swift */,
 				F32020000000000000000010 /* EarnedRunReconstructionTests.swift */,
 				F32020000000000000000009 /* PitchRulingTests.swift */,
@@ -362,6 +371,7 @@
 			isa = PBXGroup;
 			children = (
 				F90000000000000000000001 /* BaseballMaster.app */,
+				F33010000000000000000002 /* ScoringKit.framework */,
 				F90000000000000000000002 /* BaseballMasterTests.xctest */,
 				F90000000000000000000003 /* BaseballMasterUITests.xctest */,
 			);
@@ -375,6 +385,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = C10000000000000000000001 /* Build configuration list for PBXNativeTarget "BaseballMaster" */;
 			buildPhases = (
+				B33010000000000000000001 /* Build ScoringKit */,
 				B10000000000000000000001 /* Sources */,
 				B10000000000000000000002 /* Frameworks */,
 				B10000000000000000000003 /* Resources */,
@@ -504,6 +515,26 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		B33010000000000000000001 /* Build ScoringKit */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			name = "Build ScoringKit";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/ScoringKit.framework/ScoringKit",
+				"$(BUILT_PRODUCTS_DIR)/ScoringKit.framework/Headers/ScoringKit.h",
+				"$(BUILT_PRODUCTS_DIR)/ScoringKit.framework/Modules/module.modulemap",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -eu\nroot=\"$SRCROOT\"\nif [ ! -f \"$root/scripts/kmp/build-live-ios.sh\" ]; then root=\"${SRCROOT%%/output/kmp-*}\"; fi\nexec /bin/bash \"$root/scripts/kmp/build-live-ios.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		B10000000000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -529,6 +560,7 @@
 				A10000000000000000000016 /* StatisticsViews.swift in Sources */,
 				A10000000000000000000015 /* Statistics.swift in Sources */,
 				A10000000000000000000004 /* GameStore.swift in Sources */,
+				A33010000000000000000001 /* LiveScoring.swift in Sources */,
 				A32010000000000000000014 /* PitchRulingViews.swift in Sources */,
 				A32010000000000000000015 /* EarnedRunReconstruction.swift in Sources */,
 				A32010000000000000000012 /* BattingRulingEditor.swift in Sources */,
@@ -578,6 +610,7 @@
 			files = (
 				A20000000000000000000002 /* LaunchScreenTests.swift in Sources */,
 				A20000000000000000000001 /* GameStoreTests.swift in Sources */,
+				A33020000000000000000001 /* LiveScoringTests.swift in Sources */,
 				A32020000000000000000011 /* PlayRulingMigrationTests.swift in Sources */,
 				A32020000000000000000010 /* EarnedRunReconstructionTests.swift in Sources */,
 				A32020000000000000000009 /* PitchRulingTests.swift in Sources */,
@@ -629,6 +662,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_TESTABILITY = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				ONLY_ACTIVE_ARCH = YES;
@@ -646,6 +680,7 @@
 				CLANG_ENABLE_OBJC_ARC = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
