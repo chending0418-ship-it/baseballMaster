@@ -16,6 +16,16 @@ internal object NavigationSymbols {
             moveTo(12f, 7f); lineTo(17f, 12f); lineTo(12f, 17f); lineTo(7f, 12f); close()
         }
     }.build()
+    val trophy = ImageVector.Builder("赛会", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineJoin = StrokeJoin.Round) {
+            moveTo(6f, 3f); lineTo(18f, 3f); lineTo(18f, 8f)
+            curveTo(18f, 17f, 6f, 17f, 6f, 8f); close()
+            moveTo(6f, 5f); lineTo(2f, 5f); curveTo(2f, 10f, 4f, 12f, 7.4f, 12f)
+            moveTo(18f, 5f); lineTo(22f, 5f); curveTo(22f, 10f, 20f, 12f, 16.6f, 12f)
+            moveTo(12f, 15f); lineTo(12f, 20f)
+            moveTo(7f, 21f); lineTo(17f, 21f)
+        }
+    }.build()
     val roster = ImageVector.Builder("球队", 24.dp, 24.dp, 24f, 24f).apply {
         path(fill = SolidColor(Color.Black)) {
             // Three solid heads, with the central recorder slightly in front.

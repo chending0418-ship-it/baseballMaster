@@ -136,7 +136,7 @@ class Product081PlayerStatisticsLayoutFlowTest {
             expectText("stats-player-batting-totals", "打席 1 · 打数 1 · 安打 1 · 打点 1")
             shot("filter-applied-real-totals")
             click("stats-player-close")
-            expectText("stats-game-scope", "已选 2 / 2 场")
+            expectText("stats-game-scope", "已选 2 · 计入 2")
             expectText("stats-team-record", "2 场比赛 · 2胜0负0平")
             noWrites("Applying a personal selection and returning to the unchanged parent scope")
         } finally {

@@ -90,7 +90,9 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
     val choices = mapOf("all" to "全部时间", "year" to "年度", "day" to "单日", "range" to "指定时段")
     val cups = if (allGames) book.cups else teamCups
     val modes = mapOf("" to "全部模式") + GameMode.entries.associate { it.seasonCode to it.title }
-    fun span(from: String?, to: String?) { draft = draft.copy(from = from, to = to) }
+    fun span(from: String?, to: String?) {
+        draft = if (allGames) draft.copy(from = from, to = to) else draft.forPeriod(from, to)
+    }
     fun year(value: String) = span("$value-01-01", "$value-12-31")
     fun calendar(value: String, done: (String) -> Unit) {
         val initial = LocalDate.parse(value)
@@ -130,7 +132,7 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
                 HorizontalDivider()
             }
             SeasonOption("比赛模式", modes[draft.mode.orEmpty()].orEmpty(), "season-mode", modes) {
-                draft = draft.copy(mode = it.ifBlank { null })
+                draft = if (allGames) draft.copy(mode = it.ifBlank { null }) else draft.forMode(it.ifBlank { null })
             }
             if (cups.isNotEmpty() && (draft.selected != null || draft.mode != null || draft.from != null))
                 SeasonHint(if (allGames) "切换赛会将清空勾选，并重置日期和模式。" else "切换赛会会选中整届比赛，并重置日期和模式。")
@@ -160,7 +162,7 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
         if (preview?.isFailure == true) Text("请确认起始日期不晚于结束日期。", color = MaterialTheme.colorScheme.error)
         if (result != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("已选 ${selected.size} / ${result.matches.size} 场", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(if (allGames) "已选 ${selected.size} / ${result.matches.size} 场" else "已选 ${selected.size} · 计入 $count", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 TextButton({ draft = draft.copy(selected = if (allGames) available else null) }, Modifier.testTag("season-all")) { Text("全选") }
                 TextButton({ draft = draft.copy(selected = emptySet()) }, Modifier.testTag("season-none")) { Text("清空") }
             }
@@ -183,6 +185,13 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
                             Column(Modifier.weight(1f)) {
                                 Text(result.pairing(row))
                                 SeasonHint(facts.dateLabel(row) ?: row.gameCaption(), Modifier.testTag("stats-team-game-date-$id"))
+                                result.excluded[id]?.let { reason ->
+                                    SeasonHint(when (reason) {
+                                        "scheduled" -> "未计入 · 尚未开赛"
+                                        "inProgress" -> "未计入 · 比赛进行中"
+                                        else -> "未计入 · 比分待核对"
+                                    }, Modifier.testTag("stats-excluded-$id"))
+                                }
                             }
                         }
                     } else SeasonRow(result.pairing(row), row.gameCaption(), "season-select-$id",

@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 internal class SeasonWorkspace(
     val facts: SeasonFacts,
     val book: SeasonBook,
+    val groups: List<AuthorizedCups>,
     val saving: Boolean,
     val save: SaveBook,
 )
@@ -31,7 +32,9 @@ internal fun rememberSeasonWorkspace(
     }
     val source = seasonValue(games, rosters, changes, resume, shared, refresh) {
         val writers = withContext(Dispatchers.IO) { sharing.local.db.dao().writerGameIDs().toSet() }
-        SeasonFacts.read(rosters, games, sharing.state(), writers)
+        val state = sharing.state()
+        val groups = shared.groups.filter { it.validFor(state) }
+        SeasonFacts.read(rosters, games, state, writers, groups) to groups
     }
     val loaded = seasonValue(store, resume, refresh) { withContext(Dispatchers.IO) { store.load() } }
     var changed by remember(resume) { mutableStateOf<SeasonBook?>(null) }
@@ -46,8 +49,8 @@ internal fun rememberSeasonWorkspace(
     if (source == null || loaded == null) return null
     if (loaded.isFailure) return Result.failure(requireNotNull(loaded.exceptionOrNull()))
     val book = changed ?: loaded.getOrThrow()
-    return source.map { facts ->
-        SeasonWorkspace(facts, book, saving) { next, finish ->
+    return source.map { (facts, groups) ->
+        SeasonWorkspace(facts, book, groups, saving) { next, finish ->
             if (!saving) {
                 saving = true
                 scope.launch {

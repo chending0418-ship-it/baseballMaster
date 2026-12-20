@@ -101,23 +101,47 @@ internal class AndroidTeamSharing(internal val local: GameRepository, internal v
         }
     }
 
-    suspend fun sharedStatistics(selectedTeamID: String?, preferShared: Boolean, verifyAccess: Boolean = false): SharedStatisticsResult = withContext(Dispatchers.IO) {
+    suspend fun changeCups(change: TeamCupChange) = withContext(Dispatchers.IO) { session.saveTeamCups(change) }
+
+    suspend fun sharedStatistics(
+        selectedTeamID: String?, preferShared: Boolean, verifyAccess: Boolean = false, managingCups: Boolean = false,
+    ): SharedStatisticsResult = withContext(Dispatchers.IO) {
         val before = session.snapshot()
         if (before.deviceID == null) return@withContext SharedStatisticsResult()
         if (before.credentialExpired || before.requiresRecoveryReview)
             return@withContext SharedStatisticsResult(message = "请在球队共享页面核对设备授权。")
         var teamID = selectedTeamID
         var message: String? = null
+        var cupIssue: String? = null
+        val groups = mutableListOf<AuthorizedCups>()
         try {
             val directory = session.refresh()
             if (teamID == null && preferShared) teamID = directory.teams.firstOrNull()?.id
             check(!session.snapshot().requiresRecoveryReview)
-            if (teamID != null && directory.teams.any { it.id == teamID }) {
-                session.roster(teamID)
-                val documents = session.matches(teamID)
+            // Management is strictly one team. Statistics also offers the opposing side
+            // of a confirmed game, even when that side has no directory membership.
+            for (member in directory.teams) {
+                ensureActive()
+                val current = teamID == member.id
+                if (managingCups && !current) continue
+                val page = try {
+                    session.teamCups(member.id).also { groups += it }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (failure: Exception) {
+                    if (failure is TeamServiceFault && failure.status == 401) throw failure
+                    cupIssue = "球队赛会暂时无法读取，请联网刷新。"
+                    null
+                }
+                if (managingCups && page == null) continue
+                val included = page?.list?.cups.orEmpty().flatMapTo(hashSetOf()) { it.gameIDs }
+                if (!current && included.isEmpty()) continue
+                if (current && !managingCups) session.roster(member.id)
+                val documents = session.matches(member.id)
                 for (document in documents) {
                     ensureActive()
-                    if (document.mayCountInStatistics && document.payload == null) session.match(teamID, document.id)
+                    if ((current || document.id in included) && document.mayGroupInStatistics && document.payload == null)
+                        session.match(member.id, document.id)
                 }
             }
         } catch (cancel: CancellationException) {
@@ -133,10 +157,7 @@ internal class AndroidTeamSharing(internal val local: GameRepository, internal v
         if (teamID == null && preferShared) teamID = teams.firstOrNull()?.id
         val membership = teams.firstOrNull { it.id == teamID }
         val team = membership?.statisticsRoster(state.profiles[teamID]?.profile)
-        val games = if (membership == null) SharedStatisticsGames(emptyList(), 0) else
-            projectSharedStatistics(state.matches.values.asSequence().map { it.document }
-                .filter { it.teamID == membership.id }.asIterable())
-        SharedStatisticsResult(teams, team, games.games, games.unavailableCount, message)
+        SharedStatisticsResult(teams, team, message = message, groups = groups.filter { it.validFor(state) }, cupIssue = cupIssue)
     }
     /** Complete source-backed final archives only; native Game JSON is never uploaded here. */
     suspend fun stageFinalArchive(backupID: String, gameID: String, teamID: String, confirmed: Boolean) = withContext(Dispatchers.IO) {
@@ -224,7 +245,7 @@ internal class AndroidTeamSharing(internal val local: GameRepository, internal v
 internal data class SharedStatisticsResult(
     val memberships: List<RemoteTeam> = emptyList(),
     val team: Team? = null,
-    val games: List<Game> = emptyList(),
-    val unavailableCount: Int = 0,
+    val groups: List<AuthorizedCups> = emptyList(),
+    val cupIssue: String? = null,
     val message: String? = null,
 )

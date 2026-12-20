@@ -872,11 +872,11 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         done()
     }
 
-    fun createPreparedGame(game: Game, publishSchedule: Boolean = false, done: () -> Unit) = commit {
+    fun createPreparedGame(game: Game, publishSchedule: Boolean = false, cupID: String? = null, done: () -> Unit) = commit {
         val created = when {
-            game.sharedRosterOrigin != null -> repository.createSharedRosterGame(game)
-            game.ourTeamID == null -> repository.createObservationGame(game)
-            else -> repository.createPreparedGame(game)
+            game.sharedRosterOrigin != null -> repository.createSharedRosterGame(game, cupID)
+            game.ourTeamID == null -> repository.createObservationGame(game, cupID)
+            else -> repository.createPreparedGame(game, cupID)
         }
         created.ourTeamID?.let(::selectCurrentTeam)
         accept(created)
@@ -974,6 +974,7 @@ internal fun BaseballTheme(appearance: String = "system", content: @Composable (
 @Composable
 fun ScorekeeperApp(model: ScorekeeperViewModel = viewModel()) {
     var tab by rememberSaveableState(0)
+    var target by remember { mutableStateOf<SeasonQuery?>(null) }
     var createTeam by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var createOpponent by rememberSaveable { mutableStateOf(false) }
     var manageOpponents by rememberSaveable { mutableStateOf(false) }
@@ -1023,7 +1024,15 @@ fun ScorekeeperApp(model: ScorekeeperViewModel = viewModel()) {
                             1 -> {
                                 RosterScreen(model, showTabHeader = true) { opponent -> createOpponent = opponent; createTeam = true }
                             }
-                            2 -> StatisticsTab(model)
+                            4 -> TournamentsTab(model) { query ->
+                                tabStates.removeState(2)
+                                target = query
+                                tab = 2
+                            }
+                            2 -> {
+                                StatisticsTab(model, target)
+                                SideEffect { target = null }
+                            }
                             else -> {
                                 ProductTabHeader("我的")
                                 ProfileScreen(model) { tab = 1 }
@@ -1060,8 +1069,8 @@ fun ScorekeeperApp(model: ScorekeeperViewModel = viewModel()) {
             manageOpponents = { manageOpponents = true },
             scheduleFeed = model.scheduleFeed,
             publish = { prepared -> model.createPreparedGame(prepared, publishSchedule = true) { newGame = false } },
-        ) { prepared ->
-            model.createPreparedGame(prepared) { newGame = false }
+        ) { prepared, cupID ->
+            model.createPreparedGame(prepared, cupID = cupID) { newGame = false }
         }
     if (manageOpponents) FormPage("对手球队与名单", model.busy, true, "close-setup-opponents", "完成", { manageOpponents = false }, { manageOpponents = false }) {
         RosterScreen(model, initialFilter = "opponent") { opponent -> createOpponent = opponent; createTeam = true }
@@ -1153,8 +1162,10 @@ private fun ProductBottomNavigation(selected: Int, onSelected: (Int) -> Unit) {
         Surface(Modifier.widthIn(max = 540.dp).fillMaxWidth(), color = colors.surface,
             shape = RoundedCornerShape(28.dp), border = BorderStroke(1.dp, colors.outlineVariant)) {
             Row(Modifier.padding(4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val icons = listOf(NavigationSymbols.diamond, NavigationSymbols.roster, NavigationSymbols.statistics, NavigationSymbols.profile)
-                listOf("比赛", "球队", "统计", "我的").forEachIndexed { index, label ->
+                // Keep saved destinations stable while inserting tournaments before statistics.
+                val icons = listOf(NavigationSymbols.diamond, NavigationSymbols.roster, NavigationSymbols.statistics,
+                    NavigationSymbols.profile, NavigationSymbols.trophy)
+                mapOf(0 to "比赛", 1 to "球队", 4 to "赛会", 2 to "统计", 3 to "我的").forEach { (index, label) ->
                     val active = selected == index
                     val tint = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
                     Column(

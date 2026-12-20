@@ -23,6 +23,12 @@ fun RemoteTeam.statisticsRoster(profile: SharedTeamProfile? = null): Team {
 val SharedMatchDocument.mayCountInStatistics: Boolean
     get() = !deleted && (raw.text("status") == "completed" || finalForWatching)
 
+/** Only formal server documents can enter a group. Drafts and local writer copies stay separate. */
+val SharedMatchDocument.mayGroupInStatistics: Boolean
+    get() = !deleted && raw.text("status") !in setOf("draft", "deleted", "scheduled") &&
+        (mayCountInStatistics || raw.text("status") == "ongoing" ||
+            payload?.value("status")?.jsonPrimitive?.intOrNull == 0)
+
 /**
  * Project saved totals and observations for statistics. Historical records do
  * not need a replayable journal or a lineup Android could open for editing.
@@ -31,9 +37,13 @@ internal fun SharedMatchDocument.statisticsGame(allTeams: Boolean = false): Game
     if (deleted) return null
     val stored = requireNotNull(payload)
     val spectator = stored.flag("isSpectator") == true
-    if (stored.value("status")?.jsonPrimitive?.int != 1 || spectator && !allTeams) return null
+    val status = stored.value("status")?.jsonPrimitive?.int
+    if (status != 1 && !(allTeams && status == 0) || spectator && !allTeams) return null
+    if (stored.flag("isPractice") == true || stored.flag("isDraft") == true || stored.flag("practice") == true) return null
     val state = stored.getValue("state").jsonObject
-    require(state.flag("isFinal") == true)
+    require(state.flag("isFinal") == (status == 1))
+    require(raw.text("status") != "completed" || status == 1)
+    require(raw.text("status") != "ongoing" || status == 0)
     val homeWire = state.getValue("homeTeam").jsonObject
     val awayWire = state.getValue("awayTeam").jsonObject
     val homeID = homeWire.id("id")
@@ -111,7 +121,7 @@ internal fun SharedMatchDocument.statisticsGame(allTeams: Boolean = false): Game
         awayErrors = state.value("awayErrors")?.jsonPrimitive?.int ?: 0,
         homeOrder = participants(true), awayOrder = participants(false),
         homePositions = emptyMap(), awayPositions = emptyMap(), batting = batting, pitching = pitching, fielding = fielding,
-        isFinal = true, ourTeamID = team.id.takeUnless { spectator }, statisticsIncomplete = state.flag("statisticsIncomplete") == true ||
+        isFinal = status == 1, ourTeamID = team.id.takeUnless { spectator }, statisticsIncomplete = state.flag("statisticsIncomplete") == true ||
             state.flag("pitchingOutsReviewRequired") == true,
         scheduledAt = AppleStateProjection.date(stored.value("scheduledAt")),
         startedAt = AppleStateProjection.date(stored.value("startedAt")),
@@ -138,7 +148,7 @@ fun projectSharedStatistics(documents: Iterable<SharedMatchDocument>, allTeams: 
     val games = mutableListOf<Game>()
     var unavailable = 0
     documents.groupBy { it.id }.values.map { versions -> versions.maxBy { it.revision } }
-        .filter { it.mayCountInStatistics }.forEach { document ->
+        .filter { if (allTeams) it.mayGroupInStatistics else it.mayCountInStatistics }.forEach { document ->
             try {
                 document.statisticsGame(allTeams)?.let(games::add)
             } catch (_: IllegalArgumentException) {

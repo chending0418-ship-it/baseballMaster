@@ -51,7 +51,7 @@ class SharedRosterSetupFlowTest {
         try {
             inst.runOnMainSync {
                 activity.activity.setContent {
-                    MaterialTheme { NewGameDialog(emptyList(), emptyList(), api, false, {}, save = { chosen.set(it) }) }
+                    MaterialTheme { NewGameDialog(emptyList(), emptyList(), api, false, {}, save = { game, _ -> chosen.set(game) }) }
                 }
             }
             fun find(selector: BySelector): UiObject2 = NativeUi.find(device, selector)

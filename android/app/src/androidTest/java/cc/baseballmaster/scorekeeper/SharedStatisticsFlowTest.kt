@@ -107,6 +107,10 @@ class SharedStatisticsFlowTest {
             when {
                 path == "teams" -> GameJson.encodeToJsonElement(directory.get()).jsonObject
                 path == "teams/$teamID" -> GameJson.encodeToJsonElement(SharedTeamDetail(profile, member.role, member.memberID)).jsonObject
+                path == "teams/$teamID/cups" -> buildJsonObject {
+                    put("teamID", teamID); putJsonArray("cups") {}; putJsonArray("addableGameIDs") {}
+                }
+                path == "teams/$teamID/games/$ongoingGameID" -> match(ongoingGameID, false, true)
                 path.startsWith("teams/$teamID/games?cursor=") -> buildJsonObject {
                     put("cursor", revision.get()); put("hasMore", false); put("recoveryEpoch", directory.get().recoveryEpoch)
                     put("games", buildJsonArray {
@@ -143,6 +147,8 @@ class SharedStatisticsFlowTest {
             fun node(tag: String) = NativeUi.find(device, By.res(tag))
             assertTrue(device.wait(Until.hasObject(By.text("1 场比赛 · 1胜0负0平")), 15_000))
             assertEquals(1, reads.get())
+            node("stats-excluded")
+            assertTrue(device.hasObject(By.text("已选 2 · 计入 1")))
             assertNotNull(NativeUi.find(device, By.textContains(profile.name)))
             if (scoped) {
                 node("shared-stats-scope")

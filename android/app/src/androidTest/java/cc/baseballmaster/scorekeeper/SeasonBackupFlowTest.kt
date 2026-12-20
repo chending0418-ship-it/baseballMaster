@@ -117,8 +117,7 @@ class SeasonBackupFlowTest {
         } finally { restored.close() }
         activity.launchActivity(null)
         assertTrue(device.wait(Until.hasObject(By.res("tab-2")), 30_000))
-        tap("tab-2")
-        tap("stats-open-cups")
+        tap("tab-4")
         tap("season-cup-${book.cups.single().id}")
         assertTrue(device.wait(Until.hasObject(By.res("season-cup-detail")), 12_000))
         assertTrue(device.hasObject(By.text(book.cups.single().name)))
