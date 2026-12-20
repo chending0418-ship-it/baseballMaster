@@ -373,6 +373,24 @@ import XCTest
         XCTAssertEqual(try run().ids.count, 3)
     }
 
+    func testCoachPitchDoesNotContributeLegacyPitcherCountsToMixedSeason() throws {
+        let store = try loaded()
+        let index = try XCTUnwrap(store.games.firstIndex { $0.id == SeasonCFixture.uuid("g1") })
+        store.games[index].rules.mode = .coachPitch
+        let query = SeasonQuery(team: key("B"), cup: "cup")
+        let all = try SeasonScope(snapshot: SeasonSnapshot(store), book: SeasonCFixture.book, query: query)
+        XCTAssertEqual(all.summary.games.count, 2)
+        XCTAssertEqual(all.summary.pitching.pitches, 78)
+        let coach = try all.input.evaluate(SeasonQuery(team: key("B"), cup: "cup", mode: "coachPitch"))
+        XCTAssertEqual(coach.ids, [key("g1")])
+        XCTAssertEqual(coach.incomplete, 0)
+        XCTAssertTrue(coach.totals.pitching.isEmpty)
+        XCTAssertTrue(coach.players.allSatisfy { $0.pitching.isEmpty })
+        XCTAssertFalse(coach.totals.fielding.isEmpty)
+        XCTAssertFalse(coach.totals.batting.isEmpty)
+        XCTAssertEqual(store.games[index].state.pitching[SeasonCFixture.uuid("B18")]?.pitches, 98)
+    }
+
     func testBookTransferCancellationRestartAndUndo() throws {
         let store = try loaded()
         let games = store.games

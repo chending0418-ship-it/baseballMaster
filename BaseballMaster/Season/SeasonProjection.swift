@@ -90,6 +90,7 @@ extension StoredGame {
         let other = seasonOpponentID.seasonKey
         let home = isHome ? ours : other
         let away = isHome ? other : ours
+        let countPitching = rules.gameMode != .coachPitch
         let details = state.reportFielding
         let events = state.scoringEvents ?? []
         let contacts = Dictionary(grouping: events.filter { $0.category == .battedBall && $0.battedBall?.hasLocation == true },
@@ -103,7 +104,7 @@ extension StoredGame {
             ids.formUnion((asHome ? state.homeExitedPlayerIDs : state.awayExitedPlayerIDs) ?? [])
             ids.formUnion((asHome ? state.homeFieldingPlayerIDs : state.awayFieldingPlayerIDs) ?? [])
             ids.formUnion(state.batting.keys)
-            ids.formUnion(state.pitching.keys)
+            if countPitching { ids.formUnion(state.pitching.keys) }
             ids.formUnion(details.keys)
             return team.players.compactMap { player in
                 let key = player.id
@@ -114,7 +115,7 @@ extension StoredGame {
                     return SeasonPoint(x: point.x, y: point.y, label: event.seasonContactLabel)
                 }
                 return SeasonAppearance(team: asHome ? home : away, id: id.seasonKey, name: player.name, number: player.numberText,
-                    batting: state.batting[key], pitching: state.pitching[key], fielding: details[key],
+                    batting: state.batting[key], pitching: countPitching ? state.pitching[key] : nil, fielding: details[key],
                     points: points.isEmpty ? nil : points)
             }
         }
@@ -122,7 +123,9 @@ extension StoredGame {
         let players = participants(state.awayTeam, asHome: false) + participants(state.homeTeam, asHome: true)
         let coverage = [away, home].filter { side in
             let entries = players.filter { $0.team == side }
-            return entries.contains { $0.batting != nil } && entries.contains { $0.pitching != nil } && entries.contains { $0.fielding != nil }
+            return entries.contains { $0.batting != nil }
+                && (!countPitching || entries.contains { $0.pitching != nil })
+                && entries.contains { $0.fielding != nil }
         }
         let zone = playedTimeZoneID.flatMap(TimeZone.init(identifier:))
         let actual = status == .scheduled ? nil : effectivePlayedAt

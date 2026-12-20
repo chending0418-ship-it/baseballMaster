@@ -790,7 +790,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				EXCLUDED_SOURCE_FILE_NAMES = "VoiceScoring.swift VoiceScoringViews.swift";
+				EXCLUDED_SOURCE_FILE_NAMES = "VoiceScoring.swift VoiceScoringViews.swift SeasonCFixture.swift";
 				DEVELOPMENT_TEAM = JUTVG7XR9H;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = BaseballMaster/AppInfo.plist;

@@ -182,6 +182,7 @@ struct SeasonCupEditor: View {
                             SeasonMatchRow(result: catalog, match: match, supplementary: assigned[match.source])
                         }.padding(.vertical, 5).contentShape(Rectangle())
                     }.accessibilityIdentifier("season-member-\(match.id)")
+                        .accessibilityValue(selected ? "已选择" : "未选择")
                 }
             }
         }.scrollContentBackground(.hidden).bmScreenBackground()

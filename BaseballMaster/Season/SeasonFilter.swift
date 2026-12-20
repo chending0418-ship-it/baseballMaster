@@ -23,7 +23,8 @@ struct SeasonFilterScreen: View {
         self.catalog = catalog
         self.book = book
         self.save = save
-        let q = input.query
+        var q = input.query
+        if q.team == nil { q.selected = [] }
         _draft = State(initialValue: q)
         _period = State(initialValue: q.from == nil ? .all : q.from == q.to ? .day : q.period.hasSuffix("年") ? .year : .range)
     }
@@ -49,7 +50,12 @@ struct SeasonFilterScreen: View {
                     matchChoices
                 }.padding(20).frame(maxWidth: 1130)
             } else {
-                VStack(spacing: 14) { conditions; matchChoices; actions }.padding(16)
+                VStack(spacing: 14) {
+                    conditions
+                    if allGames { actions }
+                    matchChoices
+                    if !allGames { actions }
+                }.padding(16)
             }
         }
         .bmScreenBackground().navigationTitle(allGames ? "全部比赛" : "筛选比赛").navigationBarTitleDisplayMode(.inline)
@@ -91,7 +97,10 @@ struct SeasonFilterScreen: View {
                 HStack {
                     Text(allGames ? "全部球队" : catalog.name(draft.team)).font(.title3.bold()).foregroundStyle(BMTheme.navy)
                     Spacer()
-                    Button("重置筛选") { draft = SeasonQuery(team: draft.team); period = .all }
+                    Button("重置筛选") {
+                        draft = SeasonQuery(team: draft.team, selected: allGames ? [] : nil)
+                        period = .all
+                    }
                         .font(.subheadline).accessibilityIdentifier("season-reset")
                 }
                 Divider()
@@ -137,6 +146,7 @@ struct SeasonFilterScreen: View {
 
     private func changeCup(_ id: String?) {
         draft.chooseCup(id)
+        if allGames { draft.selected = []; draft.mode = nil }
         period = .all
     }
 
@@ -172,12 +182,17 @@ struct SeasonFilterScreen: View {
                         Button("全选") { draft.selected = preview.matches.map(\.source) }
                         Button("清空") { draft.selected = [] }.accessibilityIdentifier("season-clear")
                     }.font(.subheadline)
+                    if allGames, let previous = draft.selected, previous.count > selectedIDs.count {
+                        Text("范围外的 \(previous.count - selectedIDs.count) 场不加入赛会。")
+                            .font(.footnote).foregroundStyle(BMTheme.secondaryText)
+                    }
                     if preview.matches.isEmpty {
                         Text("当前条件下没有比赛").foregroundStyle(BMTheme.secondaryText)
                     }
                     ForEach(preview.matches) { match in
                         Divider()
                         let selected = selectedIDs.contains(match.source)
+                        let mode = match.mode == "baseball" ? "普通比赛" : GameMode(rawValue: match.mode)?.title ?? match.mode
                         Button {
                             var ids = selectedIDs
                             if selected { ids.remove(match.source) } else { ids.insert(match.source) }
@@ -189,6 +204,8 @@ struct SeasonFilterScreen: View {
                                 SeasonMatchRow(result: preview, match: match)
                             }.contentShape(Rectangle())
                         }.accessibilityIdentifier("stats-select-game-\(match.id)")
+                            .accessibilityLabel("\(match.date ?? "日期待核")，\(preview.name(match.away)) 对 \(preview.name(match.home))，\(match.score)，\(mode)\(match.observation ? "，观赛" : "")")
+                            .accessibilityValue(selected ? "已选择" : "未选择")
                     }
                 } else { ProgressView() }
             }.frame(maxWidth: .infinity)
@@ -213,6 +230,7 @@ struct SeasonFilterScreen: View {
                 .background(BMTheme.surface, in: RoundedRectangle(cornerRadius: 10))
         }
             .disabled(current != draft || preview?.selectedIds.isEmpty != false)
+            .accessibilityIdentifier("season-add-selected")
     }
 }
 
