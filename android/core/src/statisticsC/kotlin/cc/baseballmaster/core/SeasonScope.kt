@@ -265,7 +265,7 @@ class SeasonFacts private constructor(
                     val member = memberships[doc.teamID] ?: continue
                     if (entry.memberID != member.memberID || entry.accessEpoch != member.accessEpoch ||
                         entry.recoveryEpoch != directory.recoveryEpoch || !doc.mayCountInStatistics) continue
-                    val game = projectSharedStatistics(listOf(doc)).games.singleOrNull()
+                    val game = projectSharedStatistics(listOf(doc), allTeams = true).games.singleOrNull()
                     if (game == null) { unavailable++; continue }
                     val receipt = state.finalArchiveReceipts.values.firstOrNull { it.document.id == doc.id &&
                         it.request.teamID == doc.teamID && it.request.memberID == member.memberID &&
@@ -300,9 +300,9 @@ class SeasonFacts private constructor(
             if (status != "final") return@buildJsonObject
             val fielding = g.reportFielding
             val coverage = mutableListOf<String>()
+            val contacts = PlayerContactProjection.byBatter(g)
             putJsonArray("players") {
                 for (team in listOf(g.away, g.home)) {
-                    if (confirmed && g.ourTeamID != team.id) continue
                     val rows = ReportStatisticsProjection.gameParticipants(g, team.id)
                     if (!g.statisticsIncomplete && !g.incompletePrefix && rows.size >= g.rules.fielders &&
                         rows.any { it.player.id in g.batting }) coverage += team.id
@@ -313,9 +313,7 @@ class SeasonFacts private constructor(
                         g.pitching[p.id]?.takeIf { g.rules.mode != GameMode.coachPitch }
                             ?.let { put("pitching", GameJson.encodeToJsonElement(it)) }
                         fielding[p.id]?.let { put("fielding", GameJson.encodeToJsonElement(it)) }
-                        val points = PlayerContactProjection.calculate(p.id, listOf(g)).contacts.filter {
-                            it.point?.let { point -> point.x in 0.0..1.0 && point.y in 0.0..1.0 } == true
-                        }
+                        val points = contacts[p.id].orEmpty().filter { it.point != null }
                         if (points.isNotEmpty()) putJsonArray("points") {
                             for (item in points) addJsonObject {
                                 put("x", item.point!!.x); put("y", item.point.y); put("label", item.result)

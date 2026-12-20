@@ -27,10 +27,11 @@ val SharedMatchDocument.mayCountInStatistics: Boolean
  * Project saved totals and observations for statistics. Historical records do
  * not need a replayable journal or a lineup Android could open for editing.
  */
-internal fun SharedMatchDocument.statisticsGame(): Game? {
+internal fun SharedMatchDocument.statisticsGame(allTeams: Boolean = false): Game? {
     if (deleted) return null
     val stored = requireNotNull(payload)
-    if (stored.value("status")?.jsonPrimitive?.int != 1 || stored.flag("isSpectator") == true) return null
+    val spectator = stored.flag("isSpectator") == true
+    if (stored.value("status")?.jsonPrimitive?.int != 1 || spectator && !allTeams) return null
     val state = stored.getValue("state").jsonObject
     require(state.flag("isFinal") == true)
     val homeWire = state.getValue("homeTeam").jsonObject
@@ -39,6 +40,9 @@ internal fun SharedMatchDocument.statisticsGame(): Game? {
     val awayID = awayWire.id("id")
     val ourID = stored.id("ourTeamID")
     val isHome = when {
+        // An archived observation belongs to its two participants. The storage
+        // team's membership grants read access, not a third place on the field.
+        spectator -> false
         ourID != null -> when (ourID) {
             homeID -> true
             awayID -> false
@@ -46,21 +50,30 @@ internal fun SharedMatchDocument.statisticsGame(): Game? {
         }
         else -> requireNotNull(stored.flag("isHome"))
     }
-    val links = raw.array("playerLinks").map { it.jsonObject }.associate {
+    val links = if (spectator) emptyMap() else raw.array("playerLinks").map { it.jsonObject }.associate {
         requireNotNull(it.id("sourceID")) to requireNotNull(it.id("targetID"))
     }
-    val source = AppleStateProjection.team(if (isHome) homeWire else awayWire, if (isHome) homeID else awayID)
+    val source = AppleStateProjection.team(if (isHome) homeWire else awayWire,
+        if (spectator) null else if (isHome) homeID else awayID)
     val opponent = AppleStateProjection.team(if (isHome) awayWire else homeWire, null)
-    val sourceIDs = source.players.map { it.id }.toSet()
-    fun identity(playerID: String) = links[playerID] ?: playerID
-    val team = source.copy(id = sharedStatisticsID(teamID), players = source.players.map { it.copy(id = identity(it.id)) })
+    val ownIDs = source.players.map { it.id }.toSet()
+    val opponentIDs = if (allTeams) opponent.players.map { it.id }.toSet() else emptySet()
+    val sourceIDs = ownIDs + opponentIDs
+    fun identity(playerID: String) = if (playerID in ownIDs) links[playerID] ?: playerID else playerID
+    val team = if (spectator) source else source.copy(id = sharedStatisticsID(teamID),
+        players = source.players.map { it.copy(id = identity(it.id)) })
     require(team.players.map { it.id }.distinct().size == team.players.size)
+    require(team.id != opponent.id && ownIDs.none(opponentIDs::contains) && team.players.none { it.id in opponentIDs })
 
     fun ids(container: JsonObject, key: String) = container.array(key).map { appleUUID(it.jsonPrimitive.content) }
-    val side = if (isHome) "home" else "away"
     val lineup = stored.array("lineup").mapNotNull { it.jsonObject.id("playerID") }
-    val participants = (lineup + ids(state, "${side}BattingOrderIDs") + ids(state, "${side}FieldingPlayerIDs") +
-        ids(state, "${side}ExitedPlayerIDs")).filter { it in sourceIDs }.map(::identity).distinct()
+    fun participants(home: Boolean): List<String> {
+        val side = if (home) "home" else "away"
+        val roster = if (home == isHome) ownIDs else opponentIDs
+        if (roster.isEmpty()) return emptyList()
+        return (lineup + ids(state, "${side}BattingOrderIDs") + ids(state, "${side}FieldingPlayerIDs") +
+            ids(state, "${side}ExitedPlayerIDs")).filter { it in roster }.map(::identity).distinct()
+    }
 
     val batting = values<BattingLine>(state, "batting", sourceIDs, ::identity)
     val pitching = values<PitchingLine>(state, "pitching", sourceIDs, ::identity)
@@ -96,9 +109,9 @@ internal fun SharedMatchDocument.statisticsGame(): Game? {
         awayHits = state.value("awayHits")?.jsonPrimitive?.int ?: 0,
         homeErrors = state.value("homeErrors")?.jsonPrimitive?.int ?: 0,
         awayErrors = state.value("awayErrors")?.jsonPrimitive?.int ?: 0,
-        homeOrder = if (isHome) participants else emptyList(), awayOrder = if (isHome) emptyList() else participants,
+        homeOrder = participants(true), awayOrder = participants(false),
         homePositions = emptyMap(), awayPositions = emptyMap(), batting = batting, pitching = pitching, fielding = fielding,
-        isFinal = true, ourTeamID = team.id, statisticsIncomplete = state.flag("statisticsIncomplete") == true ||
+        isFinal = true, ourTeamID = team.id.takeUnless { spectator }, statisticsIncomplete = state.flag("statisticsIncomplete") == true ||
             state.flag("pitchingOutsReviewRequired") == true,
         scheduledAt = AppleStateProjection.date(stored.value("scheduledAt")),
         startedAt = AppleStateProjection.date(stored.value("startedAt")),
@@ -121,13 +134,13 @@ private inline fun <reified T> values(state: JsonObject, key: String, source: Se
 
 data class SharedStatisticsGames(val games: List<Game>, val unavailableCount: Int)
 
-fun projectSharedStatistics(documents: Iterable<SharedMatchDocument>): SharedStatisticsGames {
+fun projectSharedStatistics(documents: Iterable<SharedMatchDocument>, allTeams: Boolean = false): SharedStatisticsGames {
     val games = mutableListOf<Game>()
     var unavailable = 0
     documents.groupBy { it.id }.values.map { versions -> versions.maxBy { it.revision } }
         .filter { it.mayCountInStatistics }.forEach { document ->
             try {
-                document.statisticsGame()?.let(games::add)
+                document.statisticsGame(allTeams)?.let(games::add)
             } catch (_: IllegalArgumentException) {
                 unavailable++
             } catch (_: IllegalStateException) {

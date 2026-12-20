@@ -48,6 +48,7 @@ fi
 python3 - "$build" "$exchange" <<'PY' | tee "$out/checks.txt"
 from hashlib import sha256
 from pathlib import Path
+import re
 import sys
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -71,13 +72,28 @@ for name in ['LiveScoring', 'MatchEngine', 'LineupReplay', 'BattingDecision', 'H
         'package cc.baseballmaster.scoring.live\n\nimport cc.baseballmaster.core.*\nimport cc.baseballmaster.scoring.rules.*', 1)
     assert compiled == expected, name
     print(name, sha256(source.encode()).hexdigest())
+statistics = build / 'core/generated/liveStatistics'
+common = sources.parent
+jvm = Path("shared/scoring-engine/src/jvmMain/kotlin/cc/baseballmaster/scoring")
+files = [*sorted(common.glob('Season*.kt')), common / 'ScoringInput.kt', jvm / 'VenueCalendar.kt']
+assert {f.name for f in files} == {f.name for f in statistics.glob('*.kt')}
+for file in files:
+    source = file.read_text()
+    expected = source.replace('package cc.baseballmaster.scoring', 'package cc.baseballmaster.scoring.live.statistics', 1)
+    if file.name == 'SeasonDates.kt':
+        expected = re.sub(r'internal expect class VenueCalendar\(\) \{[^}]*\}\n', '', expected)
+    if file.name == 'VenueCalendar.kt':
+        expected = expected.replace('actual ', '')
+    assert (statistics / file.name).read_text() == expected, file.name
+    print(file.stem, sha256(source.encode()).hexdigest())
 for variant in ['debug', 'release']:
     apk = build / 'app/outputs/apk' / variant / ('app-' + variant + '.apk')
     with ZipFile(apk) as z:
+        assert 'assets/season.json' not in z.namelist(), variant
         dex = b''.join(z.read(n) for n in z.namelist() if n.endswith('.dex'))
     for cls in ['scorekeeper/MainActivity', 'core/MatchEngine', 'scoring/live/MatchEngine', 'scoring/live/Session', 'scoring/rules/LiveScoring', 'scoring/live/statistics/SeasonEngine', 'scoring/live/statistics/PreparedSeason']:
         assert ('Lcc/baseballmaster/' + cls + ';').encode() in dex, (variant, cls)
-    for cls in ['scorekeeper/PitchDeskActivity', 'scoring/PitchEngine', 'scoring/ScoringProbe', 'scoring/SeasonEngine', 'scoring/OfflineMatch']:
+    for cls in ['scorekeeper/PitchDeskActivity', 'scoring/PitchEngine', 'scorekeeper/SeasonDeviceTest', 'scorekeeper/SeasonLiveFlowTest', 'scoring/ScoringProbe', 'scoring/SeasonEngine', 'scoring/OfflineMatch']:
         assert ('Lcc/baseballmaster/' + cls + ';').encode() not in dex, (variant, cls)
     print(variant, sha256(apk.read_bytes()).hexdigest())
 PY
