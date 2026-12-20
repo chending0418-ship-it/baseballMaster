@@ -989,7 +989,12 @@ internal class Session(
         val awarded = c.battingMoves(g, observed)
         if (awarded !== observed) validate(awarded, true)
         val ruling = RunAdjudication.resolve(g, c, awarded)
-        ruling?.walkOffBases?.let { adjudicated = (c.playRuling ?: PlayRuling()).copy(walkOffBases = it) }
+        ruling?.walkOffBases?.let { bases ->
+            // In the stored ruling 4 means over the fence. A batter may also
+            // run all four bases on the field. Keep that input for replay.
+            val insidePark = o == Outcome.homeRun && bases == 4 && (c.playRuling?.walkOffBases ?: 4) in 1..3
+            if (!insidePark) adjudicated = (c.playRuling ?: PlayRuling()).copy(walkOffBases = bases)
+        }
         val ds = ruling?.decisions ?: awarded
         val call = c.playRuling?.battingCall
         val interference = call == "interferenceAward"

@@ -322,7 +322,9 @@ struct BattingRuling {
         var result = outcome
         if let bases = settlement.walkOffBases {
             if overFence { try require(settlement.validCount == final.count, "越墙本垒打请核对所有跑者合法踏垒。") }
-            facts.walkOffBases = bases
+            // The journal reserves 4 for an over-the-fence hit. Keep the
+            // original in-play ruling when the batter runs all four bases.
+            if overFence || bases != 4 { facts.walkOffBases = bases }
             result = [PlayOutcome.single, .double, .triple, .homeRun][bases - 1]
         } else {
             try require(facts.walkOffBases == nil, "本球不符合再见安打条件，请核对比赛局面。")
