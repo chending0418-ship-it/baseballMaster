@@ -30,8 +30,8 @@ internal typealias SaveBook = (SeasonBook, () -> Unit) -> Unit
 
 @Composable
 internal fun SeasonCups(facts: SeasonFacts, book: SeasonBook, view: SeasonResult, busy: Boolean, save: SaveBook,
-    back: () -> Unit, select: (SeasonQuery) -> Unit) {
-    var active by rememberSaveable { mutableStateOf(view.query.cup) }
+    back: () -> Unit, select: (SeasonQuery) -> Unit, initialCup: String? = view.query.cup) {
+    var active by rememberSaveable { mutableStateOf(initialCup) }
     var editing by rememberSaveable(stateSaver = Saver<SeasonCup?, String>(
         save = { Json.encodeToString(it) }, restore = { Json.decodeFromString(it) }
     )) { mutableStateOf<SeasonCup?>(null) }
@@ -41,16 +41,26 @@ internal fun SeasonCups(facts: SeasonFacts, book: SeasonBook, view: SeasonResult
     when {
         edit != null && all != null -> SeasonCupEditor(edit, all, book, busy, { editing = null }) { proposal ->
             save(proposal) {
-                if (proposal.cups.any { it.id == edit.id }) {
-                    active = edit.id
-                    editing = null
-                } else select(if (view.query.cup == edit.id) view.query.forCup(null) else view.query)
+                val saved = proposal.cups.find { it.id == edit.id }
+                if (saved == null) {
+                    select(if (view.query.cup == edit.id) view.query.forCup(null) else view.query)
+                } else {
+                    // New cups can be built from any team's games. When no single
+                    // team is implied, the detail page lists the actual participants.
+                    val team = if (book.cups.none { it.id == saved.id })
+                        facts.participants(book, saved, view.query.team).suggestedTeam else null
+                    if (team != null) select(SeasonQuery(team = team, cup = saved.id))
+                    else {
+                        active = saved.id
+                        editing = null
+                    }
+                }
             }
         }
         cup != null -> {
             val overall = seasonValue(facts, book, cup) {
                 val result = facts.overview(book, SeasonQuery(cup = cup.id))
-                val teams = result.matches.flatMap { listOf(it.display("away"), it.display("home")) }.distinct()
+                val teams = facts.participants(book, cup, view.query.team).teamIds
                 result to teams.map { facts.overview(book, SeasonQuery(team = it, cup = cup.id)) }
                     .sortedWith(compareByDescending<SeasonResult> { it.raw.seasonInt("wins") }
                         .thenByDescending { it.raw.seasonInt("runs") - it.raw.seasonInt("allowed") })

@@ -1,6 +1,9 @@
 package cc.baseballmaster.scorekeeper
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -44,8 +47,28 @@ internal fun SeasonOption(label: String, value: String, tag: String, items: Map<
 }
 
 @Composable
+internal fun SeasonCupChoices(cups: List<SeasonCup>, current: String?, tag: String, choose: (String?) -> Unit) {
+    Column(Modifier.fillMaxWidth().selectableGroup()) {
+        @Composable fun option(id: String?, name: String) {
+            val selected = current == id
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-${id ?: "all"}")
+                .selectable(selected, role = Role.RadioButton) { if (!selected) choose(id) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RadioButton(selected, onClick = null)
+                Text(name, style = MaterialTheme.typography.bodyMedium,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+        option(null, "不限赛会")
+        for (cup in cups) option(cup.id, cup.name)
+    }
+}
+
+@Composable
 internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonResult, back: () -> Unit,
-    originalControls: Boolean = false, allGames: Boolean = false, apply: (SeasonQuery) -> Unit) {
+    originalControls: Boolean = false, allGames: Boolean = false, teamCups: List<SeasonCup> = emptyList(),
+    apply: (SeasonQuery) -> Unit) {
     // A statistics filter starts with the full range. Adding to a tournament
     // always starts with an explicit empty selection to prevent accidental moves.
     fun initial() = if (allGames) SeasonQuery(selected = emptySet()) else SeasonQuery(team = view.query.team)
@@ -65,7 +88,7 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
     val latest = days.lastOrNull() ?: LocalDate.now().toString()
     val years = (days + latest).map { it.take(4) }.distinct().sortedDescending()
     val choices = mapOf("all" to "全部时间", "year" to "年度", "day" to "单日", "range" to "指定时段")
-    val cups = mapOf("" to "不限赛会") + book.cups.associate { it.id to it.name }
+    val cups = if (allGames) book.cups else teamCups
     val modes = mapOf("" to "全部模式") + GameMode.entries.associate { it.seasonCode to it.title }
     fun span(from: String?, to: String?) { draft = draft.copy(from = from, to = to) }
     fun year(value: String) = span("$value-01-01", "$value-12-31")
@@ -91,18 +114,25 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
         onAction = { apply(if (allGames) draft.copy(selected = selected) else draft) }) {
         SeasonHeading(if (allGames) "勾选比赛加入赛会" else view.label, "按比赛当地日期")
         CardBlock {
-            SeasonOption("赛会", cups[draft.cup.orEmpty()].orEmpty(), "season-cup-select", cups) {
-                if (it != draft.cup.orEmpty()) {
-                    val next = draft.forCup(it.ifBlank { null })
-                    draft = if (allGames) next.copy(selected = emptySet()) else next
+            if (cups.isNotEmpty()) {
+                if (allGames) {
+                    val items = mapOf("" to "不限赛会") + cups.associate { it.id to it.name }
+                    SeasonOption("赛会", items[draft.cup.orEmpty()].orEmpty(), "season-cup-select", items) {
+                        if (it != draft.cup.orEmpty()) {
+                            draft = draft.forCup(it.ifBlank { null }).copy(selected = emptySet())
+                            period = "all"
+                        }
+                    }
+                } else SeasonCupChoices(cups, draft.cup, "filter-cup") {
+                    draft = draft.forCup(it)
                     period = "all"
                 }
+                HorizontalDivider()
             }
-            HorizontalDivider()
             SeasonOption("比赛模式", modes[draft.mode.orEmpty()].orEmpty(), "season-mode", modes) {
                 draft = draft.copy(mode = it.ifBlank { null })
             }
-            if (book.cups.isNotEmpty() && (draft.selected != null || draft.mode != null || draft.from != null))
+            if (cups.isNotEmpty() && (draft.selected != null || draft.mode != null || draft.from != null))
                 SeasonHint(if (allGames) "切换赛会将清空勾选，并重置日期和模式。" else "切换赛会会选中整届比赛，并重置日期和模式。")
         }
         StatisticsSegmented("period", choices, period) { new ->

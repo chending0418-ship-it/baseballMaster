@@ -369,6 +369,7 @@ internal fun StatisticsScreen(
     var from by rememberSaveable { mutableStateOf<String?>("${Year.now().value}-01-01") }
     var to by rememberSaveable { mutableStateOf<String?>("${Year.now().value}-12-31") }
     var cupID by rememberSaveable { mutableStateOf<String?>(null) }
+    var manageCupID by rememberSaveable { mutableStateOf<String?>(null) }
     var page by rememberSaveable { mutableStateOf("") }
     val overlays = rememberSaveableStateHolder()
     var scopeOwnerTeamID by rememberSaveable { mutableStateOf<String?>(null) }
@@ -425,7 +426,6 @@ internal fun StatisticsScreen(
     // team has changed elsewhere. Save the owner, not only remember inputs, so
     // the first frame never applies another team's IDs or opens its old detail.
     val ownsScope = scopeOwnerTeamID == null || scopeOwnerTeamID == team.id
-    val teamSelection = if (ownsScope) selected else null
     SideEffect {
         if (scopeOwnerTeamID == null) scopeOwnerTeamID = team.id
         if (!ownsScope) {
@@ -439,9 +439,7 @@ internal fun StatisticsScreen(
     val mode = GameMode.entries.firstOrNull { it.name == modeKey }
     val category = StatsCategory.valueOf(categoryName)
     val metric = StatsMetric.valueOf(metricName)
-    val cup = workspace?.book?.cups?.firstOrNull { it.id == cupID }
-    val request = SeasonQuery(team.id, cup?.id, from, to, mode?.seasonCode, teamSelection)
-    val year = request.calendarYear ?: Year.now().value
+    val requested = SeasonQuery(team.id, cupID, from, to, mode?.seasonCode, if (ownsScope) selected else null)
     fun applyScope(next: SeasonQuery) {
         next.team?.let { if (it != team.id) teamID = it; scopeOwnerTeamID = it }
         cupID = next.cup
@@ -454,11 +452,25 @@ internal fun StatisticsScreen(
         playerID = null
         page = ""
     }
-    val response = if (workspace == null) null else seasonValue(workspace.facts, workspace.book, request) {
-        val view = workspace.facts.overview(workspace.book, request)
-        view to workspace.facts.summary(view, workspace.book)
+    val response = if (workspace == null) null else seasonValue(workspace.facts, workspace.book, requested) {
+        val (view, choices) = workspace.facts.teamOverview(workspace.book, requested)
+        Triple(view, workspace.facts.summary(view, workspace.book), choices)
     }
     val view = response?.getOrNull()?.first
+    val choices = response?.getOrNull()?.third.orEmpty()
+    val request = view?.query ?: requested
+    val teamSelection = request.selected
+    val year = request.calendarYear ?: Year.now().value
+    fun manageCups(id: String?) {
+        overlays.removeState("cups")
+        manageCupID = id
+        page = "cups"
+    }
+    if (request.cup != cupID) SideEffect {
+        cupID = request.cup
+        selected = null
+        playerID = null
+    }
     val eligible = if (scoped) remember(team, games, year, mode) {
         SeasonStatisticsCalculator.calculate(team, games, year, mode)
     } else null
@@ -483,7 +495,7 @@ internal fun StatisticsScreen(
         }
         return
     }
-    val scopeLabel = view?.title?.takeIf { cup != null || request.calendarYear == null }
+    val scopeLabel = view?.title?.takeIf { request.cup != null || request.calendarYear == null }
     val export: @Composable () -> Unit = {
         if (!sharedTeam || matchingShared && !syncing) {
             ReportShareButton("导出 PDF", "export-team-season-pdf", iconOnly = true, previewTitle = if (scopeLabel == null) "球队年度报告" else "球队统计报告") { context ->
@@ -529,7 +541,7 @@ internal fun StatisticsScreen(
                         teamID = it
                         applyScope(request.copy(team = it, selected = null))
                     }
-                    TextButton({ overlays.removeState("cups"); page = "cups" }, Modifier.testTag("stats-open-cups")) { Text("赛会管理") }
+                    TextButton({ manageCups(request.cup) }, Modifier.testTag("stats-open-cups")) { Text("赛会管理") }
                 }
                 HorizontalDivider()
             }
@@ -539,13 +551,9 @@ internal fun StatisticsScreen(
                     to = key.toIntOrNull()?.let { "$it-12-31" }
                 }
             }
-            if (cup != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("赛会 · ${cup.name}", Modifier.weight(1f).testTag("stats-current-cup"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    TextButton({ applyScope(request.forCup(null)) }, Modifier.testTag("stats-clear-cup")) { Text("不限赛会") }
-                }
-            } else Text(if (scoped) "按比赛日期自动归入年度，无需创建或划分赛季。" else "按比赛当地日期统计，可在筛选比赛中选赛会或日期。",
+            if (choices.isNotEmpty()) {
+                SeasonCupChoices(choices, request.cup, "stats-cup") { applyScope(request.forCup(it)) }
+            } else if (scoped) Text("按比赛日期自动归入年度，无需创建或划分赛季。",
                 modifier = Modifier.padding(vertical = 5.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if(team.source=="sharedSnapshot") Text("本机统计 · 未计入球队正式档案", Modifier.testTag("stats-shared-snapshot-note"), fontSize=12.sp)
             if (sharedTeam) {
@@ -673,14 +681,20 @@ internal fun StatisticsScreen(
     }
     if (workspace != null && view != null) {
         if (page == "cups") overlays.SaveableStateProvider("cups") {
-            SeasonCups(workspace.facts, workspace.book, view, workspace.saving, workspace.save, { page = "" }, ::applyScope)
+            SeasonCups(workspace.facts, workspace.book, view, workspace.saving, workspace.save, { page = "" },
+                ::applyScope, initialCup = manageCupID)
         }
         if (page == "destination" && ownsScope) overlays.SaveableStateProvider("destination") {
             SeasonCupDestination(workspace.facts, workspace.book, selectedValid.orEmpty(), workspace.saving,
-                workspace.save, { page = "" }) { saved -> applyScope(request.forCup(saved.id)) }
+                workspace.save, { page = "" }) { saved ->
+                    val target = workspace.facts.participants(workspace.book, saved, team.id)
+                    if (target.suggestedTeam != null) applyScope(SeasonQuery(team = target.suggestedTeam, cup = saved.id))
+                    else manageCups(saved.id)
+                }
         }
         if (ownsScope && filterOpen) overlays.SaveableStateProvider("filter") {
-            SeasonFilters(workspace.facts, workspace.book, view, { filterOpen = false; filterDraft = null }, originalControls = true, apply = ::applyScope)
+            SeasonFilters(workspace.facts, workspace.book, view, { filterOpen = false; filterDraft = null },
+                originalControls = true, teamCups = choices, apply = ::applyScope)
         }
     } else if (ownsScope && filterOpen && eligible != null) {
         val draft = filterDraft ?: selectedValid ?: eligibleIDs

@@ -187,8 +187,7 @@ class SeasonLiveFlowTest {
         click("stats-season-picker-option-all")
         text("已选 3 / 3 场")
         click("stats-open-game-filter")
-        click("season-cup-select")
-        text("跨年杯").click()
+        click("filter-cup-cup")
         capture("filter") {
             node("stats-save-filter")
             text("已选 2 / 2 场")
@@ -196,7 +195,7 @@ class SeasonLiveFlowTest {
         }
         click("stats-save-filter")
         capture("cup") {
-            text("赛会 · 跨年杯")
+            assertTrue(node("stats-cup-cup").isChecked)
             text("已选 2 / 2 场")
             text("2 场比赛 · 1胜1负0平")
         }
@@ -257,7 +256,15 @@ class SeasonLiveFlowTest {
         val created = store.load()
         val id = created.cups.single { it.name == "周末友谊赛" }.id
         assertEquals(setOf("g2", "g5"), created.cups.single { it.id == id }.members)
-        text("赛会 · 周末友谊赛")
+        capture("team-cups") {
+            assertTrue(node("stats-cup-$id").isChecked)
+            node("stats-cup-cup")
+            text("已选 1 / 1 场")
+        }
+        click("stats-cup-cup")
+        text("已选 2 / 2 场")
+        click("stats-cup-$id")
+        text("已选 1 / 1 场")
         click("stats-open-cups")
         text("周末友谊赛")
         click("season-cup-edit")
@@ -318,6 +325,27 @@ class SeasonLiveFlowTest {
         text("删除赛会").click()
         await("deleted") { store.load().cups.size == 1 }
         assertEquals(initial.copy(cups = listOf(initial.cups.single().copy(members = setOf("g3", "g4")))), store.load())
-        node("stats-team-picker")
+        click("stats-team-picker")
+        click("stats-team-picker-option-E")
+        node("stats-open-cups")
+        assertFalse(device.hasObject(By.res("stats-cup-all")))
+        click("stats-open-cups")
+        click("season-cup-create")
+        node("season-edit-name").text = "海湾邀请赛"
+        scrollClick("season-edit-g1")
+        scrollClick("season-edit-g3")
+        scrollClick("season-cup-save")
+        text("确认转入").click()
+        await("new cup") { store.load().cups.any { it.name == "海湾邀请赛" } }
+        val newID = store.load().cups.single { it.name == "海湾邀请赛" }.id
+        text("已选 2 / 2 场")
+        assertTrue(node("stats-cup-$newID").isChecked)
+        text("海鹰 · 对手")
+        shot(if (fold) "fold-open-other-team-created" else "android-other-team-created")
+        click("stats-team-picker")
+        click("stats-team-picker-option-E")
+        text("已选 1 / 1 场")
+        assertFalse(device.hasObject(By.res("stats-cup-all")))
+        shot(if (fold) "fold-open-team-switched" else "android-team-switched")
     }
 }

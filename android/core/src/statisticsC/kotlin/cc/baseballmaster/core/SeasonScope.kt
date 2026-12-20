@@ -124,6 +124,16 @@ class SeasonFacts private constructor(
     fun overview(book: SeasonBook, query: SeasonQuery) =
         query(book, query.copy(summaryOnly = true, detailPlayer = null))
 
+    /** Keep explicit queries strict. Only the team screen repairs an obsolete saved selection. */
+    fun teamOverview(book: SeasonBook, query: SeasonQuery): Pair<SeasonResult, List<SeasonCup>> {
+        val ids = index(book).cupIds(requireNotNull(query.team)).toHashSet()
+        val current = if (query.cup != null && query.cup !in ids) query.copy(cup = null, selected = null) else query
+        return overview(book, current) to book.cups.filter { it.id in ids }
+    }
+
+    fun participants(book: SeasonBook, cup: SeasonCup, preferred: String?) =
+        index(book).participants(cup.members.toList(), preferred)
+
     fun detail(view: SeasonResult, book: SeasonBook, player: String): SeasonResult {
         val full = query(book, view.query.copy(summaryOnly = false, detailPlayer = player))
         check(full.ids == view.ids && full.selected == view.selected)

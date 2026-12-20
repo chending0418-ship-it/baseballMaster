@@ -16,7 +16,7 @@ android {
         applicationId = "cc.baseballmaster.scorekeeper.preview"
         minSdk = 31
         targetSdk = 37
-        versionCode = 40
+        versionCode = 41
         versionName = "1.0.0"
         manifestPlaceholders["launcherLabel"] = "棒球大师预览"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

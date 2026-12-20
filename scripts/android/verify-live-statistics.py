@@ -15,7 +15,7 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[2]
 FOLD = runpy.run_path(str(ROOT / "scripts/android/verify-live-fold.py"))
 PKG = FOLD["PKG"]
-SCENES = ("filter", "cup", "tournament", "player", "reopened")
+SCENES = ("filter", "cup", "tournament", "player", "team-cups", "reopened")
 
 
 def exercise(device, dest, layout, case, scenes, receipts):
@@ -80,7 +80,7 @@ def run(layout):
             device.adb("shell", "am", "force-stop", PKG)
             exercise(device, dest, layout, "reopenAfterProcessStop", SCENES[-1:], postures)
             prefix = "fold-open-" if layout == "fold" else "android-"
-            for scene in (*SCENES, "teams", "day", "contacts", "transfer"):
+            for scene in (*SCENES, "teams", "day", "contacts", "transfer", "other-team-created", "team-switched"):
                 sizes[prefix + scene] = FOLD["pull"](device, dest, prefix + scene)
             if layout == "fold":
                 for scene in SCENES:
