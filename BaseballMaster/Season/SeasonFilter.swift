@@ -1,37 +1,43 @@
 import SwiftUI
 
-/// All options are visible without opening the editor. Long names wrap on
-/// phones and the same controls use the available columns on iPad.
-struct SeasonCupChoices: View {
+/// Keep the stats card one row tall regardless of how many tournaments a team played.
+struct SeasonCupMenu: View {
     let cups: [SeasonCup]
     let selection: String?
     let select: (String?) -> Void
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12, alignment: .leading)], spacing: 0) {
+        let title = "赛会（\(cups.count)）"
+        let current = cups.first { $0.id == selection }?.name ?? "不限赛会"
+        Menu {
             option("不限赛会", id: nil)
             ForEach(cups) { cup in option(cup.name, id: cup.id) }
+        } label: {
+            HStack(spacing: 6) {
+                Text(title).foregroundStyle(BMTheme.navy).layoutPriority(1)
+                Spacer(minLength: 0)
+                Text(current).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(BMTheme.green)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .menuOrder(.fixed)
+        .accessibilityLabel(title)
+        .accessibilityValue(current)
+        .accessibilityHint("选择这支球队参加的赛会")
+        .accessibilityIdentifier("stats-cup-menu")
     }
 
     private func option(_ name: String, id: String?) -> some View {
-        let active = selection == id
-        return Button {
-            if !active { select(id) }
+        Button {
+            if selection != id { select(id) }
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(active ? BMTheme.green : BMTheme.secondaryText)
-                Text(name).font(.subheadline.weight(active ? .semibold : .regular))
-                    .foregroundStyle(active ? BMTheme.green : BMTheme.navy)
-                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .accessibilityLabel(name)
-            .accessibilityAddTraits(active ? .isSelected : [])
-            .accessibilityIdentifier("stats-cup-" + (id ?? "all"))
+            if selection == id { Label(name, systemImage: "checkmark") }
+            else { Text(name) }
+        }
+        .accessibilityAddTraits(selection == id ? .isSelected : [])
     }
 }
 
@@ -150,7 +156,7 @@ struct SeasonFilterScreen: View {
                         SeasonControlRow(icon: "trophy", title: "赛会", value: catalog.cup(draft.cup) ?? "全部比赛")
                     }
                 } else if !teamCups.isEmpty {
-                    SeasonCupChoices(cups: teamCups, selection: draft.cup, select: changeCup)
+                    SeasonCupMenu(cups: teamCups, selection: draft.cup, select: changeCup)
                 }
                 Text("比赛当地日期").font(.subheadline.weight(.medium)).foregroundStyle(BMTheme.navy)
                 Picker("时间范围", selection: Binding(get: { period }, set: changePeriod)) {

@@ -248,8 +248,9 @@ struct StatsOverviewView: View {
                     }.accessibilityIdentifier("stats-team-picker")
                     Spacer()
                     if scope.input.teams.count > 1 || result.players.count > 1 {
-                        Button("关联档案") { page = .links }.font(.subheadline)
+                        Button("合并统计") { page = .links }.font(.subheadline)
                             .accessibilityIdentifier("season-links")
+                            .accessibilityHint("把同一支球队或同一名球员的多份记录合在一起统计")
                     }
                 }
                 Divider()
@@ -270,7 +271,7 @@ struct StatsOverviewView: View {
                     }.accessibilityIdentifier("season-tournament")
                 }
                 if !scope.teamCups.isEmpty {
-                    SeasonCupChoices(cups: scope.teamCups, selection: filter.cup) { id in
+                    SeasonCupMenu(cups: scope.teamCups, selection: filter.cup) { id in
                         var next = filter
                         next.chooseCup(id)
                         save(scope.book, next)
