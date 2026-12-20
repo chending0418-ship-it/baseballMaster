@@ -23,14 +23,16 @@
 - Apple 在内部重放的一条指令完成后，只保留判罚及取消所需的两个近邻状态。只重映射实际命中的标识，重放比较减少中间数组，保存预览不重复保留逐步快照。现场记分可撤销的 30 步未减少。新增长打席、取消与标识一致性测试。
 - KMP 和 Android 保持逐条校验。按需复制变化前的打投守数据，避免为普通指令创建整份多余快照。可写球员、统计行和投手责任映射单独复制。Android 本机普通记分沿用当前事务已读且校验过的对象，共享写入与导入保留各自的校验路径。
 - 重放遇到连续投球时复用已核对的阵容、守备资料和当前的事件列表，每球仍校验球数、局数、跑者和比分。换边取当时的守备方。人员变动、即将取消的上一球和逐步观察模式都隔离处理。最终完整校验。预览直接使用已经规范化的开局，避免二次解析。
-- Android 只在本进程内保留一个小型开局和最近一次符合条件的本机写入，均可由系统回收。开局最多 128 Ki 个字符，比赛最多 1 Mi 个字符且操作与事件各不超过 512 条。查库后必须完整 JSON 相同才可复用独立副本。相同比赛编号、版本或长度都不够。仍逐球重放原记录，重新校验比赛版本和判定。共享、导入、带有更正历史或赛程快照的比赛不进入最近写入缓存。未写入新的持久化缓存。
+- Android 只在本进程内保留一个小型开局和最近一次符合条件的本机写入，均可由系统回收。开局最多 131,072 个字符，比赛最多 1,048,576 个字符且操作与事件各不超过 512 条。查库后必须完整 JSON 相同才可复用独立副本。相同比赛编号、版本或长度都不够。仍逐球重放原记录，重新校验比赛版本和判定。共享、导入、带有更正历史或赛程快照的比赛不进入最近写入缓存。未写入新的持久化缓存。
 - iOS 与 Android 分别在既有工作树开发，提交按功能拆分，同步到一条集成分支。两平台计划与 CURRENT 分别更新。原图、安装包、合成备份、测试日志和逐样本计时留在各自忽略的 output 中。原工作区的设计稿目录未纳入提交。
 
 ## 验证记录
 
 - 共同规则在 JVM 与 Kotlin/Native 各 164 项通过，两边分别核对 645 份参考状态和 47 项规则断言，差异 0。对照文件由 `scripts/validation/verify-pitch-parity.py` 生成。
 - Apple 普通目标使用本地服务和合成旧档，选定 540 项通过，无跳过。其中 14 项为统计、分组和权限范围原生测试。包括旧 Swift 补记换投和 Android 续记后的两份备份回读。另行执行 iPhone 17 Pro Max、iPad Pro 11 英寸 M5 的操作流程，覆盖统计与赛会、旧年度入口、批量选择及 VoiceOver 状态断言。单元套件未包含线上、双机驱动和长期大赛季性能测试。
-- Android 默认应用的 364 项核心、149 项应用、68 项球队协作和 10 项直播回环共 591 项通过，无跳过。Debug 与未签名 Release 包检查通过，验证共用源码内容、正常入口、无内置合成资料。手机和折叠屏的测试均用合成 Room 资料和隔离授权目录。
+- Android 默认应用的 368 项核心、153 项应用、68 项球队协作和 10 项直播回环共 599 项通过，无跳过。Debug 与未签名 Release 包检查通过，验证共用源码内容、正常入口、无内置合成资料。手机和折叠屏的测试均用合成 Room 资料和隔离授权目录。
+- Android 开发起点与最终安装包均为共用记分台。满垒、保送、撤销、恢复、判罚、暴投、重启和续记八组截图除系统时钟和比赛计时外像素完全一致。七个场景各 22 处位置及完整应用无障碍节点相同。数据库比分、垒况、版本和操作位置一致。两版第四坏球的实际调用轨迹均为一次共用判定和三次强制进垒。对照时使用 `--before-kmp`。更早独立引擎的基线继续使用原 `--before`。
+- Swift 和 Android 再核 99 个场景、109 组、598 帧、489 项操作，重放、原生重放、Kotlin 历史和来源导入四类各通过 488 项。
 - 资料和权限不变时，Apple 对 6 场比赛的 8 种查询逐一核对完整结果。Debug 下完整构造和复用索引交错各 4 组，每组取单次查询平均数，再取四组中位数，4.71 → 2.10 毫秒（缩短 55.4%）。此项在并行负载下执行，只衡量查询内核，主性能对照另行串行执行。
 
 ## 计时
@@ -64,6 +66,17 @@
 
 Android 第一轮折叠屏重放中位耗时增加 8.9%，手机和折叠屏重开分别增加 63.8% 和 83.2%。后续试过省略默认值，无法稳定改善重开。最终恢复完整 JSON，核对三种模式的原始字节、撤销和重做、同长度改档和设备备份。表内用同一开发起点与最终候选对照，未拿第一次回退版作基线。
 
+另用相同 Android 安装包测试首次读档。每组先写入 26 球和一次阵容操作，然后强制关闭应用三次。每次验证进程标识已经更换，实际读回 27 条记录并逐一核对操作标识和预览。计时从打开数据库开始，不含系统启动、渲染或网络。下表合计使用每次实测的总时长计算中位数，不把两列的中位数相加。每版各 12 次，样本只用于观察回收缓存的影响。
+
+| 设备 | 新进程中的操作 | 每版样本 | 中位耗时（毫秒） | 变化 |
+| --- | --- | ---: | ---: | ---: |
+| Android 手机 | 首次读档 | 12 | 62.37 → 64.58 | +3.6% |
+| Android 手机 | 首次重放 | 12 | 19.33 → 14.61 | -24.4% |
+| Android 手机 | 读档和重放合计 | 12 | 81.40 → 79.32 | -2.6% |
+| Android 折叠屏 | 首次读档 | 12 | 63.36 → 64.48 | +1.8% |
+| Android 折叠屏 | 首次重放 | 12 | 19.10 → 14.56 | -23.8% |
+| Android 折叠屏 | 读档和重放合计 | 12 | 82.49 → 79.44 | -3.7% |
+
 - Apple 用 iOS 26.2 arm64 模拟器、Xcode 27.3、Release 优化并允许 XCTest 访问。iPhone 17 Pro 和 iPad Pro 11 英寸 M5。每次用独立 Core Data 文件，录入 60 球，重开并重放 60 球，校验操作标识、球数与结果。每组预热 1 场，再计 60 次记球和其他操作各 24 次。重放范围为 `previewCorrection(captureStates: false)`。
 - Android 用 Android 12 API 31、arm64、Debug、2 核 2 GB 的隔离模拟器，Pixel 5 与 7.6 英寸折叠屏配置。每轮交错安装 8 组，每组预热 8 次后测 12 次。25 球和一次阵容操作后，测第 26 球写入 Room、关闭重开、`History.draft` 重放 27 条操作、补记换投预览与撤销保存。折叠重建另用实际姿态切换测试。
 - 计时基线为开发起点 `0f346bf`。Apple 复用已核验的 `3110bc5` 二进制，两个提交的业务源码、工程、构建脚本与共用计算一致。Apple 计时候选为 `99ea780`，后续统计界面和投影修正未改动计时路径。Android 计时候选为 `f65cd2f`。同一份探针配合两个应用包交替运行两轮。探针、应用哈希、每次采样、顺序和设备信息写入本机结果。另与接入 KMP 前的 `d05ccb4` 同机复核，详细值见本地报告。
@@ -82,13 +95,14 @@ python3 -B scripts/validation/kmp-live-timing.py --built <本轮目录>
 python3 -B scripts/validation/kmp-live-timing.py --built <本轮目录> --candidate-first --model pad --model phone
 
 # Android
-scripts/android/verify-live-scoring.sh --exchange --offline --emulator
+python3 -B scripts/android/benchmark-live-scoring.py prepare --baseline 0f346bf --candidate HEAD
+BM_BASELINE_APK="$PWD/output/validation/1.0.0/android-latency/<计时目录>/baseline.apk" scripts/android/verify-live-scoring.sh --exchange --offline --emulator --before-kmp
+python3 -B scripts/android/check-live-scoring.py output/validation/1.0.0/kmp-live --before --before-kmp --pixels
 scripts/android/verify-swift-returns.sh
 python3 -B scripts/android/verify-live-statistics.py --device both
 python3 -B scripts/android/verify-all-games.py --device both
-python3 -B scripts/android/benchmark-live-scoring.py prepare --baseline 0f346bf --candidate HEAD
 python3 -B scripts/android/benchmark-live-scoring.py run <新计时目录> --model pixel_5
 python3 -B scripts/android/benchmark-live-scoring.py run <另一新计时目录> --model '7.6in Foldable'
 ```
 
-Apple 主截图在 `output/validation/3.3.0/statistics-live/screens/`，本地总报告在同级 `report/`。Android 原图、界面树、PDF、安装包摘要与姿态回执在 `output/validation/1.0.0/stats-live/`，原始计时在 `output/validation/1.0.0/android-latency/`。测试资料与用户比赛分开。
+Apple 主截图在 `output/validation/3.3.0/statistics-live/screens/`，本地总报告在同级 `report/`。Android 原图、界面树、PDF、安装包摘要与姿态回执在 `output/validation/1.0.0/stats-live/`，原始计时在 `output/validation/1.0.0/android-latency/`。本轮为保留前期原图，把记分台对照的结果单独写入 `output/validation/1.0.0/statistics-live/field/`。测试资料与用户比赛分开。
