@@ -106,6 +106,40 @@ internal class SeasonIndex(request: JsonObject) {
     fun cup(source: String) = memberOf[source]
     fun teams() = JsonArray(names.map { (id, name) -> buildJsonObject { put("id", id); put("name", name) } })
 
+    // Only accepted sources and their authorized per-game aliases can supply a
+    // participant. Never infer one from the active scoring team or a display name.
+    private val sidesBySource by lazy {
+        matches.associate { game ->
+            game.source to buildList {
+                add(game.away)
+                add(game.home)
+                archives[game.source]?.let { addAll(it.keys) }
+            }
+        }
+    }
+    private val cupsByTeam by lazy {
+        val ids = mutableMapOf<String, MutableSet<String>>()
+        for ((source, cup) in memberOf) {
+            for (side in sidesBySource[source].orEmpty()) ids.getOrPut(side) { linkedSetOf() }.add(cup)
+        }
+        ids
+    }
+
+    fun cupIds(team: String) = cupsByTeam[teamIds[team]].orEmpty().toList()
+
+    fun participants(sources: List<String>, preferred: String?): CupParticipants {
+        val counts = linkedMapOf<String, Int>()
+        var games = 0
+        for (source in sources.distinct()) {
+            val sides = sidesBySource[source] ?: continue
+            games++
+            for (side in sides) counts[side] = (counts[side] ?: 0) + 1
+        }
+        val suggestion = preferred?.let(::team)?.takeIf { it in counts }
+            ?: counts.entries.singleOrNull { it.value == games }?.key
+        return CupParticipants(counts.keys.toList(), suggestion)
+    }
+
     init {
         val links = mutableMapOf<String, MutableMap<String, String>>()
         for (edge in request["playerLinks"]?.jsonArray.orEmpty()) {

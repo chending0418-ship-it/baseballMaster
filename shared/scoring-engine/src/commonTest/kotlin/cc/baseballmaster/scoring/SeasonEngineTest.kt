@@ -49,6 +49,47 @@ class SeasonEngineTest {
         assertEquals(JsonPrimitive(expected), response["error"])
     }
 
+    @Test fun tournamentOptionsFollowEveryParticipantRegardlessOfTheCurrentFilter() {
+        val second = cup.set("id", "other").change("members", listOf("g2", "g5").strings())
+        val empty = cup.set("id", "empty").change("members", listOf("missing").strings())
+        val input = season.withCups(cup, second, empty).query("team" to "D", "from" to "2040-01-01").pick()
+        val index = engine.prepare(input.toString())
+        assertEquals(setOf("cup", "other"), index.cupIds("B").toSet())
+        assertEquals(listOf("other"), index.cupIds("E"))
+        assertEquals(listOf("cup"), index.cupIds("C"))
+        assertTrue(index.cupIds("G").isEmpty())
+        val saved = index.participants(listOf("g5", "g6", "g5", "missing"), "B")
+        assertEquals(setOf("D", "E", "F"), saved.teamIds.toSet())
+        assertEquals("D", saved.suggestedTeam)
+        assertEquals("E", index.participants(listOf("g5", "g6"), "E").suggestedTeam)
+        assertNull(index.participants(listOf("g1", "g2"), "G").suggestedTeam)
+        assertNull(index.participants(listOf("g2", "g5"), "C").suggestedTeam)
+        assertTrue(index.participants(listOf("missing"), "B").teamIds.isEmpty())
+        val moved = engine.prepare(season.withCups(second).toString())
+        assertEquals(listOf("other"), moved.cupIds("B"))
+        assertTrue(moved.cupIds("C").isEmpty())
+    }
+
+    @Test fun tournamentOptionsRespectAliasesRevocationAndIsolatedConflicts() {
+        val archive = first.set("id", "shared").set("access", "confirmed").set("away", "published")
+            .change("coverage", JsonArray(emptyList()))
+        val input = season.withGames(first, archive).change("teamLinks", buildJsonObject { put("B", "merged") })
+        val linked = engine.prepare(input.toString())
+        assertEquals(setOf("A", "merged", "published"), linked.participants(listOf("g1"), "B").teamIds.toSet())
+        assertEquals("merged", linked.participants(listOf("g1"), "B").suggestedTeam)
+        for (id in listOf("A", "B", "merged", "published")) assertEquals(listOf("cup"), linked.cupIds(id))
+        for (access in listOf("revoked", "draft")) {
+            val revised = engine.prepare(input.withGames(first, archive.set("access", access)).toString())
+            assertTrue(revised.cupIds("published").isEmpty())
+            assertEquals(listOf("cup"), revised.cupIds("A"))
+        }
+        val conflict = input.withGames(first, archive.change("homeRuns", JsonPrimitive(998)))
+            .change("isolateSourceConflicts", JsonPrimitive(true))
+        val isolated = engine.prepare(conflict.toString())
+        assertTrue(isolated.cupIds("A").isEmpty())
+        assertTrue(isolated.participants(listOf("g1"), "B").teamIds.isEmpty())
+    }
+
     @Test fun fourGameCupPreservesTheSixIndependentOracles() {
         val pilot = Json.parseToJsonElement(PILOT).jsonObject
         for (case in pilot.rows("statsCases")) {
