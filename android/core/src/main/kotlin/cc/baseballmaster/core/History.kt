@@ -1,5 +1,12 @@
 package cc.baseballmaster.core
 
+import cc.baseballmaster.scoring.live.HalfInningRuns
+import cc.baseballmaster.scoring.live.LineupReplay
+import cc.baseballmaster.scoring.live.ReplayPitches
+import cc.baseballmaster.scoring.live.Session
+import cc.baseballmaster.scoring.live.detachedScoringState
+import cc.baseballmaster.scoring.live.withEarnedRunVersion
+
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -104,8 +111,6 @@ object History {
             else -> "比赛操作"
         }
 
-    private fun copy(g: Game) = GameJson.decodeFromString<Game>(GameJson.encodeToString(g))
-
     fun draft(input: Game): CorrectionDraft {
         val game = MatchEngine.upgradeLegacy(input)
         val checkpoint = game.checkpoint ?: MatchEngine.checkpoint(game)
@@ -201,22 +206,20 @@ object History {
         if (input.id != draft.gameID || input.revision != draft.baseRevision)
             return CorrectionPreview(null, draft.records, emptyList(), conflict = "比赛已更新，请重新核对纠错草稿")
         return try {
-            val initial = GameJson.decodeFromString<Game>(draft.checkpoint)
-            val known = (initial.home.players + initial.away.players).map { it.id }.toSet()
+            val initial = ReplayStart.read(draft.checkpoint)
             val additions = draft.addedHomePlayers + draft.addedAwayPlayers
-            require(
-                additions.map { it.id }.distinct().size == additions.size &&
-                    additions.none { it.id in known }
-            ) {
-                "补记球员身份重复"
+            if (additions.isNotEmpty()) {
+                val known = (initial.home.players + initial.away.players).map { it.id }.toMutableSet()
+                require(additions.all { known.add(it.id) }) {
+                    "补记球员身份重复"
+                }
+                initial.home = initial.home.copy(players = initial.home.players + draft.addedHomePlayers)
+                initial.away = initial.away.copy(players = initial.away.players + draft.addedAwayPlayers)
             }
-            initial.home =
-                initial.home.copy(players = initial.home.players + draft.addedHomePlayers)
-            initial.away =
-                initial.away.copy(players = initial.away.players + draft.addedAwayPlayers)
-            val checkpoint = MatchEngine.checkpoint(initial)
-            val result =
-                run(input.copy(checkpoint = checkpoint), draft.records, draft.records.size, true, preserveVersion)
+            val start = MatchEngine.checkpointState(initial)
+            val checkpoint = GameJson.encodeToString(start)
+            val result = replayFrom(start, input.copy(checkpoint = checkpoint), draft.records,
+                draft.records.size, true, preserveVersion, LineupReplay(input.historyRevisions), null)
             val game = result.game ?: return result
             require(!input.isFinal || game.isFinal) { "原比赛已经结束，更正后的结束依据不成立，请核对结束记录" }
             game.clockElapsedMs = input.clockElapsedMs
@@ -354,11 +357,21 @@ object History {
         cursor: Int,
         strict: Boolean,
         preserveVersion: Boolean = false,
+        lineups: LineupReplay = LineupReplay(input.historyRevisions),
         observe: ((Game) -> Unit)? = null,
     ): CorrectionPreview {
-        var state = GameJson.decodeFromString<Game>(input.checkpoint ?: error("缺少可重放的检查点"))
+        val start = ReplayStart.read(input.checkpoint ?: error("缺少可重放的检查点"))
+        return replayFrom(start, input, records, cursor, strict, preserveVersion, lineups, observe)
+    }
+
+    private fun replayFrom(
+        start: Game, input: Game, records: List<RecordedCommand>, cursor: Int, strict: Boolean,
+        preserveVersion: Boolean, lineups: LineupReplay, observe: ((Game) -> Unit)?,
+    ): CorrectionPreview {
+        var state = start
+        var pitches: ReplayPitches? = null
         val aliases = mutableMapOf<String, String>()
-        val normalized = mutableListOf<RecordedCommand>()
+        val normalized = ArrayList<RecordedCommand>(cursor.coerceIn(0, records.size))
         val committedCommands = if (strict) input.journal.associate { it.id to it.command } else emptyMap()
         val restoredRecords = if (strict) input.historyRevisions.lastOrNull()?.previousRecords
             ?.takeIf { records.take(it.size) == it }?.associateBy { it.id }.orEmpty() else emptyMap()
@@ -386,8 +399,8 @@ object History {
                 val journalBatter = state.batter.id
                 val beforeBases = state.bases
                 val beforeTop = state.isTop
-                val beforeDefense = state.fieldingPositions.values.toSet()
-                val oldPitcher = state.pitcher.id
+                val beforeDefense = if (record.additionalErrors.isEmpty()) emptySet() else state.fieldingPositions.values.toSet()
+                val oldPitcher = if (record.command.kind == "pitcher") state.pitcher.id else null
                 val original = record.command
                 val recordsReceiverError = original.decisions.orEmpty().any {
                     it.advancesFromBase && it.runnerDefense is RunnerDefenseCredit.CaughtStealing
@@ -402,7 +415,7 @@ object History {
                         records.getOrNull(index + 1)?.command?.adjudication?.previousPlay ==
                             "cancel"
                     )
-                        copy(state)
+                        state.detachedScoringState()
                     else null
                 if (
                     original.kind == "adjudication" &&
@@ -452,51 +465,11 @@ object History {
                             d.copy(playerID = state.bases[d.origin - 1]!!, runnerDefense = credit)
                         }
                     }
-                var command = original.copy(decisions = decisions)
-                if (original.kind in listOf("fielder", "position"))
+                var command = if (decisions === original.decisions) original else original.copy(decisions = decisions)
+                if (original.kind == "fielder" || original.kind == "position")
                     command = command.copy(playerID = original.playerID?.let(::participant))
-                if (original.kind == "lineup" && context != null) {
-                    val home = original.homeSide ?: error("请核对阵容所属球队")
-                    val sourceOrder = if (home) context.homeOrder else context.awayOrder
-                    val actualOrder =
-                        (if (home) state.homeOrder else state.awayOrder) ?: error("缺少当时打序")
-                    val originalPositions =
-                        if (home) context.homePositions else context.awayPositions
-                    val actualPositions =
-                        (if (home) state.homePositions else state.awayPositions)
-                            ?: originalPositions
-                    fun slot(id: String): String =
-                        sourceOrder
-                            .indexOf(id)
-                            .takeIf { it >= 0 }
-                            ?.let { actualOrder.getOrNull(it) } ?: id
-                    val mappedPositions =
-                        original.positions?.map { (position, id) ->
-                            val actualID = slot(id)
-                            val oldPosition =
-                                originalPositions.entries.firstOrNull { it.value == id }?.key
-                            val target =
-                                if (position == oldPosition)
-                                    actualPositions.entries
-                                        .firstOrNull { it.value == actualID }
-                                        ?.key ?: position
-                                else position
-                            target to actualID
-                        }
-                    require(
-                        mappedPositions == null ||
-                            mappedPositions.map { it.first }.distinct().size == mappedPositions.size
-                    ) {
-                        "补记影响此处守位，请重新核对阵容"
-                    }
-                    command =
-                        command.copy(
-                            order = original.order?.map(::slot),
-                            positions = mappedPositions?.toMap(),
-                            playerID = original.playerID?.let(::slot),
-                            designatedHitterID = original.designatedHitterID?.let(::slot),
-                        )
-                }
+                if (original.kind == "lineup" && context != null)
+                    command = lineups.resolve(record, beforeContext, aliases)
                 if (original.kind == "doubleSwitch")
                     command =
                         command.copy(
@@ -527,13 +500,19 @@ object History {
                 // For v1, charge only changes from the restored position, before Session mutates it.
                 val statsBase = if (command.earnedRunVersion == 1 && state.rules.mode == GameMode.standard)
                     state else journalState
-                val beforeBatter = statsBase.batter.id
-                val beforeFieldTeam = statsBase.fieldingTeam.players.map { it.id }.toSet()
-                val beforeBattingTeam = statsBase.battingTeam.players.map { it.id }.toSet()
+                val ruling = record.statisticsRuling
+                val beforeBatter = if (ruling != null) statsBase.batter.id else journalBatter
+                val beforeFieldTeam = if (ruling != null) statsBase.fieldingTeam.players.map { it.id }.toSet() else emptySet()
+                val beforeBattingTeam = if (ruling != null) statsBase.battingTeam.players.map { it.id }.toSet() else emptySet()
                 val beforeTotalRuns = statsBase.homeRuns + statsBase.awayRuns
                 val beforeRBI = statsBase.batting[beforeBatter]?.runsBattedIn ?: 0
-                val beforePitch = statsBase.pitching.mapValues { it.value.copy() }
-                val session = Session(state, command, record.id, validateNewLineupReplacements = newlyAuthored, priorRecords = normalized)
+                val beforePitch = if (ruling != null) statsBase.pitching.mapValues { it.value.copy() } else emptyMap()
+                // A pending cancellation owns a snapshot of the current entries.
+                // Never append through an alias retained by that snapshot or an observer.
+                pitches = if (command.kind == "pitch" && beforeCancel == null && observe == null)
+                    pitches ?: ReplayPitches() else null
+                val session = Session(state, command, record.id, validateNewLineupReplacements = newlyAuthored,
+                    priorRecords = normalized, pitches = pitches)
                 state = session.run()
                 if (original.kind == "doubleSwitch") {
                     replacement(command.playerID!!, command.replacementID!!)
@@ -602,6 +581,7 @@ object History {
                 // These commands can follow a corrected replacement in the same lineup slot.
                 // Save the resolved outgoing ID with the new context so subsequent replay can find it.
                 val normalizedCommand = when (original.kind) {
+                    "lineup" -> command
                     "fielder", "position", "doubleSwitch" -> original.copy(
                         playerID = command.playerID, secondPlayerID = command.secondPlayerID,
                     )

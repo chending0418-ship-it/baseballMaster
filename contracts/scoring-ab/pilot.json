@@ -1,0 +1,308 @@
+{
+  "stats": {
+    "version": 1,
+    "kind": "stats",
+    "games": [
+      {
+        "id": "g1",
+        "date": "2026-12-30",
+        "away": "A",
+        "home": "B",
+        "awayRuns": 5,
+        "homeRuns": 3,
+        "cup": "cup",
+        "status": "final",
+        "observation": false,
+        "batting": [
+          {
+            "team": "B",
+            "player": "B7",
+            "hits": 1,
+            "atBats": 2
+          }
+        ]
+      },
+      {
+        "id": "g2",
+        "date": "2026-12-30",
+        "away": "B",
+        "home": "A",
+        "awayRuns": 2,
+        "homeRuns": 0,
+        "status": "final",
+        "observation": false,
+        "batting": []
+      },
+      {
+        "id": "g3",
+        "date": "2026-12-31",
+        "away": "B",
+        "home": "C",
+        "awayRuns": 4,
+        "homeRuns": 1,
+        "cup": "cup",
+        "status": "final",
+        "observation": true,
+        "batting": [
+          {
+            "team": "B",
+            "player": "B7",
+            "hits": 1,
+            "atBats": 3
+          }
+        ]
+      },
+      {
+        "id": "g4",
+        "date": "2027-01-02",
+        "away": "C",
+        "home": "A",
+        "awayRuns": 2,
+        "homeRuns": 2,
+        "cup": "cup",
+        "status": "final",
+        "observation": false,
+        "batting": []
+      }
+    ],
+    "query": {
+      "team": "B",
+      "cup": "cup",
+      "player": "B7"
+    }
+  },
+  "statsCases": [
+    {
+      "name": "allB",
+      "query": {
+        "team": "B"
+      },
+      "expected": {
+        "ids": [
+          "g1",
+          "g2",
+          "g3"
+        ],
+        "wins": 2,
+        "losses": 1,
+        "ties": 0,
+        "runs": 9,
+        "allowed": 6
+      }
+    },
+    {
+      "name": "cupB",
+      "query": {
+        "team": "B",
+        "cup": "cup",
+        "player": "B7"
+      },
+      "expected": {
+        "ids": [
+          "g1",
+          "g3"
+        ],
+        "wins": 1,
+        "losses": 1,
+        "ties": 0,
+        "runs": 7,
+        "allowed": 6,
+        "hits": 2,
+        "atBats": 5,
+        "average": ".400"
+      }
+    },
+    {
+      "name": "dayCupB",
+      "query": {
+        "team": "B",
+        "cup": "cup",
+        "from": "2026-12-30",
+        "to": "2026-12-30"
+      },
+      "expected": {
+        "ids": [
+          "g1"
+        ],
+        "wins": 0,
+        "losses": 1,
+        "ties": 0,
+        "runs": 3,
+        "allowed": 5
+      }
+    },
+    {
+      "name": "cupA",
+      "query": {
+        "team": "A",
+        "cup": "cup"
+      },
+      "expected": {
+        "ids": [
+          "g1",
+          "g4"
+        ],
+        "wins": 1,
+        "losses": 0,
+        "ties": 1,
+        "runs": 7,
+        "allowed": 5
+      }
+    },
+    {
+      "name": "cupC",
+      "query": {
+        "team": "C",
+        "cup": "cup"
+      },
+      "expected": {
+        "ids": [
+          "g3",
+          "g4"
+        ],
+        "wins": 0,
+        "losses": 1,
+        "ties": 1,
+        "runs": 3,
+        "allowed": 6
+      }
+    },
+    {
+      "name": "cup",
+      "query": {
+        "cup": "cup"
+      },
+      "expected": {
+        "ids": [
+          "g1",
+          "g3",
+          "g4"
+        ]
+      }
+    }
+  ],
+  "c02": {
+    "version": 1,
+    "kind": "c02",
+    "start": {
+      "bases": [
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "batter": "H",
+      "balls": 3,
+      "strikes": 0
+    },
+    "operations": [
+      {
+        "id": "p1",
+        "type": "ball",
+        "pitchCase": "fourthBallWP",
+        "pitchAdvances": [
+          2,
+          4
+        ]
+      },
+      {
+        "id": "c1",
+        "type": "correct",
+        "target": "p1"
+      },
+      {
+        "id": "r1",
+        "type": "revert",
+        "target": "c1"
+      },
+      {
+        "id": "p2",
+        "type": "calledStrike"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "p1",
+      "pitches": 1,
+      "plateAppearances": 1,
+      "walks": 1,
+      "rbi": 1,
+      "runs": 2,
+      "wp": 1,
+      "pb": 0,
+      "balls": 0,
+      "strikes": 0,
+      "bases": [
+        "H",
+        "R1",
+        null
+      ],
+      "scored": [
+        "R3",
+        "R2"
+      ]
+    },
+    {
+      "id": "c1",
+      "pitches": 1,
+      "plateAppearances": 1,
+      "walks": 1,
+      "rbi": 1,
+      "runs": 1,
+      "wp": 0,
+      "pb": 0,
+      "balls": 0,
+      "strikes": 0,
+      "bases": [
+        "H",
+        "R1",
+        "R2"
+      ],
+      "scored": [
+        "R3"
+      ]
+    },
+    {
+      "id": "r1",
+      "pitches": 1,
+      "plateAppearances": 1,
+      "walks": 1,
+      "rbi": 1,
+      "runs": 2,
+      "wp": 1,
+      "pb": 0,
+      "balls": 0,
+      "strikes": 0,
+      "bases": [
+        "H",
+        "R1",
+        null
+      ],
+      "scored": [
+        "R3",
+        "R2"
+      ]
+    },
+    {
+      "id": "p2",
+      "pitches": 2,
+      "plateAppearances": 1,
+      "walks": 1,
+      "rbi": 1,
+      "runs": 2,
+      "wp": 1,
+      "pb": 0,
+      "balls": 0,
+      "strikes": 1,
+      "bases": [
+        "H",
+        "R1",
+        null
+      ],
+      "scored": [
+        "R3",
+        "R2"
+      ]
+    }
+  ]
+}

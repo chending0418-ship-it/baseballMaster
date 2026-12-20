@@ -132,7 +132,7 @@ class AnalysisSource private constructor(
                     "失误 E（客 / 主）" to "${totals[2]} / ${totals[5]}"), snapshot.names, snapshot.teamNames, target)
         }
 
-        fun season(team: Team, year: Int, summary: SeasonStatistics, filtered: Boolean): AnalysisSource {
+        fun season(team: Team, year: Int, summary: SeasonStatistics, filtered: Boolean, range: String? = null): AnalysisSource {
             require(summary.games.isNotEmpty()) { "当前范围没有已结束的比赛。" }
             require(summary.games.size <= 1000) { "比赛数量超出分析上限，请缩小统计范围。" }
             val aliases = linkedMapOf<String, String>()
@@ -148,7 +148,7 @@ class AnalysisSource private constructor(
             val games = summary.games.asReversed().map { analysisGame(it, aliases, 3) }
             val scope = if (filtered) AnalysisScope.filtered else AnalysisScope.season
             return AnalysisSource(AnalysisInput(scope, games, players), analysisSpacing(team.name),
-                "$year 年 · ${if (filtered) "所选" else "全年"} ${games.size} 场已结束比赛",
+                "${range ?: "$year 年"} · ${if (filtered) "所选" else "全年"} ${games.size} 场已结束比赛",
                 listOf("比赛" to "${games.size}", "胜 / 负 / 平" to "${summary.wins} / ${summary.losses} / ${summary.ties}",
                     "得分" to "${summary.runs}", "失分" to "${summary.runsAllowed}"), labels, emptyList())
         }

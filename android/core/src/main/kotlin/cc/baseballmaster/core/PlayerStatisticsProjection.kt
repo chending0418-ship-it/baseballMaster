@@ -15,13 +15,20 @@ object PlayerStatisticsProjection {
         team: Team,
         player: Player,
         all: List<Game>,
-        year: Int,
+        year: Int?,
         mode: GameMode? = null,
         scopeIDs: Set<String>? = null,
         selectedIDs: Set<String>? = null,
     ): PlayerStatisticsSelection {
         val current = team.players.firstOrNull { it.id == player.id }
-        val eligible = SeasonStatisticsCalculator.calculate(team, all, year, mode, scopeIDs).games
+        // A KMP range can span several years. The host passes only the team's
+        // authorized, selected matches when no single calendar year applies.
+        val eligible = all.asSequence().filter { game ->
+            game.isFinal && !game.practice && !game.isScheduled && game.ourTeamID == team.id &&
+                (game.home.id == team.id || game.away.id == team.id) &&
+                (year == null || MatchDates.year(game) == year) && (mode == null || mode == game.rules.mode) &&
+                (scopeIDs == null || game.id in scopeIDs)
+        }.sortedWith(compareByDescending<Game> { MatchDates.effectivePlayedAt(it) }.thenBy { it.id }).toList()
             .mapNotNull { game ->
                 ReportStatisticsProjection.gameParticipants(game, team.id)
                     .firstOrNull { it.player.id == player.id }?.let { game to it }

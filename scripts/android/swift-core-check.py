@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replay backups with original Swift GameStore/HistoryCorrection on macOS/Linux.
 
-Only platform imports/adapters change. No Xcode, Core Data, UI, networking or
+Uses the prior Swift rule reference for desktop parity. No Xcode, Core Data, UI, networking or
 real-device result is implied. Inputs must be local modern-journal backups.
 Run AFTER Kotlin/Room sample producers, never concurrently with them.
 """
@@ -21,8 +21,12 @@ p.add_argument('--output', required=True, type=Path)
 p.add_argument('--input-directory', type=Path)
 p.add_argument('--scenario-directory', type=Path)
 p.add_argument('--compile-only', action='store_true')
+p.add_argument('--wire-main', action='store_true', help='Compile the independent Codable round-trip driver.')
+p.add_argument('--reference-build', type=Path, help='Reuse this run’s compiled host after checking every source hash.')
 a = p.parse_args()
 assert (not a.input_directory and not a.scenario_directory) if a.compile_only else bool(a.input_directory) != bool(a.scenario_directory), 'Choose compile-only, backups or command scenarios'
+if a.wire_main and not a.compile_only:
+    p.error('--wire-main is only for the model compilation invoked by swift-wire-check.py')
 out = a.output.resolve()
 out.mkdir(parents=True, exist_ok=False)
 cache = out / 'sources'
@@ -68,16 +72,32 @@ sources = [
         ('func situationDefensivePlay(', '@MainActor\nextension GameStore {\n    func situationNeedsTimingDecision')], ('SwiftUI',)),
     extract('BaseballMaster/SharedMatches.swift', [(None, 'protocol MatchService {'),
         ('struct MatchPlayerLink:', 'struct HistoricalImportCandidate:')], ('Combine', 'CryptoKit')),
-    extract('BaseballMaster/Components.swift', [('func statText(_ value: Double)', None)], ('SwiftUI',)),
+    extract('BaseballMaster/Components.swift', [('func statText(_ value: Double)', 'struct WorkbenchLineScore:')], ('SwiftUI',)),
+    # Current stored games include DH, schedule, responsibility and return-lineage types.
+    # Keep each slice anchored before UI or network code. Do not approximate the wire types.
+    *[extract(f'BaseballMaster/{name}.swift') for name in (
+        'PlayRuling', 'PitchRuling', 'BattingRuling', 'EarnedRunReconstruction',
+        'BulkRosterImport', 'PlayAction', 'StartingLineup', 'BackupGameVersion', 'BackupIdentity')],
+    extract('BaseballMaster/TeamSchedule.swift', [('struct TeamScheduleNotice:', 'private struct ScheduleFeed:')]),
+    extract('BaseballMaster/ScheduleScoring.swift', [
+        (None, 'extension GameStore {\n    func scheduleKey('),
+        ('extension GameState {', 'struct ScheduleSyncResult')]),
+    extract('BaseballMaster/BackupMerge.swift', [(None, 'extension GameStore {')]),
+    extract('BaseballMaster/AndroidGameReplay.swift', imports=('CryptoKit',)),
+    extract('BaseballMaster/AndroidSourceReturn.swift'),
+    extract('BaseballMaster/AndroidBackupReader.swift'),
 ]
 canonical = extract('BaseballMasterTests/GameStoreTests.swift', [('    func canonical() throws -> [String: Any] {', '    func step(_ command:')])
 canonical.write_text('import Foundation\n@MainActor final class OriginalCanonical {\nlet store: GameStore\ninit(_ store: GameStore) {self.store=store}\n' + canonical.read_text().removeprefix('import Foundation\n') + '\n}\n')
 metadata[-1]['wrapper'] = 'OriginalCanonical: store property and initializer only'
 metadata[-1]['extractedSha256'] = hashlib.sha256(canonical.read_bytes()).hexdigest()
 sources.append(canonical)
-for name in ('LinuxAdapters.swift', 'HarnessMain.swift', 'ScenarioHarness.swift', 'InteractiveHarness.swift'):
-    source = ROOT / 'scripts/android/swift-core' / name
-    target = cache / name
+drivers = ['swift-core/LinuxAdapters.swift', 'swift-core/ReferenceScoring.swift']
+drivers += ['swift-wire/main.swift'] if a.wire_main else [
+    'swift-core/HarnessMain.swift', 'swift-core/ScenarioHarness.swift', 'swift-core/InteractiveHarness.swift']
+for name in drivers:
+    source = ROOT / 'scripts/android' / name
+    target = cache / source.name
     target.write_bytes(source.read_bytes())
     metadata.append(dict(path=str(source.relative_to(ROOT)), sha256=hashlib.sha256(source.read_bytes()).hexdigest()))
     sources.append(target)
@@ -93,18 +113,34 @@ compiler = os.environ.get('SWIFTC', shutil.which('swiftc'))
 assert compiler, 'Set SWIFTC to an installed Swift compiler'
 (out / 'sources.json').write_text(json.dumps(metadata, indent=2))
 (out / 'swift-version.txt').write_text(subprocess.check_output([compiler, '--version'], text=True))
-binary = out / 'swift-core'
-command = [compiler, '-swift-version', '5', '-parse-as-library', '-I', str(cache), *map(str, sources), '-o', str(binary)]
-with (out / 'compile.log').open('w') as log:
-    subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
+if a.reference_build:
+    reference = a.reference_build.resolve()
+    binary = reference / 'swift-core'
+    receipt = json.loads((reference / 'binary.json').read_text())
+    for name in ('sources.json', 'swift-version.txt'):
+        if (reference / name).read_bytes() != (out / name).read_bytes():
+            raise SystemExit('Reference inputs changed, recompile Swift before checking the next set.')
+    if receipt['sha256'] != hashlib.sha256(binary.read_bytes()).hexdigest():
+        raise SystemExit('The Swift binary differs from the build receipt.')
+else:
+    binary = out / 'swift-core'
+    main = [] if a.wire_main else ['-parse-as-library']
+    command = [compiler, '-swift-version', '5', *main, '-I', str(cache), *map(str, sources), '-o', str(binary)]
+    with (out / 'compile.log').open('w') as log:
+        subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
+(out / 'binary.json').write_text(json.dumps(dict(binary=str(binary), sha256=hashlib.sha256(binary.read_bytes()).hexdigest()), indent=2))
 if a.compile_only:
-    (out / 'binary.json').write_text(json.dumps(dict(binary=str(binary), sha256=hashlib.sha256(binary.read_bytes()).hexdigest()), indent=2))
     print(json.dumps(dict(compiled=True, binary=str(binary), testsRun=False)))
     raise SystemExit(0)
 if a.scenario_directory:
     inputs = sorted(a.scenario_directory.resolve().glob('*.scenario.json'))
     assert inputs, 'No scenarios; no check ran'
     results = []
+    # executeHistoryCommand starts a NEW transaction. The current Swift
+    # captureHistoryOperation writes version 1 even when this fixture came
+    # from before earned-run reconstruction. Keep both expectations.
+    versioned = json.loads((ROOT / 'scripts/android/swift-core/earned-v1.json').read_bytes())
+    applied = []
     for index, path in enumerate(inputs):
         source = path.read_bytes()
         scenario = json.loads(source)
@@ -115,14 +151,32 @@ if a.scenario_directory:
         fixture = json.loads(fixture_bytes)
         assert scenario['stored'] == fixture['iosInitialPayload'], 'Initial iOS payload changed'
         assert [s['expected'] for s in scenario['steps']] == [s['expected'] for s in fixture['steps']], 'Frozen expectations changed'
+        changes = [row for row in versioned if row['fixture'] == scenario['sourceFixture']]
+        for row in changes:
+            target = scenario['steps'][row['step']]['expected']
+            for key in row['path'][:-1]:
+                target = target[key]
+            field = row['path'][-1]
+            if target[field] != row['legacy']:
+                raise ValueError(f"Legacy expectation changed: {row}")
+            target[field] = row['v1']
+            applied.append(row)
         copied = out / f'{index:03}-{path.stem}.input.json'
-        copied.write_bytes(source)
+        if changes:
+            (out / f'{index:03}-{path.stem}.legacy.json').write_bytes(source)
+        copied.write_bytes(json.dumps(scenario, separators=(',', ':')).encode() if changes else source)
         report = out / f'{index:03}-{path.stem}.report.json'
         run = subprocess.run([str(binary), '--scenario', str(copied), str(report)], capture_output=True, text=True)
         result = json.loads(report.read_bytes()) if run.returncode == 0 else {}
+        for row in changes:
+            step = result['steps'][row['step']]
+            journal = step['storedGame']['state']['historyJournal']
+            if journal['operations'][-1].get('earnedRunVersion') != 1:
+                raise ValueError('Cannot use current expectations for a legacy journal')
         results.append(dict(input=str(path), sourceSha256=hashlib.sha256(source).hexdigest(),
                             passed=result.get('passed', False), exitCode=run.returncode,
                             report=report.name, stdout=run.stdout, stderr=run.stderr))
+    (out / 'earned-v1-applied.json').write_text(json.dumps(applied, indent=2))
     (out / 'results.json').write_text(json.dumps(results, indent=2))
     print(json.dumps(dict(scenarios=len(results), passed=sum(r['passed'] for r in results))))
     if not all(r['passed'] for r in results):

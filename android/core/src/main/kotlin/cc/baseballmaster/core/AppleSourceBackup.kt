@@ -14,6 +14,7 @@ class AppleSourceBackup private constructor(
     private val rosters: List<Team>,
 ) {
     val digest: String = hash(bytes)
+    val seasonBook: SeasonBook? get() = inspection.seasonBook
     val currentTeamID: String? get() = inspection.snapshot["currentTeamID"]?.takeUnless { it == JsonNull }?.jsonPrimitive?.content?.let(::appleUUID)
     val name: String get() = rosters.firstOrNull { it.id == currentTeamID }?.name ?: "iOS 比赛备份"
     fun export(): ByteArray = bytes.copyOf()
@@ -69,7 +70,7 @@ class AppleSourceBackup private constructor(
             val bytes = input.copyOf()
             val inspection = AppleBackupEnvelope.inspect(bytes)
             val snapshot = inspection.snapshot
-            require(snapshot.keys.all { it in setOf("teams", "opponentTeams", "currentTeamID", "seasons", "playerGameRecords", "games", "archivedTeams") }) { "备份含尚不支持的数据类别，未导入任何资料" }
+            require(snapshot.keys.all { it in setOf("teams", "opponentTeams", "currentTeamID", "seasons", "playerGameRecords", "games", "archivedTeams", "seasonBook") }) { "备份含尚不支持的数据类别，未导入任何资料" }
             val rosters = AppleRosterBackup.decode(inspection)
             val members = rosters.flatMap { it.players }.map { it.id }.toSet()
             val seasons = snapshot.getValue("seasons").jsonArray.map { it.jsonObject.getValue("id").jsonPrimitive.content }.toSet()
@@ -109,7 +110,7 @@ class AppleSourceBackup private constructor(
             games.forEach { game -> (game.journal + game.historyRevisions.flatMap { it.previousRecords }).map { it.id.lowercase(java.util.Locale.ROOT) }.distinct().forEach { id ->
                 require(originalOwners.put(id, game.id) == null) { "不同比赛的原始操作编号重复，整批未导入" }
             } }
-            require(games.isNotEmpty() || personal.isNotEmpty()) { "备份中没有比赛或个人记录，请使用仅导入名单" }
+            require(games.isNotEmpty() || personal.isNotEmpty() || inspection.seasonBook != null) { "备份中没有比赛或个人记录，请使用仅导入名单" }
             return AppleSourceBackup(bytes, inspection, games, rosters)
         }
         /** A restored source cannot rewrite old history under the same game identities. */

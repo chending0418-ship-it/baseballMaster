@@ -1,6 +1,7 @@
 package cc.baseballmaster.core
 
 import java.io.File
+import java.math.BigDecimal
 import java.security.MessageDigest
 import java.util.Base64
 import kotlinx.serialization.json.*
@@ -26,6 +27,82 @@ class AppleGameContinuationTest {
     private fun syntheticMutation(bytes: ByteArray = fixture(), change: (JsonObject) -> JsonObject): ByteArray {
         val snapshot = inspect(bytes).snapshot; val game = snapshot.getValue("games").jsonArray.first().jsonObject
         return rewrap(AppleWireJson.parse(bytes).jsonObject, snapshot.with("games", JsonArray(listOf(change(game)))))
+    }
+
+    @Test fun onlyAnEquivalentSingleNumberCanGainItsJerseyLabelDuringReplay() {
+        fun labeled(team: String, labels: List<String>, newNumber: Int? = null,
+                    originalZero: Boolean = false, rename: Boolean = false) = syntheticMutation { game ->
+            fun player(side: JsonObject, initial: Boolean): JsonObject {
+                val roster = side.getValue(team).jsonObject
+                val players = roster.getValue("players").jsonArray.toMutableList()
+                var first = players.first().jsonObject
+                if (originalZero || newNumber != null) {
+                    first = first.with("numbers", buildJsonArray { add(newNumber ?: 0) })
+                }
+                if (!initial) {
+                    first = first.with("jerseyNumbers", buildJsonArray { labels.forEach { add(it) } })
+                    if (rename) first = first.with("chineseName", JsonPrimitive("另一名球员"))
+                }
+                players[0] = first
+                return side.with(team, roster.with("players", JsonArray(players)))
+            }
+            var current = player(state(game), initial = false)
+            if (originalZero) {
+                val journal = current.getValue("historyJournal").jsonObject
+                val source = Base64.getDecoder().decode(journal.getValue("checkpoint").jsonPrimitive.content)
+                val checkpoint = player(AppleWireJson.parse(source).jsonObject, initial = true)
+                val encoded = Base64.getEncoder().encodeToString(checkpoint.toString().toByteArray())
+                current = current.with("historyJournal", journal.with("checkpoint", JsonPrimitive(encoded)))
+            }
+            game.with("state", current)
+        }
+        for (positive in listOf(labeled("homeTeam", listOf("1")), labeled("homeTeam", listOf("0"), originalZero = true))) {
+            val continuation = session(positive)
+            assertArrayEquals(positive, continuation.exportBackup())
+            val next = continuation.appendPitch(PitchAction.ball, op1, time).exportBackup()
+            val before = state(stored(positive))
+            val after = state(stored(next))
+            assertEquals(before["homeTeam"], after["homeTeam"])
+            assertEquals(before.getValue("historyJournal").jsonObject["checkpoint"],
+                after.getValue("historyJournal").jsonObject["checkpoint"])
+        }
+        for (negative in listOf(
+            labeled("homeTeam", listOf("85"), newNumber = 85),
+            labeled("homeTeam", listOf("2")),
+            labeled("homeTeam", listOf("01")),
+            labeled("homeTeam", listOf("00"), originalZero = true),
+            labeled("awayTeam", listOf("12", "88")),
+            labeled("homeTeam", listOf("1"), rename = true),
+        )) {
+            val original = negative.copyOf()
+            assertThrows(Exception::class.java) { session(negative) }
+            assertArrayEquals(original, negative)
+        }
+    }
+
+    @Test fun openingTimestampMayUseAnotherSpellingOfTheSameSwiftDoubleOnly() {
+        fun opening(value: JsonPrimitive, edit: Boolean = false) = syntheticMutation { game ->
+            val logs = state(game).getValue("playLog").jsonArray.toMutableList()
+            val original = logs.first().jsonObject.with("timestamp", value)
+            logs[0] = if (edit) original.with("text", JsonPrimitive("修改开场记录")) else original
+            game.with("state", state(game).with("playLog", JsonArray(logs)))
+        }
+        val log = state(stored(fixture())).getValue("playLog").jsonArray.first().jsonObject
+        val at = BigDecimal(log.getValue("timestamp").jsonPrimitive.content)
+        val equivalent = at + BigDecimal("0.000000001")
+        assertEquals(at.toDouble().toBits(), equivalent.toDouble().toBits())
+        val positive = opening(JsonPrimitive(equivalent))
+        val continuation = session(positive)
+        assertArrayEquals(positive, continuation.exportBackup())
+        val saved = stored(continuation.appendPitch(PitchAction.ball, op1, time).exportBackup())
+        assertEquals(JsonPrimitive(equivalent), state(saved).getValue("playLog").jsonArray.first().jsonObject["timestamp"])
+        for (negative in listOf(opening(JsonPrimitive(Math.nextUp(at.toDouble()))),
+                                opening(JsonPrimitive(equivalent.toPlainString())),
+                                opening(JsonPrimitive(equivalent), edit = true))) {
+            val original = negative.copyOf()
+            assertThrows(Exception::class.java) { session(negative) }
+            assertArrayEquals(original, negative)
+        }
     }
 
     @Test fun unchangedExportIsExactlyTheOriginalEnvelopeAndOwnsItsBytes() {

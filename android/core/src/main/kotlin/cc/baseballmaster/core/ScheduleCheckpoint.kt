@@ -1,5 +1,7 @@
 package cc.baseballmaster.core
 
+import cc.baseballmaster.scoring.live.Session
+
 import kotlinx.serialization.json.*
 
 /** The checkpoint endpoint exchanges StoredGame, separately from the small polling frame. */

@@ -88,6 +88,8 @@ internal class MergeIdentities(local: DeviceSnapshot, incoming: List<Team>, priv
         resolved[team.id] = localTeam
     }
 
+    fun hasResolved(teamID: String) = teamID in resolved
+
     fun resolved(team: Team): Team? = resolved[team.id]
 
     fun resolveGame(game: Game): Game {

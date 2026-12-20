@@ -72,7 +72,7 @@ internal fun DeviceBackupControls(model: ScorekeeperViewModel) {
                     }
                 }
                 withContext(Dispatchers.IO) { (context.contentResolver.openOutputStream(uri) ?: error("无法写入文件")).use { it.write(bytes) } }
-                message = if (name != null) "合并前副本已另存，可在空库使用「恢复本机」。" else "本机备份已保存，包含球队、比赛、操作记录、纠错草稿及已导入 iOS 比赛的原始来源和续记；已保存的只读 .bmteam 档案原文；不包含共享授权。"
+                message = if (name != null) "合并前副本已另存，可在空库使用「恢复本机」。" else "本机备份已保存，包含球队、比赛、本机赛会和身份关联、操作记录、纠错草稿及已导入 iOS 比赛的原始来源和续记；已保存的只读 .bmteam 档案原文；不包含共享资料和授权。"
             } catch (e: Exception) { message = "保存失败：${e.message ?: "请检查存储空间"}" } finally { busy = false }
         }
     }
@@ -149,7 +149,7 @@ internal fun DeviceBackupControls(model: ScorekeeperViewModel) {
         }
     }
     ArchiveExport()
-    if (pending != null) AlertDialog(onDismissRequest = { pending = null }, title = { Text("恢复 Android 本机备份？") }, text = { Text("将恢复备份中的球队、比赛、操作记录、纠错草稿、iOS 来源备份与只读球队档案原文。为保护原有资料，只有当前本机没有资料时才能恢复。") },
+    if (pending != null) AlertDialog(onDismissRequest = { pending = null }, title = { Text("恢复 Android 本机备份？") }, text = { Text("将恢复备份中的球队、比赛、本机赛会和身份关联、操作记录、纠错草稿、iOS 来源备份与只读球队档案原文。为保护原有资料，只有当前本机没有资料时才能恢复。") },
         confirmButton = { TextButton(onClick = {
             val bytes = pending ?: return@TextButton
             pending = null; busy = true

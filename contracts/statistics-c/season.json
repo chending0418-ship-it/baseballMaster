@@ -1,0 +1,917 @@
+{
+  "version": 1,
+  "teams": [
+    {
+      "id": "A",
+      "name": "北岸"
+    },
+    {
+      "id": "B",
+      "name": "海鹰"
+    },
+    {
+      "id": "C",
+      "name": "南湾"
+    },
+    {
+      "id": "D",
+      "name": "青松"
+    },
+    {
+      "id": "E",
+      "name": "飞羽"
+    },
+    {
+      "id": "F",
+      "name": "星野"
+    },
+    {
+      "id": "G",
+      "name": "东港"
+    }
+  ],
+  "cups": [
+    {
+      "id": "cup",
+      "name": "跨年杯",
+      "members": [
+        "g1",
+        "g3",
+        "g4"
+      ]
+    }
+  ],
+  "games": [
+    {
+      "id": "g1",
+      "source": "g1",
+      "access": "local",
+      "revision": 1,
+      "status": "final",
+      "date": "2026-12-30",
+      "zone": "Asia/Shanghai",
+      "actualMs": 1798592400000,
+      "mode": "baseball",
+      "away": "A",
+      "home": "B",
+      "awayRuns": 5,
+      "homeRuns": 3,
+      "observation": false,
+      "coverage": [
+        "B"
+      ],
+      "players": [
+        {
+          "id": "B9",
+          "number": "9",
+          "team": "B",
+          "name": "周可",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 1,
+            "hits": 2,
+            "doubles": 1,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 5,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0,
+            "catcherCaughtStealing": 1,
+            "passedBalls": 0
+          }
+        },
+        {
+          "id": "B7",
+          "number": "7",
+          "team": "B",
+          "name": "林澈",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 2,
+            "runs": 1,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 1,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 3,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0
+          },
+          "points": [
+            {
+              "x": 0.28,
+              "y": 0.48,
+              "label": "一垒安打"
+            },
+            {
+              "x": 0.46,
+              "y": 0.66,
+              "label": "滚地出局"
+            }
+          ]
+        },
+        {
+          "id": "B18",
+          "number": "18",
+          "team": "B",
+          "name": "陈一航",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 1,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 1,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 1,
+            "assists": 2,
+            "errors": 1,
+            "doublePlays": 0
+          },
+          "pitching": {
+            "outsRecorded": 18,
+            "battersFaced": 26,
+            "hits": 6,
+            "runs": 5,
+            "earnedRuns": 3,
+            "walks": 2,
+            "hitByPitch": 0,
+            "strikeouts": 4,
+            "wildPitches": 0,
+            "pitches": 98,
+            "strikes": 62
+          }
+        },
+        {
+          "id": "B21",
+          "number": "21",
+          "team": "B",
+          "name": "沈远",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 2,
+            "runs": 0,
+            "hits": 0,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 1,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 2,
+            "assists": 0,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "B6",
+          "number": "6",
+          "team": "B",
+          "name": "齐乐",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 0,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 2,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "B11",
+          "number": "11",
+          "team": "B",
+          "name": "许宁",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 2,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "B36",
+          "number": "36",
+          "team": "B",
+          "name": "余晨",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 0,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 1,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "B25",
+          "number": "25",
+          "team": "B",
+          "name": "张弈",
+          "batting": {
+            "plateAppearances": 2,
+            "atBats": 1,
+            "runs": 1,
+            "hits": 0,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 1,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 1,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "B3",
+          "number": "3",
+          "team": "B",
+          "name": "高原",
+          "batting": {
+            "plateAppearances": 2,
+            "atBats": 2,
+            "runs": 0,
+            "hits": 0,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 1,
+            "assists": 0,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "A7",
+          "number": "7",
+          "team": "A",
+          "name": "路星",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "g2",
+      "source": "g2",
+      "access": "local",
+      "revision": 1,
+      "status": "final",
+      "date": "2026-12-30",
+      "zone": "Asia/Shanghai",
+      "actualMs": 1798612200000,
+      "mode": "baseball",
+      "away": "B",
+      "home": "A",
+      "awayRuns": 2,
+      "homeRuns": 0,
+      "observation": false,
+      "coverage": [],
+      "players": [
+        {
+          "id": "B7",
+          "number": "7",
+          "team": "B",
+          "name": "林澈",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          }
+        },
+        {
+          "id": "A7",
+          "number": "7",
+          "team": "A",
+          "name": "路星",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "g3",
+      "source": "g3",
+      "access": "local",
+      "revision": 1,
+      "status": "final",
+      "date": "2026-12-31",
+      "zone": "Asia/Shanghai",
+      "actualMs": 1798682400000,
+      "mode": "baseball",
+      "away": "B",
+      "home": "C",
+      "awayRuns": 4,
+      "homeRuns": 1,
+      "observation": true,
+      "coverage": [
+        "B"
+      ],
+      "players": [
+        {
+          "id": "B9",
+          "number": "9",
+          "team": "B",
+          "name": "周可",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 1,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 5,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0,
+            "catcherCaughtStealing": 0,
+            "passedBalls": 0
+          }
+        },
+        {
+          "id": "B7",
+          "number": "7",
+          "team": "B",
+          "name": "林澈",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 1,
+            "hits": 1,
+            "doubles": 1,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 3,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0
+          },
+          "points": [
+            {
+              "x": 0.74,
+              "y": 0.32,
+              "label": "二垒安打"
+            },
+            {
+              "x": 0.58,
+              "y": 0.6,
+              "label": "滚地出局"
+            },
+            {
+              "x": 0.46,
+              "y": 0.26,
+              "label": "飞球出局"
+            }
+          ]
+        },
+        {
+          "id": "B18",
+          "number": "18",
+          "team": "B",
+          "name": "陈一航",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 1,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 1,
+            "assists": 3,
+            "errors": 0,
+            "doublePlays": 0
+          },
+          "pitching": {
+            "outsRecorded": 6,
+            "battersFaced": 9,
+            "hits": 2,
+            "runs": 0,
+            "earnedRuns": 0,
+            "walks": 1,
+            "hitByPitch": 0,
+            "strikeouts": 2,
+            "wildPitches": 0,
+            "pitches": 32,
+            "strikes": 20
+          }
+        },
+        {
+          "id": "B21",
+          "number": "21",
+          "team": "B",
+          "name": "沈远",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 2,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 1,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 1,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 2,
+            "assists": 0,
+            "errors": 1,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "B2",
+          "number": "2",
+          "team": "B",
+          "name": "李沐",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 1,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 1,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 1,
+            "assists": 0,
+            "errors": 0,
+            "doublePlays": 0
+          },
+          "pitching": {
+            "outsRecorded": 12,
+            "battersFaced": 15,
+            "hits": 2,
+            "runs": 1,
+            "earnedRuns": 1,
+            "walks": 1,
+            "hitByPitch": 0,
+            "strikeouts": 2,
+            "wildPitches": 0,
+            "pitches": 46,
+            "strikes": 30
+          }
+        },
+        {
+          "id": "B6",
+          "number": "6",
+          "team": "B",
+          "name": "齐乐",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 2,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 1,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 2,
+            "assists": 0,
+            "errors": 0,
+            "doublePlays": 1
+          }
+        },
+        {
+          "id": "B11",
+          "number": "11",
+          "team": "B",
+          "name": "许宁",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 0,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 2,
+            "assists": 0,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "B25",
+          "number": "25",
+          "team": "B",
+          "name": "张弈",
+          "batting": {
+            "plateAppearances": 2,
+            "atBats": 2,
+            "runs": 0,
+            "hits": 0,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 1,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 1,
+            "assists": 1,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "B3",
+          "number": "3",
+          "team": "B",
+          "name": "高原",
+          "batting": {
+            "plateAppearances": 2,
+            "atBats": 1,
+            "runs": 1,
+            "hits": 0,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 0,
+            "walks": 1,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 2,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          },
+          "fielding": {
+            "putouts": 1,
+            "assists": 0,
+            "errors": 0,
+            "doublePlays": 0
+          }
+        },
+        {
+          "id": "C7",
+          "number": "7",
+          "team": "C",
+          "name": "乔乐",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "g4",
+      "source": "g4",
+      "access": "local",
+      "revision": 1,
+      "status": "final",
+      "date": "2027-01-02",
+      "zone": "Asia/Shanghai",
+      "actualMs": 1798866000000,
+      "mode": "baseball",
+      "away": "C",
+      "home": "A",
+      "awayRuns": 2,
+      "homeRuns": 2,
+      "observation": false,
+      "coverage": [],
+      "players": [
+        {
+          "id": "C7",
+          "number": "7",
+          "team": "C",
+          "name": "乔乐",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          }
+        },
+        {
+          "id": "A7",
+          "number": "7",
+          "team": "A",
+          "name": "路星",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "g5",
+      "source": "g5",
+      "access": "local",
+      "revision": 1,
+      "status": "final",
+      "date": "2027-01-03",
+      "zone": "Asia/Shanghai",
+      "actualMs": 1798938000000,
+      "mode": "baseball",
+      "away": "D",
+      "home": "E",
+      "awayRuns": 3,
+      "homeRuns": 2,
+      "observation": true,
+      "players": [
+        {
+          "id": "D7",
+          "number": "7",
+          "team": "D",
+          "name": "杨骁",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          }
+        },
+        {
+          "id": "E7",
+          "number": "7",
+          "team": "E",
+          "name": "梁海",
+          "batting": {
+            "plateAppearances": 3,
+            "atBats": 3,
+            "runs": 0,
+            "hits": 1,
+            "doubles": 0,
+            "triples": 0,
+            "homeRuns": 0,
+            "runsBattedIn": 1,
+            "walks": 0,
+            "hitByPitch": 0,
+            "strikeouts": 0,
+            "stolenBases": 0,
+            "caughtStealing": 0,
+            "sacrifices": 0
+          }
+        }
+      ],
+      "coverage": []
+    },
+    {
+      "id": "g6",
+      "source": "g6",
+      "access": "confirmed",
+      "revision": 1,
+      "status": "final",
+      "date": "2027-01-04",
+      "zone": "Asia/Shanghai",
+      "actualMs": 1799042400000,
+      "mode": "baseball",
+      "away": "F",
+      "home": "D",
+      "awayRuns": 1,
+      "homeRuns": 0,
+      "observation": false
+    }
+  ],
+  "query": {
+    "team": "B",
+    "cup": "cup"
+  }
+}

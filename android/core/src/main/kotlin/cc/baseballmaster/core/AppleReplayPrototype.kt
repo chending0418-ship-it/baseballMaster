@@ -1,5 +1,9 @@
 package cc.baseballmaster.core
 
+import cc.baseballmaster.scoring.live.HalfInningRuns
+import cc.baseballmaster.scoring.live.LineupReplay
+import cc.baseballmaster.scoring.live.splitEarnedReview
+
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Base64
@@ -235,7 +239,11 @@ internal object AppleReplayPrototype {
         require(stored.optional("sharedTeamID") == null && stored.optional("sharedGameID") == null && !stored.bool("isSpectator")) { "暂不支持共享或观赛比赛" }
         val state = stored["state"]!!.jsonObject
         val journal = state.optional("historyJournal")?.jsonObject ?: return replayLegacy(stored, state)
-        fun runJournal(source: JsonObject): Game {
+        val revisions = mutableListOf<HistoryRevision>()
+        val archivedLineups = mutableMapOf<String, Map<String, JsonObject>>()
+        fun runJournal(source: JsonObject, revisionID: String? = null): Game {
+        val operationIDs = mutableSetOf<String>()
+        val rawLineups = mutableMapOf<String, JsonObject>()
         require(source.int("version") == 1)
         val checkpoint = GameJson.parseToJsonElement(Base64.getDecoder().decode(source.text("checkpoint")).toString(Charsets.UTF_8)).jsonObject
         // StoredGame metadata belongs to the file, not to GameState's history
@@ -251,6 +259,7 @@ internal object AppleReplayPrototype {
         val eventOwners=mutableMapOf<String,String>()
         source.array("operations").forEach {raw ->
             val operation=raw.jsonObject;val owner=id(operation.text("id"))
+            require(operationIDs.add(owner)) { "操作编号重复" }
             operation.array("eventIDs").forEach {rawID ->
                 val event=id(rawID.jsonPrimitive.content)
                 require(eventOwners.put(event,owner)==null) {"不同操作的原始事件编号重复"}
@@ -281,6 +290,8 @@ internal object AppleReplayPrototype {
             val decoded = command(op,eventOwners,stored.takeIf { schedule }).withOperationDetails(op)
             val action = if (decoded.kind == "lineup") {
                 val wire = op.getValue("command").jsonObject.getValue("lineup").jsonObject.getValue("_0").jsonObject
+                if (wire.optional("pitcherID")?.jsonPrimitive?.content?.let(::id) == decoded.positions?.get(1) &&
+                    decoded.positions?.get(1) != null) rawLineups[id(op.text("id"))] = op
                 val home = requireNotNull(decoded.homeSide)
                 val team = rosters.getValue(home)
                 val change = lineupCommand(wire,team,if (home) homeOrder else awayOrder,decoded.at)
@@ -291,29 +302,45 @@ internal object AppleReplayPrototype {
                 acceptContext = op.bool("acceptsNewContext"), context = context,
                 inserted = op.bool("inserted"), edited = op.bool("edited"), additionalErrors = errors, statisticsRuling = ruling)
         }
+        if (revisionID != null) {
+            require(archivedLineups.put(revisionID, rawLineups) == null) { "更正编号重复" }
+        }
         if (records.isEmpty()) game.checkpoint = checkpointData
         else {
             // Parse the complete source journal once, then replay once. Replaying every
             // prefix here multiplies the reducer's own state-copy cost on long games.
-            val preview = History.run(game.copy(checkpoint = checkpointData), records, records.size, strict = false)
+            val lineups = LineupReplay(revisions) { priorID, operationID ->
+                val prior = archivedLineups[priorID]?.get(operationID)
+                val current = rawLineups[operationID]
+                prior != null && current != null && prior["command"] == current["command"] &&
+                    prior["timestamp"] == current["timestamp"]
+            }
+            val preview = History.run(game.copy(checkpoint = checkpointData), records, records.size, strict = false, lineups = lineups)
             check(preview.canSave) { preview.conflict ?: "历史重放失败" }
             game = preview.game!!
-            game.journal = records.toList(); game.cursor = records.size
+            // Keep the original archive intact. The native copy must be independently replayable.
+            game.journal = records.mapIndexed { index, record ->
+                if (record.command.kind == "lineup") record.copy(command = preview.records[index].command) else record
+            }
+            game.cursor = records.size
             // Historical files may omit StoredGame.revision. Preserve the old per-operation
             // fallback rather than History.run's single-draft revision increment.
             game.revision = records.size.toLong()
         }
         return game
         }
-        var game = runJournal(journal)
-        validateEventRulings(state, journal, game.journal.visibleOperationIDs())
-        val revisions = state.optional("correctionRevisions")?.jsonArray.orEmpty().map { raw ->
+        // Replay in chronological order, so a later correction can prove the
+        // source of an unchanged lineup without trusting the final score.
+        for (raw in state.optional("correctionRevisions")?.jsonArray.orEmpty()) {
             val revision = raw.jsonObject
-            val previous = runJournal(revision["previousJournal"]!!.jsonObject)
-            HistoryRevision(id(revision.text("id")), date(revision["date"]) ?: error("更正时间缺失"), revision.text("reason"),
+            val revisionID = id(revision.text("id"))
+            val previous = runJournal(revision["previousJournal"]!!.jsonObject, revisionID)
+            revisions += HistoryRevision(revisionID, date(revision["date"]) ?: error("更正时间缺失"), revision.text("reason"),
                 previous.checkpoint ?: error("更正检查点缺失"), previous.journal,
                 ids(revision.array("appliedOperationIDs")).toSet(), revision.array("summary").map { it.jsonPrimitive.content })
         }
+        val game = runJournal(journal)
+        validateEventRulings(state, journal, game.journal.visibleOperationIDs())
         if (revisions.isNotEmpty()) {
             game.historyRevisions = revisions
             game.correctionRevisions = revisions.map { "${it.at} · ${it.reason}" }

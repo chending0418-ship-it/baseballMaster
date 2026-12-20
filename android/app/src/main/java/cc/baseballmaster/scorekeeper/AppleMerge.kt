@@ -10,9 +10,24 @@ private fun Game.recordsForImport() = journal + historyRevisions.flatMap { it.pr
 private fun JsonObject.personal() = rows("playerGameRecords").associate { it.jsonObject.id() to it.jsonObject }
 private fun ByteArray.withPayload(snapshot: JsonObject): ByteArray {
     val payload = snapshot.toString().toByteArray()
-    return JsonObject(AppleWireJson.parse(this).jsonObject + mapOf(
+    val envelope = AppleWireJson.parse(this).jsonObject
+    val version = if ("seasonBook" in snapshot) mapOf("version" to JsonPrimitive(7)) else emptyMap()
+    return JsonObject(envelope + version + mapOf(
         "payload" to JsonPrimitive(Base64.getEncoder().encodeToString(payload)),
         "checksum" to JsonPrimitive(payload.mergeDigest()))).toString().toByteArray()
+}
+
+/** Project the current local book into this one file only. Never rewrite the immutable source. */
+internal fun ByteArray.withSeasonBook(book: SeasonBook): ByteArray {
+    val info = AppleBackupEnvelope.inspect(this)
+    if (info.seasonBook == null && !book.hasRelations) return this
+    val originalCups = info.seasonBook?.cups.orEmpty().mapTo(hashSetOf()) { it.id.seasonKey() }
+    val subset = book.copy(cups = book.cups.filter { it.members.isNotEmpty() || it.id.seasonKey() in originalCups })
+    val scoped = SeasonSubjects.apple(info.snapshot).resolve(subset, strict = false).takeIf { it.hasRelations }
+    if (scoped == info.seasonBook) return this
+    val values = (info.snapshot - "seasonBook").toMutableMap()
+    if (scoped != null) values["seasonBook"] = SeasonBackup.encode(scoped)
+    return withPayload(JsonObject(values)).also { check(AppleBackupEnvelope.inspect(it).seasonBook == scoped) }
 }
 
 internal fun ByteArray.personalIDs() = AppleBackupEnvelope.inspect(this).snapshot.personal().keys
@@ -20,7 +35,7 @@ internal fun ByteArray.personalIDs() = AppleBackupEnvelope.inspect(this).snapsho
 /** The envelope is retained verbatim for whole imports. A partial import creates a self-contained
  * source containing just the selected games and associated records, never dangling source links. */
 private class SourceFile(val original: ByteArray, val current: ByteArray) {
-    private val inspection = AppleBackupEnvelope.inspect(current)
+    val inspection = AppleBackupEnvelope.inspect(current)
     val snapshot = inspection.snapshot
     val stored = snapshot.rows("games").associate { it.jsonObject.id() to it.jsonObject }
     val records = snapshot.personal()
@@ -52,8 +67,12 @@ private class SourceFile(val original: ByteArray, val current: ByteArray) {
                 "games" to JsonArray(games), "currentTeamID" to (selectedTeam?.jsonObject?.get("id") ?: JsonNull),
                 "playerGameRecords" to JsonArray(records),
                 "seasons" to JsonArray(snapshot.rows("seasons").filter { it.jsonObject["id"] in seasons })))
-            val mapped = identities?.remap(filtered, apple = true) ?: filtered
-            return if (mapped == snapshot) data else data.withPayload(mapped.jsonObject)
+            // A selected subset or identity rewrite no longer represents the original envelope.
+            // Commit its relations independently through the reviewed top-level plan, then project
+            // the accepted subset back on export. Never rewrite a cup ID as if it were a player ID.
+            val facts = JsonObject(filtered - "seasonBook")
+            val mapped = identities?.remap(facts, apple = true) ?: facts
+            return if (ids == allIDs && mapped == facts) data else data.withPayload(mapped.jsonObject)
         }
         val before = subset(original)
         val after = if (original.contentEquals(current)) before else subset(current)
@@ -97,7 +116,7 @@ internal class AppleMerge private constructor(
         val teams = only.flatMap { it.readGame().let { g -> listOf(g.home.id, g.away.id) } }.toSet()
         if (only.isEmpty()) null else DeviceMerge(local, source.copy(games = only, currentTeamID = null,
             teams = source.teams.filter { it.id in teams }, operations = source.operations.filterNot { it.gameID in linked },
-            drafts = source.drafts.filterNot { it.gameID in linked }, appleBackups = emptyList(), appleSources = emptyList()), choices)
+            drafts = source.drafts.filterNot { it.gameID in linked }, appleBackups = emptyList(), appleSources = emptyList(), seasonBook = null), choices)
     }
     private val existing = local.games.map { it.readGame() }.associateBy { it.id.lowercase() }
     private val owners = buildMap<String,String> {
@@ -157,6 +176,8 @@ internal class AppleMerge private constructor(
             val relation = compareHistory(saved, game)
             if (relation != MergeStatus.CONTINUATION) return row(relation,
                 if (relation == MergeStatus.DUPLICATE) "相同记录或较旧进度，保留本机" else "本机 ${saved.line()}，开局、操作或改判历史不同")
+                .copy(identical = relation == MergeStatus.DUPLICATE && saved.journal.size == game.journal.size &&
+                    saved.historyRevisions.size == game.historyRevisions.size)
         }
         if (!game.isFinal) {
             val available = runCatching { file.select(setOf(id), identities).requireContinuable(id) }
@@ -183,7 +204,12 @@ internal class AppleMerge private constructor(
                 records.values.mapNotNull { it["seasonID"]?.jsonPrimitive?.intOrNull }).distinct().sorted(),
             resolved.values.count { !it.isFinal } + (android?.unfinished ?: 0),
             if (device == null) "iOS 本机备份" else "Android 本机备份（含 iOS 来源）",
-            (identities.issues + android?.identities.orEmpty()).distinctBy { it.id }, choices)
+            (identities.issues + android?.identities.orEmpty()).distinctBy { it.id }, choices,
+            if (device != null) device.seasonBook?.let {
+                seasonMerge(local, it, device.seasonSubjects(), listOfNotNull(identities, native?.identities))
+            } else sources.single().inspection.seasonBook?.let {
+                seasonMerge(local, it, SeasonSubjects.apple(sources.single().snapshot), listOf(identities))
+            })
     }
 
     suspend fun commit(db: LocalDatabase, selected: Set<String>): Map<String, String> {

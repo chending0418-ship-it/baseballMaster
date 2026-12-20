@@ -77,6 +77,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -142,11 +143,29 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
     internal var lineupReview by mutableStateOf<ScheduleLineupReview?>(null)
     internal var scheduleSyncIssue by mutableStateOf<String?>(null)
     internal suspend fun enterWriter(notice: TeamScheduleNotice) {
+        // Saving the writer removes the upcoming schedule card from composition.
+        // Its coroutine may disappear before the opening receipt or checkpoint arrives.
+        val caller = kotlinx.coroutines.currentCoroutineContext()
+        viewModelScope.async {
+            try {
+                finishEnteringWriter(notice)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                if (!caller.isActive && openedGameID == null) {
+                    error = failure.localizedMessage ?: "请联网刷新本场岗位"
+                }
+                throw failure
+            }
+        }.await()
+    }
+    private suspend fun finishEnteringWriter(notice: TeamScheduleNotice) {
         val game = withContext(Dispatchers.IO) { scheduleWriter.enter(notice) }
         val ready = withContext(Dispatchers.IO) { sharing.session.scoringDetail(notice,false) }
         if (!ready.access.openingConfirmed && (ready.access.lineup == null || ready.access.openingReady)) {
             withContext(Dispatchers.IO) { scheduleWriter.confirm(notice) }
         } else if (!ready.access.openingConfirmed) return
+        if (openedGameID != null && openedGameID != game.id) return
         lineupReview = null
         recordingSchedule = notice
         scheduleSyncIssue = null
@@ -186,8 +205,8 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         AnalysisSource.single(game, sharing.session.snapshot().postgameTarget(game))
     }
 
-    internal fun openSeasonAnalysis(team: Team, year: Int, statistics: SeasonStatistics, filtered: Boolean) =
-        prepareAnalysis { AnalysisSource.season(team, year, statistics, filtered) }
+    internal fun openSeasonAnalysis(team: Team, year: Int, statistics: SeasonStatistics, filtered: Boolean, range: String? = null) =
+        prepareAnalysis { AnalysisSource.season(team, year, statistics, filtered, range) }
 
     private fun prepareAnalysis(build: () -> AnalysisSource) {
         if (analysisPreparation == null) {
@@ -483,7 +502,7 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
                 id,
                 team("practice-home", "主队"),
                 team("practice-away", "客队"),
-                Rules(mode, recordingMethod = method),
+                Rules(mode, innings = 1, inningsLimit = if (mode == GameMode.slowPitch) 1 else null, recordingMethod = method),
                 practice = true,
             )
         open(id)
@@ -1004,7 +1023,7 @@ fun ScorekeeperApp(model: ScorekeeperViewModel = viewModel()) {
                             1 -> {
                                 RosterScreen(model, showTabHeader = true) { opponent -> createOpponent = opponent; createTeam = true }
                             }
-                            2 -> StatisticsScreen(model)
+                            2 -> StatisticsTab(model)
                             else -> {
                                 ProductTabHeader("我的")
                                 ProfileScreen(model) { tab = 1 }
@@ -1098,7 +1117,7 @@ private fun BrandHeader() {
 internal fun CardBlock(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = ProductCorners.card,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .75f)),
     ) {
@@ -1158,6 +1177,7 @@ private fun ProductBottomNavigation(selected: Int, onSelected: (Int) -> Unit) {
 
 @Composable
 private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame: () -> Unit, rules: () -> Unit) {
+    var allGames by rememberSaveable { mutableStateOf(false) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(model, lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -1281,7 +1301,12 @@ private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame
         }
         else items(ongoing, key = { "match-${it.id}" }) { HomeGameRow(it, model) }
         item(key = "recent-header") {
-            Box(Modifier.padding(top = UiSpacing.rowGap)) { SectionTitle("最近比赛", "按比赛日期排序") }
+            Row(Modifier.fillMaxWidth().padding(top = UiSpacing.rowGap),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiSpacing.rowGap)) {
+                Box(Modifier.weight(1f)) { SectionTitle("最近比赛", "按比赛日期排序") }
+                TextButton({ allGames = true }, Modifier.testTag("home-all-games"),
+                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text("全部比赛") }
+            }
         }
         if (completed.isEmpty()) item(key = "completed-empty") {
             EmptyCard("还没有已完成的比赛", Icons.Outlined.DateRange)
@@ -1289,6 +1314,7 @@ private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame
         else items(completed, key = { "match-${it.id}" }) { HomeGameRow(it, model) }
     }
     if (viewedSchedule != null) RemoteTeamScheduleScreen(viewedSchedule, model) { managedScheduleKey = null }
+    if (allGames) AllSeasonGames(model) { allGames = false }
 }
 
 @Composable

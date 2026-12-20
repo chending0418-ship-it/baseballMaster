@@ -151,17 +151,10 @@ extension PlayRuling {
 
 extension GameState {
     func forcedAdvanceDecisions(for batter: Player) -> [RunnerDecision] {
-        var decisions: [RunnerDecision] = []
-        if let runner = baseRunners[.third], baseRunners[.second] != nil, baseRunners[.first] != nil {
-            decisions.append(RunnerDecision(player: runner, origin: .base(.third), destination: .score))
-        } else if let runner = baseRunners[.third] {
-            decisions.append(RunnerDecision(player: runner, origin: .base(.third), destination: .hold))
-        }
-        if let runner = baseRunners[.second] {
-            decisions.append(RunnerDecision(player: runner, origin: .base(.second), destination: baseRunners[.first] == nil ? .hold : .base(.third)))
-        }
-        if let runner = baseRunners[.first] {
-            decisions.append(RunnerDecision(player: runner, origin: .base(.first), destination: .base(.second)))
+        var decisions = Base.allCases.reversed().compactMap { base -> RunnerDecision? in
+            guard let runner = baseRunners[base] else { return nil }
+            return RunnerDecision(player: runner, origin: .base(base),
+                                  destination: ScoreRules.forcedDestination(base, runners: baseRunners))
         }
         decisions.append(RunnerDecision(player: batter, origin: .batter, destination: .base(.first)))
         return decisions

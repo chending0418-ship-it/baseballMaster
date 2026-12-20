@@ -618,6 +618,61 @@ final class BaseballMasterUITests: XCTestCase {
         XCTAssertTrue(app.buttons["rule-pdf-next-match"].isEnabled)
     }
 
+    func testPracticeResultsStayInPracticeWithOfficialGameOpen() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--profile-preview", "--v30-match-fixture", "--v30-match-final",
+                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        continueAfterFailure = false
+        func tap(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 8), id)
+            button.tap()
+        }
+        let entry = app.buttons["open-practice-inning"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 12))
+        // SwiftUI's first navigation layout can become visible before accepting taps.
+        XCTAssertTrue(entry.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        entry.tap()
+        if !app.buttons["start-practice-inning"].waitForExistence(timeout: 3), entry.isHittable {
+            entry.tap()
+        }
+        tap("start-practice-inning")
+        tap("pitch-坏球")
+        if app.buttons["确认开赛"].waitForExistence(timeout: 2) { tap("确认开赛") }
+        let pitcher = app.descendants(matching: .any)["current-pitcher"].firstMatch
+        XCTAssertTrue(pitcher.label.contains("本场已投 1 球"))
+        func verifyResults() {
+            XCTAssertTrue(app.navigationBars["比赛结果"].waitForExistence(timeout: 5))
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "practice-results"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            XCTAssertFalse(app.staticTexts["result-game-date"].exists)
+            XCTAssertFalse(app.buttons["open-game-analysis"].exists)
+            XCTAssertFalse(app.buttons["reopen-game"].exists)
+            XCTAssertTrue(app.buttons["open-finish-game"].exists)
+            app.navigationBars["比赛结果"].buttons.element(boundBy: 0).tap()
+            XCTAssertTrue(pitcher.waitForExistence(timeout: 5))
+            XCTAssertTrue(pitcher.label.contains("本场已投 1 球"))
+        }
+        tap("open-box-score")
+        verifyResults()
+        if app.frame.width >= 740 {
+            // The card also exposes its own identifier on iPadOS.
+            let all = app.buttons.matching(NSPredicate(format:
+                "identifier == 'workbench-all-appearances' OR label == '全部'")).firstMatch
+            for _ in 0..<4 where !all.isHittable { app.swipeUp() }
+            XCTAssertTrue(all.isHittable, app.debugDescription)
+            all.tap()
+            verifyResults()
+        }
+        tap("reset-practice-inning")
+        tap("重新开始")
+        let reset = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '本场已投 0 球'"), object: pitcher)
+        XCTAssertEqual(XCTWaiter.wait(for: [reset], timeout: 6), .completed, pitcher.label)
+    }
+
     func testPracticeModeStartsAndResets() throws {
         let app = XCUIApplication()
         app.launchArguments = ["--practice-preview", "-showPracticeGuidance", "YES"]

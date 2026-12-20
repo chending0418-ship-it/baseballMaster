@@ -1,5 +1,7 @@
 package cc.baseballmaster.core
 
+import cc.baseballmaster.scoring.live.HalfInningRuns
+
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID

@@ -3821,6 +3821,36 @@ extension GameStoreTests {
 }
 
 extension GameStoreTests {
+    func testReplayAfterLongAtBatAndCancellationLeavesAllLiveUndoSlotsIntact() throws {
+        let store = freshStore()
+        for _ in 0..<40 { XCTAssertTrue(store.recordPitch(.foul)) }
+        let batter = store.currentBatter
+        XCTAssertTrue(store.applyPlay(.single))
+        let ruling = ViolationAdjudication(ballStatus: .dead, previousPlayDisposition: .cancel,
+            plateAppearanceDisposition: .batterOut,
+            runnerDecisions: [RunnerDecision(player: batter, origin: .batter, destination: .out)],
+            countsAsAtBat: true, isFinalRuling: true)
+        XCTAssertTrue(store.recordViolation(.batterInterference, adjudication: ruling))
+        let draft = try store.makeCorrectionDraft()
+        let full = store.previewCorrection(draft)
+        let compact = store.previewCorrection(draft, captureStates: false)
+        XCTAssertTrue(full.canSave, full.conflict ?? "")
+        XCTAssertTrue(compact.canSave, compact.conflict ?? "")
+        XCTAssertEqual(full.statesBefore.count, 42)
+        XCTAssertTrue(compact.statesBefore.isEmpty)
+        XCTAssertEqual(full.game, compact.game)
+        XCTAssertEqual(full.journal.operations, compact.journal.operations)
+        XCTAssertEqual(full.game.scoringEvents?.map(\.id), store.game.scoringEvents?.map(\.id))
+        XCTAssertEqual(full.game.playLog.map(\.id), store.game.playLog.map(\.id))
+        XCTAssertTrue(full.game.historyScoreEquivalent(to: store.game))
+        for _ in 0..<30 {
+            XCTAssertTrue(store.canUndo)
+            store.undo()
+        }
+        XCTAssertFalse(store.canUndo)
+        XCTAssertEqual(store.game.historyJournal?.operations.count, 12)
+    }
+
     func testHistoryNoEditReplayPreservesScoresStatsAndIDs() throws {
         let store = freshStore()
         store.recordPitch(.ball); store.recordPitch(.calledStrike)
@@ -3835,6 +3865,182 @@ extension GameStoreTests {
         XCTAssertEqual(preview.game.plateAppearances?.map(\.id), store.game.plateAppearances?.map(\.id))
         XCTAssertEqual(preview.game.currentPlateAppearanceID, store.game.currentPlateAppearanceID)
         XCTAssertEqual(store.previewCorrection(draft).game, preview.game, "Preview must be deterministic")
+    }
+
+    private func missedPitcherBeforeInfieldSwap() throws -> GameStore {
+        let store = try AndroidScoringScenario("missed-pitcher-before-infield-swap").store
+        XCTAssertTrue(store.recordPitch(.ball))
+        let before = store.game
+        var lineup = store.lineupDraft(forHomeTeam: true)
+        lineup.players[3].primaryPosition = .shortstop
+        lineup.players[5].primaryPosition = .secondBase
+        lineup.changes = ["二游交换"]
+        XCTAssertTrue(store.saveLineup(lineup))
+        XCTAssertTrue(store.recordPitch(.calledStrike))
+        var edit = try store.makeCorrectionDraft()
+        edit.reason = "补记二游交换前的换投"
+        edit.journal.operations.insert(HistoryOperation(command: .pitcher(before.homeTeam.players[11].id),
+                                                       before: before, inserted: true), at: 1)
+        XCTAssertTrue(store.saveCorrection(edit), store.actionErrorMessage ?? "")
+        return store
+    }
+
+    func testHistoryMissedPitcherBeforeLineupSurvivesReplayRestartAndRevert() throws {
+        let store = try missedPitcherBeforeInfieldSwap()
+        let saved = try XCTUnwrap(store.activeStoredGame)
+        let home = saved.state.homeTeam.players
+        let first = home[0].id, relief = home[11].id
+        XCTAssertEqual(saved.state.activeHomePitcherID, relief)
+        XCTAssertEqual(saved.state.pitching[first]?.pitches, 1)
+        XCTAssertEqual(saved.state.pitching[relief]?.strikes, 1)
+        XCTAssertEqual(home[3].primaryPosition, .shortstop)
+        XCTAssertEqual(home[5].primaryPosition, .secondBase)
+        let decoded = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(saved))
+        try BackupGameVersion.validateIncoming(decoded)
+        let reopened = store.historyWorker(decoded, state: decoded.state)
+        reopened.isHistoryReplay = false
+        var draft = try reopened.makeCorrectionDraft()
+        draft.reason = "仅核对原记录"
+        let preview = reopened.previewCorrection(draft)
+        XCTAssertTrue(preview.canSave, preview.conflict ?? "")
+        XCTAssertTrue(preview.game.historyScoreEquivalent(to: saved.state))
+        XCTAssertEqual(preview.journal.operations, draft.journal.operations)
+        XCTAssertEqual(preview.game.scoringEvents?.map(\.id), saved.state.scoringEvents?.map(\.id))
+        XCTAssertFalse(reopened.saveCorrection(draft), "Unchanged replay must not create another revision")
+        XCTAssertEqual(reopened.actionErrorMessage, "尚未修改记录。")
+        XCTAssertTrue(reopened.recordPitch(.foul))
+        XCTAssertEqual(reopened.game.pitching[relief]?.pitches, 2)
+        let revision = try XCTUnwrap(reopened.game.correctionRevisions?.last)
+        XCTAssertTrue(reopened.saveCorrection(try reopened.draftRevertingCorrection(revision)))
+        XCTAssertEqual(reopened.game.activeHomePitcherID, first)
+        XCTAssertEqual(reopened.game.pitching[first]?.pitches, 3)
+        XCTAssertEqual(reopened.game.homeTeam.players[3].primaryPosition, .shortstop)
+        XCTAssertNil(reopened.game.pitching[relief])
+    }
+
+    func testHistoryMissedPitcherWithDHAllowsExplicitReentryAndAnotherSwap() throws {
+        let store = v111Store(rules: GameRules(usesDesignatedHitter: true, allowsTwoWayPlayer: false))
+        let first = store.currentPitcher.id
+        let relief = try XCTUnwrap(store.fieldingBenchPlayers.first?.id)
+        let order = store.game.homeBattingOrderIDs
+        XCTAssertFalse(order.contains(first))
+        func swapInfielders() throws {
+            var lineup = store.lineupDraft(forHomeTeam: true)
+            let second = try XCTUnwrap(lineup.players.firstIndex { $0.primaryPosition == .secondBase })
+            let short = try XCTUnwrap(lineup.players.firstIndex { $0.primaryPosition == .shortstop })
+            lineup.players[second].primaryPosition = .shortstop
+            lineup.players[short].primaryPosition = .secondBase
+            lineup.changes = ["二游交换"]
+            XCTAssertTrue(store.saveLineup(lineup), store.actionErrorMessage ?? "")
+        }
+        XCTAssertTrue(store.recordPitch(.ball))
+        let before = store.game
+        try swapInfielders()
+        XCTAssertTrue(store.recordPitch(.calledStrike))
+        var edit = try store.makeCorrectionDraft()
+        edit.reason = "补记指定打击阵容下的换投"
+        edit.journal.operations.insert(HistoryOperation(command: .pitcher(relief), before: before, inserted: true), at: 1)
+        XCTAssertTrue(store.saveCorrection(edit), store.actionErrorMessage ?? "")
+        XCTAssertEqual(store.currentPitcher.id, relief)
+        try BackupGameVersion.validateIncoming(XCTUnwrap(store.activeStoredGame))
+        var returning = store.lineupDraft(forHomeTeam: true)
+        XCTAssertTrue(returning.replace(relief, with: first))
+        XCTAssertTrue(store.saveLineup(returning), store.actionErrorMessage ?? "")
+        try swapInfielders()
+        XCTAssertTrue(store.recordPitch(.foul))
+        let replay = store.previewCorrection(try store.makeCorrectionDraft())
+        XCTAssertTrue(replay.canSave, replay.conflict ?? "")
+        XCTAssertEqual(replay.game.activeHomePitcherID, first)
+        XCTAssertEqual(replay.game.homeBattingOrderIDs, order)
+        XCTAssertEqual(replay.game.pitching[first]?.pitches, 2)
+        XCTAssertEqual(replay.game.pitching[relief]?.pitches, 1)
+        try BackupGameVersion.validateIncoming(XCTUnwrap(store.activeStoredGame))
+    }
+
+    func testHistoryLegacyPitcherLineupUsesUnchangedOriginalOnly() throws {
+        let store = try missedPitcherBeforeInfieldSwap()
+        var legacy = try XCTUnwrap(store.activeStoredGame)
+        let original = try XCTUnwrap(legacy.state.correctionRevisions?.last?.previousJournal.operations[1])
+        // Older versions saved the corrected context with the pre-correction lineup.
+        legacy.state.historyJournal?.operations[2].command = original.command
+        let before = legacy
+        try BackupGameVersion.validateIncoming(legacy)
+        let scratch = store.historyWorker(legacy, state: legacy.state)
+        let preview = scratch.previewCorrection(try scratch.makeCorrectionDraft())
+        XCTAssertTrue(preview.canSave, preview.conflict ?? "")
+        XCTAssertTrue(preview.game.historyScoreEquivalent(to: legacy.state))
+        XCTAssertEqual(preview.game.homeTeam, legacy.state.homeTeam)
+        XCTAssertEqual(scratch.game, before.state)
+        var missingEvidence = legacy
+        missingEvidence.state.correctionRevisions = nil
+        XCTAssertThrowsError(try BackupGameVersion.validateIncoming(missingEvidence))
+        var changedEvidence = legacy
+        changedEvidence.state.correctionRevisions?[0].previousJournal.operations[1].timestamp.addTimeInterval(1)
+        XCTAssertThrowsError(try BackupGameVersion.validateIncoming(changedEvidence))
+        var tampered = legacy
+        tampered.state.pitching[legacy.state.currentPitcher.id]?.pitches += 1
+        XCTAssertThrowsError(try BackupGameVersion.validateIncoming(tampered))
+
+        // The exchange run also supplies a backup written by the pre-fix Swift executable.
+        let documents = try XCTUnwrap(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
+        let url = documents.appendingPathComponent("Cross38/legacy-pitcher.bmbackup")
+        if FileManager.default.fileExists(atPath: url.path) {
+            let data = try Data(contentsOf: url)
+            let backup = try LocalBackup.read(url)
+            let imported = try XCTUnwrap(backup.playableSnapshot().games.first)
+            try BackupGameVersion.validateIncoming(imported)
+            let worker = store.historyWorker(imported, state: imported.state)
+            var originalDraft = try worker.makeCorrectionDraft()
+            originalDraft.reason = "仅核对原记录"
+            let replay = worker.previewCorrection(originalDraft)
+            XCTAssertTrue(replay.canSave, replay.conflict ?? "")
+            XCTAssertTrue(replay.game.historyScoreEquivalent(to: imported.state))
+            let players = replay.game.homeTeam.players
+            let first = try XCTUnwrap(players.first { $0.numbers == [1] })
+            let relief = try XCTUnwrap(players.first { $0.numbers == [12] })
+            XCTAssertEqual(replay.game.pitching[first.id]?.pitches, 1)
+            XCTAssertEqual(replay.game.pitching[first.id]?.strikes, 0)
+            XCTAssertEqual(replay.game.pitching[relief.id]?.pitches, 1)
+            XCTAssertEqual(replay.game.pitching[relief.id]?.strikes, 1)
+            XCTAssertEqual(replay.game.activeHomePitcherID, relief.id)
+            XCTAssertEqual(players.first { $0.numbers == [4] }?.primaryPosition, .shortstop)
+            XCTAssertEqual(players.first { $0.numbers == [6] }?.primaryPosition, .secondBase)
+            XCTAssertFalse(worker.saveCorrection(originalDraft))
+            XCTAssertEqual(worker.actionErrorMessage, "尚未修改记录。")
+            XCTAssertEqual(worker.game, imported.state)
+            XCTAssertEqual(try Data(contentsOf: url), data)
+            print("BM330_LEGACY_PITCHER \(LocalBackup.digest(data))")
+            let reply = documents.appendingPathComponent("Cross38/legacy-pitcher-continued.bmbackup")
+            if FileManager.default.fileExists(atPath: reply.path) {
+                try verifyContinuedPitcher(reply, original: imported, first: first.id, relief: relief.id)
+            }
+        }
+    }
+
+    private func verifyContinuedPitcher(_ reply: URL, original: StoredGame, first: UUID, relief: UUID) throws {
+        let data = try Data(contentsOf: reply)
+        let backup = try LocalBackup.read(reply)
+        let returned = try XCTUnwrap(backup.playableSnapshot().games.first { $0.id == original.id })
+        try BackupGameVersion.validateIncoming(returned)
+        let prior = try XCTUnwrap(original.state.historyJournal?.operations)
+        let operations = try XCTUnwrap(returned.state.historyJournal?.operations)
+        XCTAssertEqual(operations.count, prior.count + 1)
+        XCTAssertEqual(Array(operations.prefix(prior.count)), prior)
+        XCTAssertEqual(returned.state.correctionRevisions, original.state.correctionRevisions)
+        XCTAssertEqual(returned.state.activeHomePitcherID, relief)
+        XCTAssertEqual(returned.state.pitching[first]?.pitches, 1)
+        XCTAssertEqual(returned.state.pitching[relief]?.pitches, 2)
+        XCTAssertEqual(returned.state.balls, 2)
+        XCTAssertEqual(returned.state.strikes, 1)
+        let worker = GameStore(persistenceURL: nil).historyWorker(returned, state: returned.state)
+        worker.isHistoryReplay = false
+        XCTAssertTrue(worker.recordPitch(.calledStrike))
+        XCTAssertEqual(worker.game.balls, 2)
+        XCTAssertEqual(worker.game.strikes, 2)
+        XCTAssertEqual(worker.game.pitching[relief]?.pitches, 3)
+        try BackupGameVersion.validateIncoming(XCTUnwrap(worker.activeStoredGame))
+        XCTAssertEqual(try Data(contentsOf: reply), data)
+        print("BM330_CONTINUED_PITCHER \(LocalBackup.digest(data))")
     }
 
     func testHistoryMissedPitcherPreservesInheritedRunnerAndSaveRevert() throws {
@@ -10500,7 +10706,25 @@ extension GameStoreTests {
 }
 
 extension GameStoreTests {
-    /// Run simultaneously on two simulators with verify-scheduled-scoring.py.
+    @MainActor private func releaseAndVerifyWriteLock(_ store: GameStore, _ key: ScheduleMatchKey,
+                                                      _ transfer: ScheduleScoringStatus) async throws {
+        XCTAssertNotNil(transfer.access.transfer)
+        let state = store.game
+        XCTAssertFalse(store.canRecordAction)
+        XCTAssertFalse(store.recordPitch(.swingingStrike))
+        let oldFrame = ScheduleField(try XCTUnwrap(store.activeStoredGame), pregame: false)
+        try await store.releaseScheduledScore(key, status: transfer)
+        XCTAssertFalse(store.recordPitch(.swingingStrike))
+        XCTAssertEqual(store.game, state)
+        do {
+            try await store.scoringWrite(key, "frame", ScheduleWrite(epoch: transfer.access.epoch,
+                                         version: transfer.version, frame: oldFrame))
+            XCTFail("An old device cannot publish its previous frame after handoff")
+        } catch TeamServiceError.response(let code, _) {
+            XCTAssertTrue([403, 409].contains(code))
+        }
+    }
+
     // Android verify-scheduled-lineup.py --same-play supplies a temporary team on loopback.
     @MainActor func testV320AndroidSamePlayHandoff() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -10556,10 +10780,11 @@ extension GameStoreTests {
         let log = store.game.playLog
         try await until { try await store.scoringStatus(key).access.transfer != nil }
         let transfer = try await store.scoringStatus(key)
-        try await store.releaseScheduledScore(key, status: transfer)
+        try await releaseAndVerifyWriteLock(store, key, transfer)
         try await until {
             let status = try await store.scoringStatus(key)
-            return status.access.hasCheckpoint == true && status.access.role == "scorer"
+            return status.access.epoch > transfer.access.epoch && status.access.hasCheckpoint == true
+                && status.access.role == "scorer" && status.access.transfer == nil
         }
         try await store.enterScheduledScore(key)
         XCTAssertEqual(Array(store.game.playLog.prefix(log.count)), log)
@@ -10570,9 +10795,13 @@ extension GameStoreTests {
         XCTAssertEqual(store.game.awayScore, 1)
         XCTAssertEqual(store.battingLine(for: late).runs, 1)
         XCTAssertEqual(store.game.balls, 2)
-        store.recordPitch(.calledStrike)
+        XCTAssertTrue(store.recordPitch(.calledStrike))
         XCTAssertEqual(store.game.strikes, 1)
         _ = try await store.synchronizeScheduledScore(key)
+        let final = try await store.scoringStatus(key)
+        XCTAssertEqual(final.frame?.state.strikes, 1)
+        XCTAssertEqual(final.frame?.state.balls, 2)
+        print("BM330_MIXED_OK DH WP E2 run=1 B2 S1")
     }
 
     @MainActor func testV314LiveScoringOnTwoSimulators() async throws {
@@ -10623,6 +10852,33 @@ extension GameStoreTests {
             try await store.submitScheduleDraft(key,status:s)
             try await until { try await store.scoringStatus(key).receipt?.id == p.id }
             try await until { try await store.scoringStatus(key).frame?.state.awayScore == 1 }
+            if env["BM330_TRANSFER"] == "1" {
+                let active = try await store.scoringStatus(key)
+                try await store.scoringWrite(key, "assign", ScheduleWrite(epoch: active.access.epoch, scorer: membership.memberID))
+                try await until {
+                    let access = try await store.scoringStatus(key).access
+                    return access.epoch > active.access.epoch && access.transfer == nil
+                        && access.role == "scorer" && access.hasCheckpoint == true
+                }
+                try await store.enterScheduledScore(key)
+                XCTAssertEqual(store.game.awayScore, 1)
+                XCTAssertEqual(store.battingLine(for: late).runs, 1)
+                XCTAssertTrue(store.recordPitch(.ball))
+                _ = try await store.synchronizeScheduledScore(key)
+                let current = try await store.scoringStatus(key)
+                XCTAssertEqual(current.frame?.state.balls, 1)
+                try await store.scoringWrite(key, "assign", ScheduleWrite(epoch: current.access.epoch,
+                                             scorer: partner, lineup: membership.memberID))
+                let transfer = try await store.scoringStatus(key)
+                try await releaseAndVerifyWriteLock(store, key, transfer)
+                try await until { try await store.scoringStatus(key).frame?.state.strikes == 1 }
+                let received = try await store.scoringStatus(key)
+                XCTAssertEqual(received.access.role, "lineup")
+                XCTAssertFalse(store.canRecordAction)
+                XCTAssertEqual(received.frame?.state.balls, 1)
+                XCTAssertEqual(received.frame?.state.awayScore, 1)
+                print("BM330_HANDOFF_OK lineup received, scored, returned, read-only B1 S1")
+            }
         } else {
             try await until {
                 await store.refreshTeamSchedules()
@@ -10646,6 +10902,35 @@ extension GameStoreTests {
             XCTAssertEqual(store.battingLine(for:late).runs,1)
             _ = try await store.synchronizeScheduledScore(key)
             XCTAssertEqual(store.game.awayScore,1)
+            if env["BM330_TRANSFER"] == "1" {
+                let events = try XCTUnwrap(store.game.scoringEvents)
+                let log = store.game.playLog
+                let operations = try XCTUnwrap(store.game.historyJournal?.operations)
+                XCTAssertFalse(operations.isEmpty)
+                try await until { try await store.scoringStatus(key).access.transfer != nil }
+                let transfer = try await store.scoringStatus(key)
+                try await releaseAndVerifyWriteLock(store, key, transfer)
+                try await until {
+                    let access = try await store.scoringStatus(key).access
+                    return access.epoch > transfer.access.epoch && access.transfer == nil
+                        && access.role == "scorer" && access.hasCheckpoint == true
+                }
+                try await store.enterScheduledScore(key)
+                XCTAssertEqual(Array(store.game.playLog.prefix(log.count)), log)
+                XCTAssertEqual(Array((store.game.scoringEvents ?? []).prefix(events.count)), events)
+                let journal = try XCTUnwrap(store.game.historyJournal?.operations)
+                XCTAssertEqual(Array(journal.prefix(operations.count)), operations)
+                XCTAssertEqual(journal.count, operations.count + 1)
+                XCTAssertEqual(store.game.awayScore, 1)
+                XCTAssertEqual(store.battingLine(for: late).runs, 1)
+                XCTAssertEqual(store.game.balls, 1)
+                XCTAssertTrue(store.recordPitch(.calledStrike))
+                _ = try await store.synchronizeScheduledScore(key)
+                let final = try await store.scoringStatus(key)
+                XCTAssertEqual(final.frame?.state.strikes, 1)
+                XCTAssertEqual(final.frame?.state.balls, 1)
+                print("BM330_HANDOFF_OK scorer returned, journal preserved B1 S1")
+            }
         }
     }
 }

@@ -371,9 +371,12 @@ internal class AppleGameContinuation private constructor(
             for (side in listOf("home", "away")) {
                 val initial = checkpoint.objectValue("${side}Team")
                 val current = state.objectValue("${side}Team")
-                require(initial - "players" == current - "players" &&
-                    initial.arrayValue("players").map { it.jsonObject - "primaryPosition" } ==
-                    current.arrayValue("players").map { it.jsonObject - "primaryPosition" }) { "来源含尚未支持的名单变化" }
+                val before = initial.arrayValue("players")
+                val after = current.arrayValue("players")
+                require(initial - "players" == current - "players" && before.size == after.size &&
+                    before.indices.all { samePlayerProfile(before[it].jsonObject, after[it].jsonObject) }) {
+                    "来源含尚未支持的名单变化"
+                }
             }
             fun checkLineup(key: String, home: Boolean) {
                 stored.optional(key)?.jsonArray?.let { assignments ->
@@ -400,6 +403,16 @@ internal class AppleGameContinuation private constructor(
             return checkpoint
         }
 
+        // Swift's Date uses a Double. The checkpoint and the enclosing JSON
+        // may spell the same opening timestamp with different decimal lengths.
+        private fun sameOpeningLog(checkpoint: JsonObject, saved: JsonObject): Boolean {
+            if (checkpoint - "timestamp" != saved - "timestamp") return false
+            fun bits(log: JsonObject) = log["timestamp"]?.jsonPrimitive?.takeUnless { it.isString }
+                ?.doubleOrNull?.takeIf { it.isFinite() }?.toBits()
+            val original = bits(checkpoint) ?: return false
+            return bits(saved) == original
+        }
+
         private fun verifyVisibleEvents(state: JsonObject, checkpoint: JsonObject, game: Game) {
             // Keep all commands (including the cancelled one) in the replay and
             // context checks. Only the event/log lists reflect the cancellation.
@@ -409,7 +422,10 @@ internal class AppleGameContinuation private constructor(
             require(operations.map { it.id("id") } == game.entries.map { it.id }) { "重放逐球顺序与判罚记录不一致" }
             val events = state.arrayValue("scoringEvents"); val logs = state.arrayValue("playLog")
             val prefixEvents = checkpoint.optional("scoringEvents")?.jsonArray ?: JsonArray(emptyList()); val prefixLogs = checkpoint.arrayValue("playLog")
-            require(events.take(prefixEvents.size) == prefixEvents.toList() && logs.take(prefixLogs.size) == prefixLogs.toList()) { "检查点事件或日志不一致" }
+            val sameLogs = logs.take(prefixLogs.size) == prefixLogs.toList() ||
+                (prefixEvents.isEmpty() && prefixLogs.size == 1 && logs.isNotEmpty() &&
+                    sameOpeningLog(prefixLogs.single().jsonObject, logs.first().jsonObject))
+            require(events.take(prefixEvents.size) == prefixEvents.toList() && sameLogs) { "检查点事件或日志不一致" }
             require(operations.flatMap { it.arrayValue("eventIDs").map(::uuid) } == events.drop(prefixEvents.size).map { it.jsonObject.id("id") } &&
                 operations.flatMap { it.arrayValue("logIDs").map(::uuid) } == logs.drop(prefixLogs.size).map { it.jsonObject.id("id") }) { "操作与事件／日志不是完整有序映射" }
             val eventsByID = events.associateBy { it.jsonObject.id("id") }
@@ -549,6 +565,17 @@ internal class AppleGameContinuation private constructor(
                 appearance.getValue("inning").jsonPrimitive.int == game.inning && appearance.getValue("isTop").jsonPrimitive.boolean == game.isTop &&
                 appearance.arrayValue("batterIDs").lastOrNull()?.let(::uuid) == game.batter.id) { "当前打席局次或打者不适合续记" }
         }
+        private fun samePlayerProfile(initial: JsonObject, current: JsonObject): Boolean {
+            val before = initial - "primaryPosition"
+            val after = current - "primaryPosition"
+            if (before == after) return true
+            // A Swift lineup save may add the exact text of a single numeric
+            // jersey to an older player. Compare only; never rewrite the source.
+            if ("jerseyNumbers" in before || after - "jerseyNumbers" != before) return false
+            val number = initial.arrayValue("numbers").singleOrNull()?.jsonPrimitive?.int ?: return false
+            return after["jerseyNumbers"] == JsonArray(listOf(JsonPrimitive(number.toString())))
+        }
+
         private fun checkPlayer(value: JsonObject) {
             value.only(setOf("id", "chineseName", "englishName", "numbers", "jerseyNumbers", "primaryPosition"))
             value.id("id"); value.string("chineseName"); value.string("englishName")

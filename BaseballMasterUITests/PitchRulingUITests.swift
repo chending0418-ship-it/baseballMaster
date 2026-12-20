@@ -155,3 +155,119 @@ extension PitchRulingUITests {
         base(1, occupied: true)
     }
 }
+
+extension PitchRulingUITests {
+    /// Runs on the regular home and scoring screens, with the regular on-disk
+    /// store. Only seed a game on the disposable simulator created by the runner.
+    func testLiveDeskWalkUndoRecoveryAndStrikeout() throws {
+        let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        try XCTSkipUnless(device.hasPrefix("BM-LiveDesk-"), "Run scripts/validation/kmp-apple-live.py on a fresh simulator")
+        let arguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                         "-appAppearance", device.hasPrefix("BM-LiveDesk-dark-") ? "dark" : "light", "--verify-live-scoring"]
+        app.launchArguments = arguments + ["--v30-match-fixture", "--v30-match-unstarted"]
+        app.launch()
+        let game = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "continue-game-")).firstMatch
+        XCTAssertTrue(game.waitForExistence(timeout: 12))
+        let gameID = game.identifier
+        game.tap()
+
+        let pitcher = app.descendants(matching: .any)["current-pitcher"].firstMatch
+        let batter = app.descendants(matching: .any)["current-batter"].firstMatch
+        func verify(_ count: Int, balls: Int, strikes: Int, outs: Int, bases: Set<Int>, runs: Int = 0) {
+            XCTAssertTrue(pitcher.exists || pitcher.waitForExistence(timeout: 6))
+            XCTAssertTrue(pitcher.label.contains("本场已投 \(count) 球"), pitcher.label)
+            for label in ["\(balls)坏球", "\(strikes)好球", "\(outs)出局"] {
+                let indicator = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+                XCTAssertTrue(indicator.exists || indicator.waitForExistence(timeout: 3), label)
+            }
+            for number in 1...3 {
+                let key = "base-\(number)-" + (bases.contains(number) ? "occupied" : "empty")
+                XCTAssertTrue(app.descendants(matching: .any)[key].firstMatch.exists, key)
+            }
+            let scoreboard = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["0", "1", "2", ":"]))
+            XCTAssertEqual((0...2).map { scoreboard.element(boundBy: $0).label }, [String(runs), ":", "0"])
+        }
+        func capture(_ name: String) {
+            // Let navigation transitions and the selected runner button settle.
+            if ["opening", "decision", "reopened"].contains(name) { Thread.sleep(forTimeInterval: 0.8) }
+            let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
+                                          uniformTypeIdentifier: "public.png")
+            attachment.name = "live-desk-" + name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        verify(0, balls: 0, strikes: 0, outs: 0, bases: [])
+        let firstBatter = batter.label
+        capture("opening")
+        app.activate()
+        press("pitch-坏球")
+        let opening = app.alerts["确认双方阵容并开赛？"]
+        if !opening.waitForExistence(timeout: 5) {
+            // A freshly booted simulator can lose the first touch to SpringBoard.
+            // Don't repeat a scoring action. Verify a pristine pre-game first,
+            // then open the starting-lineup confirmation via Play Ball instead.
+            XCTAssertFalse(app.alerts.firstMatch.exists)
+            verify(0, balls: 0, strikes: 0, outs: 0, bases: [])
+            press("start-game-clock")
+            XCTAssertTrue(opening.waitForExistence(timeout: 6))
+            opening.buttons["确认开赛"].tap()
+            press("pitch-坏球")
+        } else {
+            opening.buttons["确认开赛"].tap()
+        }
+        for action in ["看振", "挥空", "界外", "坏球", "坏球"] { press("pitch-" + action) }
+        verify(6, balls: 3, strikes: 2, outs: 0, bases: [])
+        capture("full-count")
+        press("pitch-坏球")
+        verify(7, balls: 0, strikes: 0, outs: 0, bases: [1])
+        XCTAssertNotEqual(firstBatter, batter.label)
+        capture("first-walk")
+
+        for _ in 0..<2 {
+            press("open-special-events")
+            press("special-ibb")
+        }
+        for action in ["看振", "坏球", "坏球", "坏球"] { press("pitch-" + action) }
+        verify(11, balls: 3, strikes: 1, outs: 0, bases: [1, 2, 3])
+        let cleanup = batter.label
+        capture("loaded")
+        press("pitch-坏球")
+        verify(12, balls: 0, strikes: 0, outs: 0, bases: [1, 2, 3], runs: 1)
+        let nextBatter = batter.label
+        XCTAssertNotEqual(cleanup, nextBatter)
+        capture("walk")
+        press("undo-last-play")
+        verify(11, balls: 3, strikes: 1, outs: 0, bases: [1, 2, 3])
+        XCTAssertEqual(batter.label, cleanup)
+        capture("undo")
+        press("redo-last-play")
+        verify(12, balls: 0, strikes: 0, outs: 0, bases: [1, 2, 3], runs: 1)
+        XCTAssertEqual(batter.label, nextBatter)
+        capture("redo")
+        press("undo-last-play")
+        verify(11, balls: 3, strikes: 1, outs: 0, bases: [1, 2, 3])
+        press("open-special-events")
+        press("special-fourth-ball")
+        press("runner-base-二垒")
+        choose("暴投 WP")
+        press("runner-destination-得分")
+        capture("decision")
+        press("confirm-runners")
+        verify(12, balls: 0, strikes: 0, outs: 0, bases: [1, 2], runs: 2)
+        capture("wild")
+        let batterAfterWalk = batter.label
+
+        app.terminate()
+        app.launchArguments = arguments
+        app.launch()
+        press(gameID)
+        verify(12, balls: 0, strikes: 0, outs: 0, bases: [1, 2], runs: 2)
+        XCTAssertEqual(batter.label, batterAfterWalk)
+        capture("reopened")
+        for _ in 0..<3 { press("pitch-看振") }
+        verify(15, balls: 0, strikes: 0, outs: 1, bases: [1, 2], runs: 2)
+        XCTAssertNotEqual(batter.label, batterAfterWalk)
+        capture("strikeout")
+    }
+}

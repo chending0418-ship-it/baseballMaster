@@ -251,6 +251,15 @@ extension GameState {
     }
 }
 
+// Avoid materializing an array of (old, new) event pairs for every pitch.
+// A cancellation may replace the tail, so the prefix still needs an ID check.
+private func commonHistoryPrefix<T: Identifiable>(_ old: [T], _ new: [T]) -> Int {
+    let end = min(old.count, new.count)
+    var index = 0
+    while index < end && old[index].id == new[index].id { index += 1 }
+    return index
+}
+
 @MainActor
 extension GameStore {
     func recordHistoryCommand(_ command: HistoryCommand) {
@@ -261,7 +270,7 @@ extension GameStore {
         guard !isHistoryReplay, !historySuppressCapture else { return }
         let originals = original.scoringEvents ?? []
         let updated = game.scoringEvents ?? []
-        let oldCount = zip(originals, updated).prefix { $0.id == $1.id }.count
+        let oldCount = commonHistoryPrefix(originals, updated)
         let events = Array(updated.dropFirst(oldCount))
         guard !events.isEmpty || historyPendingCommand != nil else { return }
         do {
@@ -313,6 +322,27 @@ extension GameStore {
         return worker
     }
 
+    // Old corrections updated the context but could leave an unchanged lineup
+    // referring to the pitcher who occupied that slot before the correction.
+    // Only an audited copy of this exact command can establish that intent.
+    private func lineupSource(for operation: HistoryOperation, aliases: [UUID: UUID]) -> HistoryContext {
+        guard case .lineup(let lineup) = operation.command, let old = lineup.pitcherID,
+              let replacement = aliases[old], replacement != old,
+              lineup.fieldingIDs.contains(old), !operation.acceptsNewContext else { return operation.context }
+        let fielders = lineup.isHome ? operation.context.homeFielders : operation.context.awayFielders
+        guard !fielders.contains(old), fielders.contains(replacement) else { return operation.context }
+        for revision in (game.correctionRevisions ?? []).reversed() {
+            let originals = revision.previousJournal.operations.filter { $0.id == operation.id }
+            guard revision.appliedOperationIDs.contains(operation.id), originals.count == 1, let source = originals.first,
+                  source.command == operation.command, source.timestamp == operation.timestamp else { break }
+            let original = lineup.isHome ? source.context.homeFielders : source.context.awayFielders
+            if original.contains(old), !original.contains(replacement), source.context.positions[old] == .pitcher {
+                return source.context
+            }
+        }
+        return operation.context
+    }
+
     func previewCorrection(_ draft: HistoryCorrectionDraft, captureStates: Bool = true) -> HistoryCorrectionPreview {
         var output = HistoryCorrectionPreview(game: game, journal: draft.journal, statesBefore: [:], changes: [])
         guard let stored = correctionStoredGame, stored.id == draft.gameID, (stored.revision ?? 0) == draft.baseRevision else {
@@ -325,11 +355,13 @@ extension GameStore {
                 if draft.addedPlayersHome[player.id] == true { initial.homeTeam.players.append(player) }
                 else { initial.awayTeam.players.append(player) }
             }
+            let originals = game.historyJournal?.operations ?? []
+            let originalIndices = Dictionary(originals.indices.map { (originals[$0].id, $0) },
+                                             uniquingKeysWith: { first, _ in first })
             if let original = game.historyJournal {
                 let newIDs = Set(draft.journal.operations.map(\.id))
                 for removed in original.operations where !newIDs.contains(removed.id) { output.changes.append("删除误录：\(removed.location) · \(removed.title)") }
-                let oldIDs = Set(original.operations.map(\.id))
-                if original.operations.map(\.id).filter(newIDs.contains) != draft.journal.operations.map(\.id).filter(oldIDs.contains) { output.changes.append("已调整事件先后顺序；以下局面按新顺序逐条校验") }
+                if original.operations.map(\.id).filter(newIDs.contains) != draft.journal.operations.map(\.id).filter({ originalIndices[$0] != nil }) { output.changes.append("已调整事件先后顺序；以下局面按新顺序逐条校验") }
             }
             let worker = historyWorker(stored, state: initial)
             var aliases: [UUID: UUID] = [:]
@@ -350,30 +382,34 @@ extension GameStore {
                     let originalEvents = before.scoringEvents ?? []
                     worker.historyReplayDate = op.timestamp
                     worker.actionErrorMessage = nil
-                    try worker.executeHistoryCommand(op.command, context: op.context, aliases: &aliases, observation: op.battedBall,
-                                                     followUps: op.followUps ?? [], runnerPitch: op.runnerPitch, playRuling: op.playRuling, earnedRunVersion: op.earnedRunVersion)
+                    let source = lineupSource(for: op, aliases: aliases)
+                    let applied = try worker.executeHistoryCommand(op.command, context: source, aliases: &aliases,
+                        observation: op.battedBall, followUps: op.followUps ?? [], runnerPitch: op.runnerPitch,
+                        playRuling: op.playRuling, earnedRunVersion: op.earnedRunVersion)
                     if let error = worker.actionErrorMessage { throw HistoryCorrectionError.invalid(error) }
-                    let eventOffset = zip(originalEvents, worker.game.scoringEvents ?? []).prefix { $0.id == $1.id }.count
-                    let logOffset = zip(before.playLog, worker.game.playLog).prefix { $0.id == $1.id }.count
+                    let eventOffset = commonHistoryPrefix(originalEvents, worker.game.scoringEvents ?? [])
+                    let logOffset = commonHistoryPrefix(before.playLog, worker.game.playLog)
                     try worker.applyHistoryErrors(op.errors, context: op.context, aliases: aliases, fieldingState: before)
                     try worker.applyHistoryStatistics(op, before: before)
                     worker.preserveHistoryIdentities(op, eventOffset: eventOffset, logOffset: logOffset, previousAppearance: before.currentPlateAppearanceID)
                     if eventOffset < (worker.game.scoringEvents?.count ?? 0), let title = worker.game.scoringEvents?.last?.title { output.journal.operations[index].title = title }
                     output.journal.operations[index].correctedAt = op.correctedAt
+                    // Keep a relative lineup edit and its input in the same coordinate system.
+                    output.journal.operations[index].command = applied
                     output.journal.operations[index].context = HistoryContext(before)
                     if op.playRuling != nil || op.earnedRunVersion == 1 {
-                        let recorded = worker.game.scoringEvents?.dropFirst(eventOffset).compactMap(\.playRuling).first
+                        let recorded = worker.game.scoringEvents?.dropFirst(eventOffset).first(where: { $0.playRuling != nil })?.playRuling
                         guard op.playRuling == nil || recorded != nil else { throw HistoryCorrectionError.invalid("补充判定无法还原，请重新核对。") }
                         output.journal.operations[index].playRuling = recorded
                     }
                     if op.battedBall != nil {
                         output.journal.operations[index].battedBall = worker.game.scoringEvents?.dropFirst(eventOffset).first(where: { $0.category == .battedBall })?.battedBall
                     }
-                    output.journal.operations[index].eventIDs = Array((worker.game.scoringEvents ?? []).dropFirst(eventOffset)).map(\.id)
-                    output.journal.operations[index].logIDs = Array(worker.game.playLog.dropFirst(logOffset)).map(\.id)
+                    output.journal.operations[index].eventIDs = (worker.game.scoringEvents ?? []).dropFirst(eventOffset).map(\.id)
+                    output.journal.operations[index].logIDs = worker.game.playLog.dropFirst(logOffset).map(\.id)
                     output.journal.operations[index].nextAppearanceID = worker.game.currentPlateAppearanceID
                     output.journal.operations[index].acceptsNewContext = false
-                    let originalOperation = game.historyJournal?.operations.first { $0.id == op.id }
+                    let originalOperation = originalIndices[op.id].map { originals[$0] }
                     let directlyChanged = originalOperation.map { $0.command != op.command || $0.followUps != op.followUps || $0.runnerPitch != op.runnerPitch || $0.playRuling != op.playRuling || $0.errors != op.errors || $0.statisticsRuling != op.statisticsRuling || $0.battedBall != op.battedBall || op.acceptsNewContext } ?? (op.edited || op.inserted)
                     if directlyChanged { output.changes.append("\(op.location) · \(op.command.title)\(op.inserted ? "（补录）" : "（更正）")") }
                 } catch {
@@ -425,11 +461,14 @@ extension GameStore {
         guard canEditCurrentMatch else { actionErrorMessage = "当前设备没有记分权，请先完成交接。"; return false }
         let cleanReason = draft.reason.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanReason.isEmpty else { actionErrorMessage = "请填写更正原因。"; return false }
-        let preview = previewCorrection(draft)
+        let preview = previewCorrection(draft, captureStates: false)
         guard preview.canSave else { actionErrorMessage = preview.conflict; return false }
         guard let previous = try? makeCorrectionDraft() else { return false }
         let sameCheckpoint = (try? JSONDecoder().decode(GameState.self, from: previous.journal.checkpoint)) == (try? JSONDecoder().decode(GameState.self, from: preview.journal.checkpoint))
-        guard previous.journal.operations != preview.journal.operations || !sameCheckpoint else { actionErrorMessage = "尚未修改记录。"; return false }
+        guard !sameCheckpoint || (previous.journal.operations != draft.journal.operations &&
+                                  previous.journal.operations != preview.journal.operations) else {
+            actionErrorMessage = "尚未修改记录。"; return false
+        }
         beginAtomicAction()
         historySuppressCapture = true
         actionErrorMessage = nil
@@ -512,9 +551,11 @@ extension GameStore {
 
 @MainActor
 extension GameStore {
+    @discardableResult
     func executeHistoryCommand(_ command: HistoryCommand, context: HistoryContext, aliases: inout [UUID: UUID], observation: BattedBallObservation? = nil,
                                followUps: [PlayAction] = [], runnerPitch: PitchAction? = nil, playRuling: PlayRuling? = nil,
-                               earnedRunVersion: Int? = nil) throws {
+                               earnedRunVersion: Int? = nil) throws -> HistoryCommand {
+        var applied = command
         historyEarnedRunVersion = earnedRunVersion
         defer { historyEarnedRunVersion = nil }
         if playRuling?.supports(command) == false {
@@ -621,9 +662,14 @@ extension GameStore {
         case .lineup(let value):
             var draft = lineupDraft(forHomeTeam: value.isHome)
             let sourceOrder = value.isHome ? context.homeOrder : context.awayOrder
+            let sourceFielders = value.isHome ? context.homeFielders : context.awayFielders
             let actualOrder = draft.battingOrderIDs
+            let actualFielders = draft.fieldingIDs
             func map(_ id: UUID) -> UUID {
                 if let slot = sourceOrder.firstIndex(of: id), actualOrder.indices.contains(slot) { return actualOrder[slot] }
+                // A pitcher with a DH has no batting slot. An explicit return to
+                // the field takes precedence over an earlier substitution.
+                if sourceFielders.contains(id), !actualFielders.contains(id) { return resolve(id) }
                 return id // An explicit incoming/re-entering player must retain their own identity.
             }
             // Newly registered substitutes must exist before replay resolves a replacement or runner.
@@ -654,6 +700,7 @@ extension GameStore {
             draft.automaticRunnerIDs = value.automaticIDs?.map(resolve)
             draft.changes = value.changes
             result = saveLineup(draft)
+            applied = .lineup(HistoryLineup(draft))
         case .violation(let violation, let moves):
             result = recordViolation(violation, decisions: try decisions(moves))
         case .adjudication(let violation, var ruling):
@@ -712,9 +759,10 @@ extension GameStore {
             game = restored
         }
         guard result else { throw HistoryCorrectionError.invalid(actionErrorMessage ?? "该操作与当时局面冲突，请核对。") }
-        if case .clock = command { return }
-        if case .unavailable = command { return }
+        if case .clock = command { return applied }
+        if case .unavailable = command { return applied }
         guard game != before else { throw HistoryCorrectionError.invalid("操作未生效，请核对球员、守位及比赛阶段。") }
+        return applied
     }
 
     func applyHistoryStatistics(_ op: HistoryOperation, before original: GameState) throws {

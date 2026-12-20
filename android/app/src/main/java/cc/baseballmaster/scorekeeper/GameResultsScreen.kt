@@ -74,7 +74,7 @@ private fun ResultSummary(game: Game, category: String, selectCategory: (String)
             Text("比赛时间：${formatMatchDate(it, game.playedTimeZoneID)}", Modifier.testTag("result-game-date"),
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!game.isObservation) CardBlock {
+        if (!game.practice && !game.isObservation) CardBlock {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("保存于本机", Modifier.weight(1f), fontSize = 13.sp)
                 Text(game.postgameSharingChoice?.teamName?.let { "$it · 尚未上传" } ?: "仅本机",

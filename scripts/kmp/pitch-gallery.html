@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>逐球记分实测 · 棒球比赛记录大师</title>
+<style>
+:root{color-scheme:light;--ink:#102c3d;--green:#14654e;--muted:#506b72;--line:#d3deda;--canvas:#f4f7f5;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:var(--canvas);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0}main{margin:auto;width:min(1450px,94vw);padding:18px 0 36px}button,a{font:inherit;color:inherit}button{border:none;background:none;cursor:pointer;padding:0}a{text-decoration:none}button:focus-visible,a:focus-visible{outline:3px solid #349b7c;outline-offset:4px}header,.line,nav,footer,.identity,.links{display:flex;align-items:center;gap:13px}header,.line,footer{justify-content:space-between}
+.identity{font-weight:650;letter-spacing:.02em;gap:10px}.identity svg{height:30px;width:30px}header{border-bottom:1px solid var(--line);padding-bottom:13px;color:var(--green)}
+.edition,aside,footer,.resolution{font-size:13px;color:var(--muted)}.edition,.resolution{font-variant-numeric:tabular-nums;letter-spacing:.015em}.edition{display:flex;align-items:center;gap:18px}
+nav{gap:4px;flex-wrap:wrap;padding:16px 0 0;white-space:nowrap}
+nav button{border-radius:8px;font-size:15px;padding:8px 12px;line-height:22px;font-weight:530}
+nav button:hover{background:#e1ede6}nav [aria-pressed=true],nav [aria-pressed=true]:hover{background:var(--green);color:#fff}
+
+
+
+.line{margin:18px 0 8px;align-items:baseline}h1{font-size:clamp(23px,2.1vw,33px);line-height:1.3;margin:0;font-weight:720;letter-spacing:.01em}
+#note{font-size:15px;color:var(--muted);line-height:1.6;margin:0}
+section{display:flex;justify-content:center;align-items:flex-start;gap:clamp(12px,2.6vw,42px)}figure{margin:0;flex:0 1 auto;min-width:0}figcaption{padding:10px 0 12px;font-size:16px;font-weight:650;display:flex;align-items:center;justify-content:space-between;line-height:1.25;gap:6px}
+.resolution{font-weight:450;font-size:12px}.shot{display:block;width:100%;border-radius:8px;overflow:hidden;background:white;box-shadow:0 1px 3px #0d342717,0 8px 25px #0d34270e;outline:1px solid #122d2512;cursor:zoom-in}
+.shot img{display:block;width:100%;height:100%;object-fit:contain}
+footer{margin-top:20px;border-top:1px solid var(--line);padding-top:15px;line-height:1.5}
+dialog{padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#0d2327f2;border:0}dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#102632}
+.links{padding:14px clamp(14px,3vw,50px);color:#fff;font-size:15px;justify-content:space-between}.links span{flex:1}.links button,.links a{padding:7px 9px;background:#ffffff15;border-radius:7px}#canvas{flex:1;min-height:0;overflow:auto;display:flex}#actual{margin:auto;display:block;height:auto;max-height:100%;max-width:100%;cursor:zoom-in}#actual.zoom{max-width:none;max-height:none;cursor:zoom-out;flex-shrink:0}
+@media(max-width:900px){.resolution{display:none}.line{display:block}#note{margin-top:6px}figcaption{font-size:14px}nav button{padding:7px 11px}header{gap:8px}.edition{font-size:12px}section{gap:12px}}
+@media(max-width:650px){main{width:90vw}.edition{display:none}section{flex-direction:column;gap:22px}figure{width:100%!important}.shot{height:auto!important}figcaption{font-size:16px}.resolution{display:inline}h1{font-size:24px}#note{font-size:14px}footer{display:block}.links{font-size:13px;gap:5px}.links span{max-width:47%}nav{padding:10px 0}nav button{font-size:13px;padding:5px 9px}nav button:last-child[data-compare]{margin-left:0}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="identity"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 2 38 20 20 38 2 20Z" fill="#16644f"/><path d="m20 10 10 10-10 10-10-10Z" stroke="#fff" stroke-width="1.6"/><path d="M16 27h8v4l-4 3-4-3Z" fill="#fff"/><circle fill="#fff" cx="20" cy="10" r="2.4"/><circle fill="#fff" cx="30" cy="20" r="2.4"/><circle fill="#fff" cx="10" cy="20" r="2.4"/></svg>棒球比赛记录大师</div>
+<div class="edition"><span>iOS 3.3.0</span><span>Android 1.0.0</span><span>共用记分引擎 · 离线验证</span></div></header>
+<nav aria-label="切换场景"></nav>
+<div class="line"><h1></h1><p id="note"></p>
+</div>
+<section id="shots" aria-live="polite"></section>
+<footer><span id="count"></span><span>点按截图查看原图　·　使用左右方向键切换场景</span></footer>
+</main>
+<dialog id="viewer"><div class="links"><span></span><a download>保存原图</a><button id="zoom">原始尺寸</button><button id="close">关闭</button></div><div id="canvas"><img id="actual"></div></dialog>
+<script type="application/json" id="evidence">__GALLERY_JSON__</script>
+<script>
+const all = JSON.parse(document.querySelector('#evidence').textContent)
+const devices={phone:"iPhone",pad:"iPad",android:"Android"}
+const scenes=[
+['ready','记分台','满垒，三坏一好','北岸落后 1 分。点「坏球」后，确认有没有跑者额外推进。'],
+['decision','第四坏球','二垒跑者也回本垒了吗？','仅强迫推进得 1 分。若二垒跑者也回到本垒，再区分暴投或捕逸。'],
+['wild','暴投','一球得 2 分，打者记 1 打点','三垒跑者因保送得分，二垒跑者趁暴投回本垒。北岸 3 比 2 反超。'],
+['review','改判预览','改判之前看清比分变化','由暴投改成普通保送，将少记 1 分，保留 1 打点。此时仍可取消。'],
+['corrected','改判后','回到 2 比 2，仍然满垒','保送保留，暴投取消。投球数仍是 1，第 5 棒打击。'],
+['undo','撤销改判','恢复暴投，北岸再度领先','Android 的撤销操作。重做后回到 2 比 2。'],
+['next','再记一球','下一球是未挥棒的好球','撤销、重做改判后再记 1 个好球，打者、比分和垒位保持正确。'],
+['timing','第三出局','谁在第三出局前回到了本垒？','一垒跑者冲三垒被触杀。三垒跑者先到，二垒跑者晚到，只计 1 分。'],
+['timing-result','换边','第三出局，进入五局下半','Android 实测。北岸 3 比 2 领先，清空垒包和出局数。'],
+['walkoff','再见安打','致胜分已计入，等待确认终场','六局下半，平分时二、三垒有人。一垒安打让海鹰以 4 比 3 领先。'],
+['final','终场','确认结束，保留最后一球','比分定为北岸 3 比 4 海鹰。需要更正时可以重新开启。'],
+['reopened','重新开启','恢复原有局面，继续下一球','重新开启比赛后，保留已记得分、球数和垒位。']
+].filter(s=>all.some(i=>i.scene===s[0]))
+const $=selector=>document.querySelector(selector)
+const viewer=$('#viewer'), picture=$('#actual'), shots=$('#shots')
+
+const available=all.length
+let current=0
+function jump(){
+ const scene=location.hash.slice(1)
+ show(Math.max(0,scenes.findIndex(s=>s[0]===scene)))
+}
+function rememberScene(){
+ history.replaceState(null,'','#'+scenes[current][0])
+}
+window.addEventListener('hashchange',jump)
+function scale(real){
+ picture.classList.toggle('zoom',real);$('#zoom').textContent=real?'适应窗口':'原始尺寸'
+}
+function openShot(item){
+ picture.src=item.src;picture.alt=devices[item.device]+scenes[current][1];scale(false)
+ $('.links span').textContent=devices[item.device]+' · '+scenes[current][1]
+ $('.links a').href=item.src;$('.links a').download=item.file;viewer.showModal()
+}
+$('#close').onclick=()=>viewer.close();picture.onclick=$('#zoom').onclick=()=>scale(!picture.classList.contains('zoom'))
+function resize(){
+ const images=[...shots.querySelectorAll('img')]
+ if(!images.length)return
+ const width=shots.clientWidth-parseFloat(getComputedStyle(shots).gap)*(images.length-1)
+ const height=Math.floor(Math.min(width/images.reduce((s,i)=>s+Number(i.dataset.ratio),0),Math.max(510,innerHeight-shots.offsetTop-111),1050))
+ for(const img of images){img.closest('figure').style.width=Math.floor(height*Number(img.dataset.ratio))+'px';img.parentElement.style.height=height+'px'}
+}
+function show(n){
+ current=(n+scenes.length)%scenes.length;const [key,label,title,note]=scenes[current]
+ document.querySelectorAll('nav button').forEach((btn,i)=>btn.setAttribute('aria-pressed',i===current))
+ $('h1').textContent=title;$('#note').textContent=note;shots.replaceChildren()
+ const selected=all.filter(i=>i.scene===key)
+ for(const i of selected){
+   const box=document.createElement('figure'), image=document.createElement('img')
+   const caption=devices[i.device]
+   box.innerHTML='<figcaption>'+caption+'<span class="resolution">'+i.width+' × '+i.height+'</span></figcaption><button class="shot"></button>'
+   image.src=i.src;image.alt=caption+' · '+label;image.dataset.ratio=i.width/i.height
+   const button=box.querySelector('.shot');button.setAttribute('aria-label','放大 '+image.alt);button.append(image);button.onclick=()=>openShot(i);shots.append(box)
+ }
+ $('#count').textContent='本轮 '+available+' 张原生截图'+'　·　模拟器实测　·　合成比赛'
+ resize()
+}
+scenes.forEach((s,n)=>{const b=document.createElement('button');b.textContent=s[1];b.onclick=()=>{show(n);rememberScene()};$('nav').append(b)})
+window.addEventListener('resize',resize)
+window.addEventListener('keydown',e=>{if(viewer.open)return;if(e.key==='ArrowLeft')show(current-1);if(e.key==='ArrowRight')show(current+1);if(e.key==='ArrowLeft'||e.key==='ArrowRight'){rememberScene();if(document.activeElement.closest('nav'))$('nav button[aria-pressed=true]').focus()}})
+jump()
+</script>
+</body>
+</html>

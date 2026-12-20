@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Verify the production statistics tab on disposable simulators using the standard Debug scheme.
+
+python3 scripts/validation/kmp-apple-statistics-live.py
+python3 scripts/validation/kmp-apple-statistics-live.py --model iphone
+python3 scripts/validation/kmp-apple-statistics-live.py --model ipad --reuse-build
+python3 scripts/validation/kmp-apple-statistics-live.py --filter-only
+
+Only a successful run publishes original, unmodified XCTest attachments under screens/.
+The separate runs/ folders preserve all earlier results and build logs.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "output/validation/3.3.0/statistics-live"
+DERIVED = OUT / "DerivedDataUI"
+MODELS = {"iphone": "iPhone-17-Pro-Max", "ipad": "iPad-Pro-11-inch-M5-12GB"}
+TEST = "-only-testing:BaseballMasterUITests/StatisticsScreens"
+LEGACY = "-only-testing:BaseballMasterUITests/BaseballMasterUITests/testV22TeamGameSelectionEmptyRestoreAndPlayerScope"
+FILTER_SCENES = {"home-list", "home-all", "home-choice"}
+SCENES = {
+    "overview", "tournament", "teams", "cup", "analysis", "pdf", "player", "filter", "date",
+    "empty", "all-games", "create", "transfer", "reopened", "delete", "retained",
+} | FILTER_SCENES
+
+
+def run(command, log):
+    print(log, flush=True)
+    with log.open("w") as stream:
+        process = subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
+    text = log.read_text(errors="replace")
+    if process.returncode:
+        raise RuntimeError(text[-3000:])
+    return text
+
+
+def build(out, reuse):
+    products = DERIVED / "Build/Products"
+    if not reuse:
+        run(["xcodebuild", "-project", ROOT / "BaseballMaster.xcodeproj", "-scheme", "BaseballMaster",
+             "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
+             "-derivedDataPath", DERIVED, "-parallel-testing-enabled", "NO", "-jobs", "2",
+             "ARCHS=arm64", "COMPILER_INDEX_STORE_ENABLE=NO", TEST, LEGACY, "build-for-testing"], out / "build.log")
+    manifest, = products.glob("BaseballMaster_iphonesimulator*-arm64.xctestrun")
+    app = products / "Debug-iphonesimulator/BaseballMaster.app"
+    binary = (app / "BaseballMaster.debug.dylib").read_bytes()
+    for marker in (b"ScoringKitLiveScoring", b"ScoringKitSeasonEngine", b"ScoringKitPreparedSeason"):
+        if marker not in binary:
+            raise RuntimeError(f"Missing {marker} in the app binary")
+    fixture, = products.glob("Debug-iphonesimulator/*.app/PlugIns/BaseballMasterUITests.xctest/season.json")
+    if fixture.read_bytes() != (ROOT / "contracts/statistics-c/season.json").read_bytes():
+        raise RuntimeError("The UI test target was built with a different fixture")
+    return manifest, {
+        "appSha256": hashlib.sha256(binary).hexdigest(),
+        "fixtureSha256": hashlib.sha256(fixture.read_bytes()).hexdigest(),
+    }
+
+
+def export(bundle, expected):
+    dest = bundle.with_suffix(".attachments")
+    subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle, "--output-path", dest],
+                   stdout=subprocess.DEVNULL, check=True)
+    found = {}
+    for case in json.loads((dest / "manifest.json").read_text()):
+        for item in case["attachments"]:
+            match = re.search(r"stats-live-([a-z-]+)", item["suggestedHumanReadableName"])
+            if not match:
+                continue
+            key = match[1]
+            png = dest / item["exportedFileName"]
+            blob = png.read_bytes()
+            if key in found or not blob.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise RuntimeError(f"Duplicate or invalid screenshot {key} in {bundle}")
+            found[key] = {
+                "attachment": str(png.relative_to(OUT)),
+                "pixels": struct.unpack(">II", blob[16:24]),
+                "sha256": hashlib.sha256(blob).hexdigest(),
+            }
+    if set(found) != expected:
+        raise RuntimeError(f"Missing/unexpected screenshots {set(found) ^ expected} in {bundle}")
+    return found
+
+
+def simulate(model, manifest, digest, out, runtime, filter_only):
+    name = f"BM-LiveStats-{model}-{uuid4().hex[:10]}"
+    device = subprocess.check_output(["xcrun", "simctl", "create", name,
+                                      "com.apple.CoreSimulator.SimDeviceType." + MODELS[model],
+                                      "com.apple.CoreSimulator.SimRuntime.iOS-" + runtime.replace(".", "-")],
+                                     text=True).strip()
+    bundle = out / f"{model}.xcresult"
+    try:
+        run(["xcrun", "simctl", "bootstatus", device, "-b"], out / f"{model}-boot.log")
+        subprocess.run(["xcrun", "simctl", "status_bar", device, "override", "--time", "9:41",
+                        "--batteryState", "charged", "--batteryLevel", "100"], check=True)
+        selection = TEST + "/testAllGamesSelectionAndAccessibility" if filter_only else TEST
+        run(["xcodebuild", "test-without-building", "-xctestrun", manifest,
+             "-destination", "platform=iOS Simulator,id=" + device, "-parallel-testing-enabled", "NO",
+             "-resultBundlePath", bundle, selection, LEGACY], out / f"{model}.log")
+    finally:
+        subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
+        subprocess.run(["xcrun", "simctl", "delete", device], check=True)
+    result = json.loads(subprocess.check_output(
+        ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", bundle]))
+    expected_tests = 2 if filter_only else 3
+    if result["result"] != "Passed" or result["passedTests"] != expected_tests or result["totalTestCount"] != expected_tests:
+        raise RuntimeError("Incomplete UI test: " + str(bundle))
+    shots = export(bundle, FILTER_SCENES if filter_only else SCENES)
+    summary = {**digest, "model": MODELS[model], "runtime": runtime, "result": result,
+               "xcresult": str(bundle.relative_to(OUT)), "screens": shots}
+    screens = OUT / "screens"
+    screens.mkdir(exist_ok=True)
+    for key, item in shots.items():
+        shutil.copyfile(OUT / item["attachment"], screens / f"{model}-{key}.png")
+    report = model + ("-filter" if filter_only else "") + ".json"
+    for directory in (out, OUT):
+        (directory / report).write_text(json.dumps(summary, indent=2) + "\n")
+    print(f"{model} passed, {len(shots)} original screenshots in {screens}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--model", choices=MODELS)
+    parser.add_argument("--runtime", default="26.2")
+    parser.add_argument("--filter-only", action="store_true", help="Only check the match list and existing team/player filter")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--build-only", action="store_true")
+    mode.add_argument("--reuse-build", action="store_true", help="Reuse this script's last UI build")
+    args = parser.parse_args()
+    out = OUT / "runs" / uuid4().hex[:10]
+    out.mkdir(parents=True)
+    manifest, digest = build(out, args.reuse_build)
+    if not args.build_only:
+        for model in ([args.model] if args.model else MODELS):
+            simulate(model, manifest, digest, out, args.runtime, args.filter_only)
+
+
+if __name__ == "__main__":
+    main()

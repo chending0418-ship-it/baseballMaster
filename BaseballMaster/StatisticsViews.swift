@@ -4,62 +4,75 @@ struct StatsOverviewView: View {
     @EnvironmentObject private var store: GameStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var searchFocused: Bool
-    @State private var selectedTeamID: UUID?
-    @State private var selectedSeasonID = ""
+    private let initialTeamID: UUID?
+    private enum Page: Identifiable, Hashable {
+        case filter, cups, links, analysis, player(String)
+        var id: Self { self }
+    }
+    @State private var page: Page?
+    @State private var analysis: GameAnalysisSource?
     @State private var category = StatisticsCategory.batting
     @State private var metric = StatisticsMetric.average
     @State private var ascending = false
     @State private var query = ""
     @State private var recordsOnly = true
-    @State private var modeFilter: GameMode?
-    @State private var selectedGameIDs: Set<UUID>?
-    @State private var showGameFilter = false
-    @State private var analysis: GameAnalysisSource?
     @ScaledMetric(relativeTo: .body) private var metricWidth = 92
 
-    init(initialTeamID: UUID? = nil) { _selectedTeamID = State(initialValue: initialTeamID) }
-
-    private func team(in teams: [Team]) -> Team? {
-        let currentID = store.currentTeam?.id
-        let localID = currentID.map(store.localStatisticsScope)
-        let preferredID = selectedTeamID ?? (teams.contains { $0.id == localID } ? localID : currentID)
-        return teams.first { $0.id == preferredID } ?? teams.first
-    }
-    private func seasonID(in seasons: [Season]) -> String {
-        seasons.contains(where: { $0.id == selectedSeasonID }) ? selectedSeasonID : MatchYear.current
-    }
+    init(initialTeamID: UUID? = nil) { self.initialTeamID = initialTeamID }
 
     var body: some View {
-        let teams = store.statisticsTeams
-        let seasons = store.statisticsSeasons
-        let team = team(in: teams)
-        let seasonID = seasonID(in: seasons)
-        let overview = team.map {
-            store.statisticsOverview(for: $0, seasonID: seasonID, mode: modeFilter, selectedIDs: selectedGameIDs)
+        SeasonHub(initialTeamID: initialTeamID, access: store.teamSharing, invalidate: {
+            page = nil
+            analysis = nil
+        }) { scope, save in
+            statistics(scope, save: save)
         }
-        let eligibleGames = overview?.eligibleGames ?? []
-        let eligibleIDs = overview?.eligibleIDs ?? []
-        let effectiveGameIDs = overview?.selectedIDs
-        let playerGameIDs = effectiveGameIDs ?? eligibleIDs
+        .navigationTitle("统计")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 
-        ScrollView {
+    private func statistics(_ scope: SeasonScope, save: @escaping (SeasonBook, SeasonQuery) -> Void) -> some View {
+        let team = scope.team
+        let summary = scope.summary
+        let seasonID = scope.query.year ?? MatchYear.current
+        let modeFilter = scope.query.mode == "baseball" ? GameMode.standard : scope.query.mode.flatMap(GameMode.init(rawValue:))
+        let selectedGameIDs = scope.query.selected
+        let playerGameIDs = scope.gameIDs
+        let traditional = scope.annual && scope.book.playerLinks.isEmpty && scope.book.teamLinks.isEmpty
+            && summary.games.allSatisfy { !$0.isObservation && ($0.sharedTeamID ?? $0.ourTeamID) == team?.id }
+        let apply: (SeasonBook, SeasonQuery) -> Void = { book, next in
+            page = nil
+            save(book, next)
+        }
+        return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if let team, let summary = overview?.summary {
-                    scopeSelection(team: team, teams: teams, seasonID: seasonID, seasons: seasons,
-                                   selectedCount: playerGameIDs.count, eligibleCount: eligibleGames.count)
-                    GameModeFilter(selection: $modeFilter)
+                if let team {
+                    scopeSelection(scope, save: save)
+                    GameModeFilter(selection: Binding(get: { modeFilter }, set: { mode in
+                        var next = scope.query
+                        next.mode = mode == .standard ? "baseball" : mode?.rawValue
+                        save(scope.book, next)
+                    }))
+                    if let count = scope.result.conflictingSources, count > 0 {
+                        Text("比赛库中有 \(count) 场的本机与共享记录不一致，暂未计入。其他比赛照常统计。")
+                            .font(.footnote).foregroundStyle(BMTheme.secondaryText)
+                    }
                     teamSummary(summary)
                     if !summary.games.isEmpty {
-                        let filtered = effectiveGameIDs != nil || modeFilter != nil
+                        let filtered = !scope.annual || selectedGameIDs != nil || modeFilter != nil
                         Button {
-                            analysis = GameAnalysisSource(summary: summary, teamName: team.name, year: seasonID, filtered: filtered)
+                            if traditional {
+                                analysis = GameAnalysisSource(summary: summary, teamName: team.name, year: seasonID, filtered: filtered)
+                            } else {
+                                page = .analysis
+                            }
                         } label: {
                             Label(filtered ? "分析筛选比赛" : "分析全年比赛", systemImage: "text.document")
                         }
                         .buttonStyle(SecondaryButtonStyle())
                         .accessibilityIdentifier("open-season-analysis")
                     }
-                    Text("仅统计已结束的本队比赛；观赛、练习和进行中比赛不计入。")
+                    Text("仅统计该队已完成的比赛，含观赛记录。练习和进行中的比赛不计入。")
                         .font(.footnote)
                         .foregroundStyle(BMTheme.secondaryText)
                     if store.teamSharing.teams.contains(where: { $0.id == team.id }) {
@@ -78,10 +91,12 @@ struct StatsOverviewView: View {
                     .accessibilityIdentifier("stats-category")
 
                     if category == .pitching && modeFilter == .coachPitch { Text("教练投手模式：投手数据不适用") }
-                    else { StatisticsMetricsGrid(category: category,
+                    else if !summary.games.isEmpty && scope.result.totals.values(category.seasonKey).isEmpty {
+                        Text("所选比赛没有记录本项明细。").foregroundStyle(BMTheme.secondaryText)
+                    } else { StatisticsMetricsGrid(category: category,
                         batting: summary.batting, pitching: summary.pitching, fielding: summary.fielding
                     ) }
-                    if modeFilter != .coachPitch && selectedGameIDs == nil {
+                    if traditional && modeFilter != .coachPitch && selectedGameIDs == nil {
                         let legacyPlayers = store.historicalPersonalPlayers(teamID: team.id)
                         if !legacyPlayers.isEmpty {
                             Text("旧版个人记录").font(.headline)
@@ -90,8 +105,12 @@ struct StatsOverviewView: View {
                             }
                         }
                     }
-                    if summary.games.isEmpty {
-                        emptyState(selectedGameIDs == nil ? "这个年度还没有已结束的比赛" : "当前筛选范围没有比赛", detail: "可重新选择比赛；完成并保存比赛后会自动加入可选范围。", id: "stats-no-games")
+                    if selectedGameIDs != nil && scope.result.selectedIds.isEmpty && !scope.result.matches.isEmpty {
+                        emptyState("还没有勾选比赛", detail: "点“全选当前范围”可恢复，或打开“筛选比赛”逐场选择。", id: "stats-no-games")
+                    } else if summary.games.isEmpty {
+                        emptyState(scope.annual && selectedGameIDs == nil ? "这个年度还没有已结束的比赛" :
+                            (scope.result.matches.isEmpty ? "当前筛选范围没有比赛" : "所选比赛尚未完赛"),
+                            detail: "可重新选择比赛；完成并保存比赛后会自动加入可选范围。", id: "stats-no-games")
                     }
                     playerControls
                     let rows = summary.filteredPlayers(
@@ -110,18 +129,25 @@ struct StatsOverviewView: View {
                     } else {
                         LazyVStack(spacing: 10) {
                             ForEach(rows) { row in
-                                NavigationLink(destination: PlayerDetailView(
-                                    player: row.player, initialSeasonID: seasonID,
-                                    statisticsTeamID: team.id, initialCategory: category, initialGameIDs: playerGameIDs, initialMode: modeFilter
-                                )) {
-                                    playerRow(row)
+                                Group {
+                                    if traditional {
+                                        NavigationLink(destination: PlayerDetailView(
+                                            player: row.player, initialSeasonID: seasonID,
+                                            statisticsTeamID: team.id, initialCategory: category,
+                                            initialGameIDs: playerGameIDs, initialMode: modeFilter
+                                        )) { playerRow(row, modeFilter: modeFilter) }
+                                    } else {
+                                        Button { page = .player(row.id.uuidString.lowercased()) } label: {
+                                            playerRow(row, modeFilter: modeFilter)
+                                        }.disabled(row.gamesPlayed == 0)
+                                    }
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("stats-player-\(row.player.name)")
                             }
                         }
                     }
-                    if store.playerGameRecords.contains(where: { record in
+                    if traditional, store.playerGameRecords.contains(where: { record in
                         record.yearID == seasonID && team.players.contains(where: { $0.id == record.playerID })
                     }) {
                         Text("旧版个人打击记录保留在球员详情中，因缺少完整比赛信息，不计入本页球队统计。")
@@ -151,34 +177,38 @@ struct StatsOverviewView: View {
                 }
             }
         }
-        .navigationTitle("统计")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if let team {
-                    ReportExportButton(title: "导出 PDF", identifier: "export-team-season-pdf", previewTitle: "球队年度报告") {
-                        try TeamSeasonPDFReport(store: store, team: team, seasonID: seasonID, mode: modeFilter, gameIDs: effectiveGameIDs).write()
-                    }
+                    ReportExportButton(title: "导出 PDF", identifier: "export-team-season-pdf",
+                                       previewTitle: traditional ? "球队年度报告" : "球队统计报告") {
+                        if traditional {
+                            return try TeamSeasonPDFReport(team: team, seasonID: seasonID, summary: summary,
+                                isFiltered: selectedGameIDs != nil || modeFilter != nil).write()
+                        }
+                        return try scope.report.export()
+                    }.disabled(summary.games.isEmpty)
                 }
             }
         }
-        .sheet(isPresented: $showGameFilter) {
-            GameFilterSheet(games: eligibleGames, initialSelection: playerGameIDs) { selection in
-                guard let currentTeam = self.team(in: store.statisticsTeams) else { return }
-                let currentSeason = self.seasonID(in: store.statisticsSeasons)
-                let availableIDs = store.statisticsOverview(
-                    for: currentTeam, seasonID: currentSeason, mode: modeFilter, selectedIDs: selectedGameIDs
-                ).eligibleIDs
-                let valid = selection.intersection(availableIDs)
-                selectedGameIDs = valid.isEmpty ? [] : (valid == availableIDs ? nil : valid)
-            }
-        }
         .sheet(item: $analysis) { GameAnalysisView(source: $0) }
-        .onChange(of: selectedTeamID) { _ in selectedGameIDs = nil }
-        .onChange(of: selectedSeasonID) { _ in selectedGameIDs = nil }
-        .onChange(of: modeFilter) { _ in selectedGameIDs = nil }
-        .onChange(of: eligibleIDs) { ids in
-            if let selection = selectedGameIDs { selectedGameIDs = selection.intersection(ids) }
+        .fullScreenCover(item: $page) { choice in
+            NavigationStack {
+                switch choice {
+                case .filter: SeasonFilterScreen(input: scope.input, catalog: scope.catalog, book: scope.book, save: apply)
+                case .cups: SeasonTournaments(input: scope.input, catalog: scope.catalog, book: scope.book, save: apply)
+                case .links: SeasonLinkScreen(input: scope.input, catalog: scope.catalog, book: scope.book, save: apply)
+                case .analysis:
+                    SeasonBreakdown(report: scope.report).toolbar {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            SeasonAnalysisButton(report: scope.report, snapshot: scope.snapshot, book: scope.book)
+                        }
+                    }
+                case .player(let id):
+                    SeasonPlayerLoader(snapshot: scope.snapshot, request: scope.input, expected: scope.result, playerID: id,
+                                       category: category)
+                }
+            }.tint(BMTheme.green)
         }
         .onChange(of: category) { value in
             metric = value.metrics[0]
@@ -197,32 +227,64 @@ struct StatsOverviewView: View {
         return SharedRefreshScope(teamID: team.id, foregroundGeneration: store.teamSharing.foregroundGeneration)
     }
 
-    private func scopeSelection(team: Team, teams: [Team], seasonID: String, seasons: [Season],
-                                selectedCount: Int, eligibleCount: Int) -> some View {
-        BMCard {
+    private func scopeSelection(_ scope: SeasonScope, save: @escaping (SeasonBook, SeasonQuery) -> Void) -> some View {
+        let filter = scope.query
+        let result = scope.result
+        let years = store.statisticsSeasons
+        let period = filter.year ?? (filter.from == nil ? "" : "custom")
+        return BMCard {
             VStack(alignment: .leading, spacing: 12) {
-                Picker("球队", selection: Binding(get: { team.id }, set: { selectedTeamID = $0 })) {
-                    ForEach(teams) { team in Text(team.name + (store.teamSharing.teams.contains { $0.id == team.id } ? " · 共享" : " · 本机")).tag(team.id) }
+                HStack {
+                    Picker("球队", selection: Binding(get: { filter.team ?? "" }, set: { id in
+                        var next = filter
+                        next.chooseTeam(id)
+                        save(scope.book, next)
+                    })) {
+                        ForEach(result.teams) { team in
+                            let role = scope.snapshot.origins[team.id] ?? "历史"
+                            Text(team.name + " · " + (role == "本队" ? "本机" : role)).tag(team.id)
+                        }
+                    }.accessibilityIdentifier("stats-team-picker")
+                    Spacer()
+                    if scope.input.teams.count > 1 || result.players.count > 1 {
+                        Button("关联档案") { page = .links }.font(.subheadline)
+                            .accessibilityIdentifier("season-links")
+                    }
                 }
-                .accessibilityIdentifier("stats-team-picker")
-                Divider()
-                Picker("年度", selection: Binding(get: { seasonID }, set: { selectedSeasonID = $0 })) {
-                    ForEach(seasons) { Text($0.name).tag($0.id) }
-                }
-                .accessibilityIdentifier("stats-season-picker")
-                Text("按比赛日期自动归入年度，无需创建或划分赛季。").font(.caption).foregroundStyle(BMTheme.secondaryText)
                 Divider()
                 HStack {
-                    Button { showGameFilter = true } label: {
+                    Picker("年度", selection: Binding(get: { period }, set: { year in
+                        var next = filter
+                        if year == "custom" { page = .filter; return }
+                        next.chooseYear(year.isEmpty ? nil : year)
+                        save(scope.book, next)
+                    })) {
+                        Text("全部时间").tag("")
+                        ForEach(years) { Text($0.name).tag($0.id) }
+                        if period == "custom" { Text(filter.period).tag("custom") }
+                    }.accessibilityIdentifier("stats-season-picker")
+                    Spacer()
+                    Button { page = .cups } label: {
+                        Label(result.cup(filter.cup) ?? "赛会管理", systemImage: "trophy")
+                    }.accessibilityIdentifier("season-tournament")
+                }
+                Text(filter.cup == nil ? "按比赛当地日期统计。选择赛会可查看跨年比赛。" : "已选赛会 · \(filter.period)")
+                    .font(.caption).foregroundStyle(BMTheme.secondaryText)
+                Divider()
+                HStack {
+                    Button { page = .filter } label: {
                         Label("筛选比赛", systemImage: "line.3.horizontal.decrease.circle")
                     }.accessibilityIdentifier("stats-open-game-filter")
                     Spacer()
-                    Text("已选 \(selectedCount) / \(eligibleCount) 场")
+                    Text("已选 \(result.selectedIds.count) / \(result.matches.count) 场")
                         .font(.caption).accessibilityIdentifier("stats-game-scope")
                 }
-                if selectedGameIDs != nil {
-                    Button("恢复全部比赛") { selectedGameIDs = nil }
-                        .accessibilityIdentifier("stats-reset-games")
+                if filter.selected != nil {
+                    Button(result.selectedIds.isEmpty ? "全选当前范围" : "恢复全部比赛") {
+                        var next = filter
+                        next.selected = nil
+                        save(scope.book, next)
+                    }.accessibilityIdentifier("stats-reset-games")
                 }
             }
             .pickerStyle(.menu)
@@ -317,7 +379,7 @@ struct StatsOverviewView: View {
         .accessibilityIdentifier("stats-sort-direction")
     }
 
-    private func playerRow(_ row: PlayerSeasonStatistics) -> some View {
+    private func playerRow(_ row: PlayerSeasonStatistics, modeFilter: GameMode?) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(row.player.name).font(.headline)

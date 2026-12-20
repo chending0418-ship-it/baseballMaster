@@ -247,7 +247,8 @@ struct ScorekeepingView: View {
             }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(destination: BoxScoreView()) {
+                // The enclosing navigation stack may own a different (official) store.
+                NavigationLink(destination: BoxScoreView().environmentObject(store)) {
                     Text("比赛结果")
                         .font(.system(size: 14, weight: .bold))
                 }
@@ -488,7 +489,8 @@ struct ScorekeepingView: View {
                 HStack {
                     workbenchHeading("最近打席", detail: "最近 3 个已完成打席")
                     Spacer(minLength: 0)
-                    NavigationLink("全部", destination: BoxScoreView()).font(.caption.bold())
+                    NavigationLink("全部", destination: BoxScoreView().environmentObject(store)).font(.caption.bold())
+                        .accessibilityIdentifier("workbench-all-appearances")
                         .disabled(isDockedRecording)
                 }
                 let appearances = Array(store.plateAppearanceRecords().filter(\.isComplete).suffix(3).reversed())

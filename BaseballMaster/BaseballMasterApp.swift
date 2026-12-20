@@ -25,6 +25,11 @@ struct BaseballMasterApp: App {
         if AppLaunchArguments.values.contains("--backup-merge-preview") {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MergeFixture-\(UUID())")
             initialStore = GameStore(persistenceURL: folder.appendingPathComponent("BaseballMaster.sqlite"))
+        } else if AppLaunchArguments.values.contains("--season-c-preview") {
+            // Keep the preview database inside its disposable simulator. The
+            // relaunch assertion exercises the same committed metadata as production.
+            let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            initialStore = GameStore(persistenceURL: base.appendingPathComponent("SeasonUITest/fixture.sqlite"))
         } else if AppLaunchArguments.values.contains("--live-production-persistent-test") {
             // An isolated on-disk synthetic match exercises normal Keychain/relaunch behavior.
             let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -50,6 +55,13 @@ struct BaseballMasterApp: App {
                     initialStore.startGameClock(); initialStore.recordPitch(.ball)
                 }
                 if AppLaunchArguments.values.contains("--v30-match-final") { initialStore.finishGame() }
+            }
+        }
+        if AppLaunchArguments.values.contains("--season-c-preview"),
+           let sample = ProcessInfo.processInfo.environment["BM_SEASON_FIXTURE"] {
+            try! SeasonCFixture.load(initialStore, data: Data(sample.utf8))
+            if !SeasonCFixture.book.cups.isEmpty, !FileManager.default.fileExists(atPath: SeasonBook.file.path) {
+                try! SeasonCFixture.book.persist(to: SeasonBook.file)
             }
         }
         initialStore.runUpgradeReleaseAuditIfRequested()

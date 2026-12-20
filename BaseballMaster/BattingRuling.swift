@@ -308,34 +308,28 @@ struct BattingRuling {
         }
         // An advantageous appeal replaces the effective third out. It does
         // not add an out to the pitcher or create a fourth out on the board.
-        var valid = adjudicated.filter {
-            !cancel && $0.destination == .score && (!needsTiming || $0.scoredBeforeThirdOut != false)
-                && $0.originNumber > (facts.appealOrigin ?? -1)
-        }
+        let canWalkOff = call != .interferenceAward && (!legacyReplay || input != nil)
+        let overFence = outcome == .homeRun && (facts.walkOffBases ?? 4) == 4
+        let settlement = ScoreRules.adjudicate(
+            adjudicated, timing: needsTiming, cancel: cancel, appeal: facts.appealOrigin, remaining: remainingRuns,
+            winning: canWalkOff ? Self.winningRunNumber(game: game) : nil, hit: hitValue,
+            reached: initial.first { $0.origin == .batter }?.arrivalNumber,
+            fence: overFence
+        )
         if outcome == .sacrificeFly, call != .interferenceAward, !legacyReplay || input != nil {
-            try require(!valid.isEmpty, "牺牲高飞需要实际有效的得分。")
+            try require(settlement.validCount > 0, "牺牲高飞需要实际有效的得分。")
         }
         var result = outcome
-        if let value = hitValue, call != .interferenceAward, !legacyReplay || input != nil,
-           let winning = Self.winningRunNumber(game: game), winning <= valid.count, winning <= remainingRuns {
-            // Review and traditional mode display runners in opposite order.
-            valid.sort { $0.originNumber > $1.originNumber }
-            let actual = initial.first { $0.origin == .batter }?.arrivalNumber ?? value
-            let fence = outcome == .homeRun && (facts.walkOffBases ?? 4) == 4
-            if fence {
-                try require(valid.count == final.count, "越墙本垒打请核对所有跑者合法踏垒。")
-                facts.walkOffBases = 4
-            } else {
-                let distance = 4 - valid[winning - 1].originNumber
-                let bases = min(value, distance, max(1, actual))
-                facts.walkOffBases = bases
-                result = [PlayOutcome.single, .double, .triple, .homeRun][bases - 1]
-                valid = Array(valid.prefix(winning))
-            }
+        if let bases = settlement.walkOffBases {
+            if overFence { try require(settlement.validCount == final.count, "越墙本垒打请核对所有跑者合法踏垒。") }
+            // The journal reserves 4 for an over-the-fence hit. Keep the
+            // original in-play ruling when the batter runs all four bases.
+            if overFence || bases != 4 { facts.walkOffBases = bases }
+            result = [PlayOutcome.single, .double, .triple, .homeRun][bases - 1]
         } else {
             try require(facts.walkOffBases == nil, "本球不符合再见安打条件，请核对比赛局面。")
         }
-        let effective = Set(valid.prefix(remainingRuns).map(\.id))
+        let effective = settlement.effective
         decisions = adjudicated.map { move in
             var copy = move
             if move.destination == .score { copy.scoredBeforeThirdOut = effective.contains(move.id) }

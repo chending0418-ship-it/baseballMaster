@@ -1,5 +1,7 @@
 package cc.baseballmaster.core
 
+import cc.baseballmaster.scoring.live.withEarnedRunVersion
+
 import java.math.BigDecimal
 import java.util.Base64
 import kotlinx.serialization.json.*

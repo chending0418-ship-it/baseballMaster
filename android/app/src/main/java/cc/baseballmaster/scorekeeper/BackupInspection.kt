@@ -23,12 +23,14 @@ private class InspectedSource(
     val summary: String,
     val gameCount: Int,
     val personalCount: Int,
+    val book: SeasonBook?,
     val rosters: List<Team>?,
     val bytes: ByteArray?,
 ) {
     val contents = listOfNotNull(
         if (gameCount > 0) "$gameCount 场比赛" else null,
         if (personalCount > 0) "$personalCount 条个人记录" else null,
+        book?.let { "${it.cups.size} 个赛会、${it.teamLinks.size + it.playerLinks.size} 条身份关联" },
     ).joinToString("、")
 }
 
@@ -66,7 +68,7 @@ internal fun BackupInspection(model: ScorekeeperViewModel) {
                     val whole = !hasLocalData && runCatching { AppleSourceBackup.prepare(bytes) }.isSuccess
                     InspectedSource(
                         "格式 ${info.version} · 本队 ${info.teamCount} 支 · 对手 ${info.opponentCount} 支",
-                        info.gameCount, personalCount, rosters, bytes.takeIf { whole },
+                        info.gameCount, personalCount, info.seasonBook, rosters, bytes.takeIf { whole },
                     )
                 }
             } catch (e: CancellationException) { throw e }
@@ -85,7 +87,7 @@ internal fun BackupInspection(model: ScorekeeperViewModel) {
             confirmRosters -> AlertDialog(
                 onDismissRequest = { if (!model.busy) clear() },
                 title = { Text("仅导入球队名单？") },
-                text = { Text("将添加 ${item.rosters?.size ?: 0} 支球队或对手。比赛、个人记录和共享授权不会导入。编号冲突时保留本机资料。") },
+                text = { Text("将添加 ${item.rosters?.size ?: 0} 支球队或对手。比赛、个人记录、赛会、身份关联和共享授权不会导入。编号冲突时保留本机资料。") },
                 confirmButton = {
                     TextButton(onClick = {
                         item.rosters?.let { teams ->
@@ -135,7 +137,7 @@ internal fun BackupInspection(model: ScorekeeperViewModel) {
                 confirmButton = {
                     Column {
                         if (canImport) TextButton(onClick = { confirmSource = true }, modifier = Modifier.testTag("backup-import-ios-games")) {
-                            Text(if (item.gameCount == 0) "导入个人记录及来源" else "导入比赛及来源")
+                            Text(when { item.gameCount > 0 -> "导入比赛及来源"; item.personalCount > 0 -> "导入个人记录及来源"; else -> "导入赛会与身份关联" })
                         }
                         if (!item.rosters.isNullOrEmpty()) TextButton(onClick = { confirmRosters = true },
                             modifier = Modifier.testTag("backup-import-rosters")) { Text("仅导入名单") }

@@ -111,22 +111,29 @@ final class GameStore: ObservableObject {
     var historyCancelledActionState: GameState? { undoStack.dropLast().last }
     func remapHistoryUndoIdentities(events: [UUID: UUID], logs: [UUID: UUID], appearances: [UUID: UUID]) {
         guard isHistoryReplay else { return }
+        // Only called at a replay boundary, after the current command and its
+        // statistics have succeeded. Cancellation reads the last snapshot and
+        // its ruling can use the penultimate one. Never trim live scoring undo.
+        if undoStack.count > 2 { undoStack.removeFirst(undoStack.count - 2) }
         for i in undoStack.indices {
-            for j in undoStack[i].playLog.indices { undoStack[i].playLog[j].id = logs[undoStack[i].playLog[j].id] ?? undoStack[i].playLog[j].id }
+            for j in undoStack[i].playLog.indices {
+                if let id = logs[undoStack[i].playLog[j].id] { undoStack[i].playLog[j].id = id }
+            }
             for j in undoStack[i].scoringEvents?.indices ?? 0..<0 {
                 let old = undoStack[i].scoringEvents![j]
-                undoStack[i].scoringEvents?[j].id = events[old.id] ?? old.id
-                if let id = old.logEntryID { undoStack[i].scoringEvents?[j].logEntryID = logs[id] ?? id }
-                if let id = old.plateAppearanceID { undoStack[i].scoringEvents?[j].plateAppearanceID = appearances[id] ?? id }
+                if let id = events[old.id] { undoStack[i].scoringEvents?[j].id = id }
+                if let id = old.logEntryID.flatMap({ logs[$0] }) { undoStack[i].scoringEvents?[j].logEntryID = id }
+                if let id = old.plateAppearanceID.flatMap({ appearances[$0] }) { undoStack[i].scoringEvents?[j].plateAppearanceID = id }
             }
+            guard !appearances.isEmpty else { continue }
             for j in undoStack[i].plateAppearances?.indices ?? 0..<0 {
                 let old = undoStack[i].plateAppearances![j]
-                undoStack[i].plateAppearances?[j].id = appearances[old.id] ?? old.id
-                if let id = old.previousSegmentID { undoStack[i].plateAppearances?[j].previousSegmentID = appearances[id] ?? id }
+                if let id = appearances[old.id] { undoStack[i].plateAppearances?[j].id = id }
+                if let id = old.previousSegmentID.flatMap({ appearances[$0] }) { undoStack[i].plateAppearances?[j].previousSegmentID = id }
             }
-            if let id = undoStack[i].currentPlateAppearanceID { undoStack[i].currentPlateAppearanceID = appearances[id] ?? id }
-            if let id = undoStack[i].homeInterruptedAppearanceID { undoStack[i].homeInterruptedAppearanceID = appearances[id] ?? id }
-            if let id = undoStack[i].awayInterruptedAppearanceID { undoStack[i].awayInterruptedAppearanceID = appearances[id] ?? id }
+            if let id = undoStack[i].currentPlateAppearanceID.flatMap({ appearances[$0] }) { undoStack[i].currentPlateAppearanceID = id }
+            if let id = undoStack[i].homeInterruptedAppearanceID.flatMap({ appearances[$0] }) { undoStack[i].homeInterruptedAppearanceID = id }
+            if let id = undoStack[i].awayInterruptedAppearanceID.flatMap({ appearances[$0] }) { undoStack[i].awayInterruptedAppearanceID = id }
         }
     }
     private var redoStack: [GameState] = []
@@ -1168,66 +1175,37 @@ final class GameStore: ObservableObject {
         defer { commitAtomicAction() }
         pushUndo(startsClock: countsAsPitch)
         guard canRecordAction else { return false }
-        let appearance = game.currentPlateAppearanceID
-        game.plateAppearancePitchCount = (game.plateAppearancePitchCount ?? 0) + (countsAsPitch ? 1 : 0)
-        defer { if isCoachPitch, game.currentPlateAppearanceID == appearance { checkCoachPitchLimit() } }
         let batter = game.currentBatter
         let pitcher = game.currentPitcher
+        let result = ScoreRules.pitch(action, game: game, rules: activeRulesOrDefault, thrown: countsAsPitch)
+        game.plateAppearancePitchCount = Int(result.appearancePitches)
         updatePitcher(pitcher.id) { line in
-            line.pitches += countsAsPitch ? 1 : 0
-            if countsAsPitch && action != .ball { line.strikes += 1 }
+            line.pitches += Int(result.pitchDelta)
+            line.strikes += Int(result.strikeDelta)
         }
+        game.balls = Int(result.balls)
+        game.strikes = Int(result.strikes)
+        if isSlowPitch { game.extraFoulUsed = result.extraFoul }
 
-        switch action {
-        case .ball:
-            game.balls = isCoachPitch ? 0 : game.balls + 1
-            if let walk {
-                applyWalkWithoutUndo(final: walk, playRuling: playRuling)
-                return true
-            }
-            addLog(
-                "\(batter.name)：\(action.title)（\(game.balls)坏 \(game.strikes)好）",
-                category: .pitch,
-                notation: "B",
-                primaryPlayerID: isCoachPitch ? nil : pitcher.id,
-                secondaryPlayerID: batter.id
-            )
-            if !isCoachPitch && game.balls >= 4 { applyWalkWithoutUndo() }
-        case .calledStrike:
-            game.strikes += 1
-            addLog(
-                "\(batter.name)：\(action.title)（\(game.balls)坏 \(game.strikes)好）",
-                category: .pitch,
-                notation: "C",
-                primaryPlayerID: isCoachPitch ? nil : pitcher.id,
-                secondaryPlayerID: batter.id
-            )
-            if game.strikes >= 3 { applyStrikeoutWithoutUndo(swinging: false) }
-        case .swingingStrike:
-            game.strikes += 1
-            addLog(
-                "\(batter.name)：\(action.title)（\(game.balls)坏 \(game.strikes)好）",
-                category: .pitch,
-                notation: "S",
-                primaryPlayerID: isCoachPitch ? nil : pitcher.id,
-                secondaryPlayerID: batter.id
-            )
-            if game.strikes >= 3 { applyStrikeoutWithoutUndo(swinging: true) }
-        case .foul:
-            let wasTwoStrikes = game.strikes >= 2
-            if game.strikes < 2 { game.strikes += 1 }
-            addLog(
-                "\(batter.name)：\(action.title)（\(game.balls)坏 \(game.strikes)好）",
-                category: .pitch,
-                notation: "F",
-                primaryPlayerID: isCoachPitch ? nil : pitcher.id,
-                secondaryPlayerID: batter.id
-            )
-            if isSlowPitch && wasTwoStrikes {
-                if activeRulesOrDefault.twoStrikeFoulPolicy == .outImmediately || game.extraFoulUsed == true {
-                    applyStrikeoutWithoutUndo(swinging: false, foulTermination: true)
-                } else { game.extraFoulUsed = true }
-            }
+        // A fourth ball with an extra advance is one compound event. Preserve
+        // the two original log entries for an ordinary walk or strikeout.
+        if let walk {
+            applyWalkWithoutUndo(final: walk, playRuling: playRuling)
+            return true
+        }
+        addLog(
+            "\(batter.name)：\(action.title)（\(game.balls)坏 \(game.strikes)好）",
+            category: .pitch,
+            notation: result.pitchNotation,
+            primaryPlayerID: isCoachPitch ? nil : pitcher.id,
+            secondaryPlayerID: batter.id
+        )
+        if result.finish == .walk {
+            applyWalkWithoutUndo()
+        } else if result.finish == .pitchlimit {
+            applyCoachPitchLimit()
+        } else if result.finish != .ongoing {
+            applyStrikeoutWithoutUndo(swinging: result.finish == .swingingout, foulTermination: result.finish == .foulout)
         }
         return true
     }
@@ -1584,22 +1562,16 @@ final class GameStore: ObservableObject {
         pitchingLine.pitches += 1
         pitchingLine.strikes += 1
 
-        switch settlement.interference ? PlayOutcome.other : credited {
-        case .single, .double, .triple, .homeRun:
-            battingLine.atBats += 1
+        let credit = ScoreRules.credit(credited, interference: settlement.interference, noRBI: settlement.noRBI)
+        if credit.atBat { battingLine.atBats += 1 }
+        if credit.sacrifice { battingLine.sacrifices += 1 }
+        if credit.bases > 0 {
             battingLine.hits += 1
             pitchingLine.hits += 1
-            if credited == .double { battingLine.doubles += 1 }
-            if credited == .triple { battingLine.triples += 1 }
-            if credited == .homeRun { battingLine.homeRuns += 1 }
+            if credit.bases == 2 { battingLine.doubles += 1 }
+            if credit.bases == 3 { battingLine.triples += 1 }
+            if credit.bases == 4 { battingLine.homeRuns += 1 }
             incrementTeamHit()
-        case .error, .fieldersChoice, .runnerTagOut, .groundOut, .flyOut, .lineOut, .foulFlyOut,
-             .infieldFly, .doublePlay, .triplePlay, .pendingOut, .pending:
-            battingLine.atBats += 1
-        case .sacrificeBunt, .sacrificeFly:
-            battingLine.sacrifices += 1
-        case .other:
-            break
         }
 
         let automaticRunnerRuns = automaticRunnerRunCount(in: finalDecisions.filter { $0.scoredBeforeThirdOut != false })
@@ -1625,12 +1597,12 @@ final class GameStore: ObservableObject {
         let nonRBI = Set((observation?.runnerDetails ?? []).filter { [.relay, .error, .award, .pending].contains($0.cause) }.map(\.playerID))
         if settlement.interference {
             battingLine.runsBattedIn += resolution.runs
-        } else if !settlement.noRBI && ![.error, .pendingOut, .pending, .other].contains(credited) {
+        } else if credit.allowRBI {
             battingLine.runsBattedIn += resolution.scorers.filter { initialScorers.contains($0.id) && !nonRBI.contains($0.id) }.count
         }
         game.batting[batter.id] = battingLine
         if !isCoachPitch { game.pitching[pitcher.id] = pitchingLine }
-        chargePitcherRuns(resolution.scorers, fallback: pitcher.id, earned: !settlement.interference && ![.error, .pendingOut, .pending].contains(credited))
+        chargePitcherRuns(resolution.scorers, fallback: pitcher.id, earned: credit.earned)
 
         for scorer in resolution.scorers {
             updateBatter(scorer.id) { $0.runs += 1 }
@@ -1690,7 +1662,9 @@ final class GameStore: ObservableObject {
         if isCoachPitch {
             game.plateAppearancePitchCount = (game.plateAppearancePitchCount ?? 0) + 1
             addLog("触身球，继续打击（计入投球数）", category: .pitch, notation: "HBP-CONTINUE", secondaryPlayerID: game.currentBatter.id)
-            checkCoachPitchLimit()
+            if ScoreRules.reachedPitchLimit(game.plateAppearancePitchCount ?? 0, limit: coachPitchLimit) {
+                applyCoachPitchLimit()
+            }
             return
         }
         let batter = game.currentBatter
@@ -2051,13 +2025,15 @@ final class GameStore: ObservableObject {
         var pitchText = ""
         var pitchNotation: String?
         if let runnerPitch {
-            game.plateAppearancePitchCount = (game.plateAppearancePitchCount ?? 0) + 1
+            let count = ScoreRules.pitch(runnerPitch, game: game, rules: activeRulesOrDefault, thrown: true)
+            game.plateAppearancePitchCount = Int(count.appearancePitches)
             updatePitcher(pitcher.id) {
-                $0.pitches += 1
-                if runnerPitch != .ball { $0.strikes += 1 }
+                $0.pitches += Int(count.pitchDelta)
+                $0.strikes += Int(count.strikeDelta)
             }
-            if runnerPitch == .ball { game.balls += 1 } else { game.strikes += 1 }
-            pitchNotation = runnerPitch == .ball ? "B" : (runnerPitch == .calledStrike ? "C" : "S")
+            game.balls = Int(count.balls)
+            game.strikes = Int(count.strikes)
+            pitchNotation = count.pitchNotation
             pitchText = "\(game.currentBatter.name)：\(runnerPitch.title)（\(game.balls)坏 \(game.strikes)好）；"
         }
         let automaticRunnerRuns = automaticRunnerRunCount(in: finalDecisions)
@@ -2237,8 +2213,9 @@ final class GameStore: ObservableObject {
         switch violation.resolution {
         case .ballOrAdvance:
             if game.baseRunners.isEmpty {
-                updatePitcher(pitcher.id) { $0.pitches += 1 }
-                game.balls += 1
+                let count = ScoreRules.pitch(.ball, game: game, rules: activeRulesOrDefault, thrown: true)
+                updatePitcher(pitcher.id) { $0.pitches += Int(count.pitchDelta) }
+                game.balls = Int(count.balls)
                 addLog(
                     "裁判判罚：\(violation.rawValue)，垒上无人，记一坏球",
                     category: .violation,
@@ -2247,7 +2224,7 @@ final class GameStore: ObservableObject {
                     secondaryPlayerID: batter.id,
                     ballStatus: violation.ballStatus
                 )
-                if game.balls >= 4 { applyWalkWithoutUndo() }
+                if count.finish == .walk { applyWalkWithoutUndo() }
             } else {
                 let finalDecisions = proposedDecisions
                 let automaticRunnerRuns = automaticRunnerRunCount(in: finalDecisions)
@@ -4358,9 +4335,7 @@ final class GameStore: ObservableObject {
     }
 
     private func resolveRunners(_ decisions: [RunnerDecision], batterResponsiblePitcherID: UUID? = nil, unearnedBatter: Bool = false, useTiming: Bool = false) -> (runs: Int, outs: Int, scorers: [Player]) {
-        var newBases: [Base: Player] = [:]
-        var scorers: [Player] = []
-        var outs = 0
+        let result = ScoreRules.resolve(decisions, useTiming: useTiming, remaining: remainingHalfRuns)
         var automaticRunnerIDs = Set(game.automaticRunnerIDs ?? [])
 
         var responsibility = game.runnerPitcherIDs ?? [:]
@@ -4373,26 +4348,16 @@ final class GameStore: ObservableObject {
                 unearned.remove(decision.player.id)
                 if unearnedBatter { unearned.insert(decision.player.id) }
             }
-            switch decision.destination {
-            case .hold:
-                if case .base(let base) = decision.origin { newBases[base] = decision.player }
-            case .base(let base):
-                newBases[base] = decision.player
-            case .score:
-                if !useTiming || decision.scoredBeforeThirdOut != false { scorers.append(decision.player) }
-                automaticRunnerIDs.remove(decision.player.id)
-            case .out:
-                outs += 1
+            if decision.destination == .score || decision.destination == .out {
                 automaticRunnerIDs.remove(decision.player.id)
             }
         }
         game.runnerPitcherIDs = responsibility
         game.unearnedRunnerIDs = Array(unearned).sorted { $0.uuidString < $1.uuidString }
-        game.baseRunners = newBases
+        game.baseRunners = result.bases
         game.automaticRunnerIDs = Array(automaticRunnerIDs)
-        scorers = Array(scorers.prefix(remainingHalfRuns))
-        actionEffectiveScorers = scorers.map(\.id)
-        return (scorers.count, outs, scorers)
+        actionEffectiveScorers = result.scorers.map(\.id)
+        return (result.scorers.count, result.outs, result.scorers)
     }
 
     private func automaticRunnerRunCount(in decisions: [RunnerDecision]) -> Int {
@@ -4490,17 +4455,17 @@ final class GameStore: ObservableObject {
         // All actual outs share one accounting point, before changing the
         // fielding side. A strikeout without an out and a manual half-end do
         // not call this method. Cap at the remaining outs in the half.
-        let actualOuts = min(max(0, newOuts), max(0, 3 - game.outs))
-        updatePitcher(game.currentPitcher.id) { $0.outsRecorded += actualOuts }
-        game.outs += actualOuts
-        guard game.outs >= 3 else { return }
+        let result = ScoreRules.outs(game.outs, added: newOuts)
+        updatePitcher(game.currentPitcher.id) { $0.outsRecorded += Int(result.recorded) }
+        game.outs = Int(result.total)
+        guard result.endsHalf else { return }
         endHalfWithoutUndo(reason: walkOffHit ? "三出局" : "三出局，攻守交换", walkOffHit: walkOffHit)
     }
 
     @discardableResult
     private func evaluateWalkOff() -> Bool {
-        if !game.isTop, let regulation = activeRulesOrDefault.regulationInnings, game.inning >= regulation,
-           game.homeScore > game.awayScore, game.dismissedWalkOffHalf != currentHalfKey {
+        if ScoreRules.walkOff(game, regulation: activeRulesOrDefault.regulationInnings,
+                              dismissed: game.dismissedWalkOffHalf == currentHalfKey) {
             game.pendingDecision = .walkOff
         }
         return false
@@ -4522,9 +4487,9 @@ final class GameStore: ObservableObject {
         closeAppearance(completed: true)
         let lineupCount = max(1, game.battingOrderIDs.count)
         if game.isTop {
-            game.awayBatterIndex = (game.awayBatterIndex + 1) % lineupCount
+            game.awayBatterIndex = ScoreRules.nextBatter(game.awayBatterIndex, lineupSize: lineupCount)
         } else {
-            game.homeBatterIndex = (game.homeBatterIndex + 1) % lineupCount
+            game.homeBatterIndex = ScoreRules.nextBatter(game.homeBatterIndex, lineupSize: lineupCount)
         }
         resetCountForNewAppearance()
     }
@@ -5108,8 +5073,7 @@ final class GameStore: ObservableObject {
         }
     }
 
-    private func checkCoachPitchLimit() {
-        guard isCoachPitch, (game.plateAppearancePitchCount ?? 0) >= coachPitchLimit else { return }
+    private func applyCoachPitchLimit() {
         let batter = game.currentBatter
         updateBatter(batter.id) { $0.plateAppearances += 1; $0.atBats += 1 }
         addLog("\(batter.name)：规定投球数用尽，打者出局（不记三振）", category: .out,
@@ -5121,8 +5085,7 @@ final class GameStore: ObservableObject {
     private func endHalfWithoutUndo(reason: String, walkOffHit: Bool = false) {
         closeAppearance(completed: false)
         addLog("\(reason)，本半局结束（实际 \(game.outs) 出局）", category: .game, notation: "HALF-END")
-        let needsDecision = activeRulesOrDefault.regulationInnings.map { game.inning >= $0 && (!game.isTop || game.homeScore > game.awayScore) } ?? false
-        if needsDecision {
+        if ScoreRules.needsDecision(game, regulation: activeRulesOrDefault.regulationInnings) {
             // A later tag still closes the half, but it cannot change the
             // decision already earned by the winning run crossing first.
             if !walkOffHit || game.pendingDecision != .walkOff { game.pendingDecision = .regulationHalf }
@@ -5273,9 +5236,35 @@ final class GameStore: ObservableObject {
         return url
     }
 
+    func loadSeasonBook() throws -> SeasonBook {
+        if let book = try persistenceStore.storedSeasonBook() { return book }
+        // Never read another store's sidecar (including isolated tests).
+        var migrate = sourceDatabaseURL != nil && sourceDatabaseURL == Self.defaultDatabaseURL
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--season-c-preview") { migrate = true }
+        #endif
+        guard migrate, FileManager.default.fileExists(atPath: SeasonBook.file.path) else { return SeasonBook() }
+        let old = try SeasonBook.load(from: SeasonBook.file)
+        try persistenceStore.saveSeasonBook(old, replacing: nil)
+        return old
+    }
+
+    func saveSeasonBook(_ next: SeasonBook, replacing expected: SeasonBook, snapshot: SeasonSnapshot) throws {
+        guard !requiresDataRecovery, SeasonSnapshot(self) == snapshot, try loadSeasonBook() == expected else {
+            throw SeasonBook.Problem.stale
+        }
+        try persistenceStore.saveSeasonBook(next, replacing: try persistenceStore.storedSeasonBook())
+    }
+
+    func refreshSeasonStatistics() {
+        let key = "bm.statistics.season.revision"
+        let defaults = UserDefaults.standard
+        defaults.set(defaults.integer(forKey: key) &+ 1, forKey: key)
+    }
+
     func exportBackup() throws -> URL {
         guard !requiresDataRecovery else { throw LocalDataError.invalid("请先恢复数据库；当前没有可导出的完整数据。") }
-        let backup = try LocalBackup(snapshot: makeRosterSnapshot())
+        let backup = try LocalBackup(snapshot: makeRosterSnapshot(), seasonBook: loadSeasonBook())
         let url = try ReportExportFile.url(name: "BaseballMaster-完整备份", extension: "bmbackup")
         try backup.write(to: url)
         return url
@@ -5287,7 +5276,7 @@ final class GameStore: ObservableObject {
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
             let url = directory.appendingPathComponent("automatic-\(formatter.string(from: Date())).bmbackup")
-            try LocalBackup(snapshot: makeRosterSnapshot()).write(to: url)
+            try LocalBackup(snapshot: makeRosterSnapshot(), seasonBook: loadSeasonBook()).write(to: url)
             for old in automaticBackupURLs.dropFirst(3) { try FileManager.default.removeItem(at: old) }
         } catch {
             storageErrorMessage = "自动备份未完成：\(error.localizedDescription)"
@@ -5295,14 +5284,14 @@ final class GameStore: ObservableObject {
     }
 
     func restoreBackup(_ backup: LocalBackup) throws {
-        let snapshot = try backup.playableSnapshot()
+        let (snapshot, restoredBook) = try backup.playableContents()
         if let sourceDatabaseURL {
             let directory = sourceDatabaseURL.deletingLastPathComponent()
             let stagingDirectory = directory.appendingPathComponent("RestoredStores/\(UUID().uuidString)", isDirectory: true)
             let stagingURL = stagingDirectory.appendingPathComponent("BaseballMaster.sqlite")
             let staging = try CoreDataRosterStore(storeURL: stagingURL, protectsUpgrade: false)
-            try staging.replaceAll(with: snapshot)
-            guard try staging.loadSnapshot() == snapshot else {
+            try staging.replaceAll(with: snapshot, restoring: restoredBook)
+            guard try staging.loadSnapshot() == snapshot, try staging.storedSeasonBook() == restoredBook else {
                 throw LocalDataError.invalid("恢复校验失败，原数据未修改。")
             }
             try staging.close()
@@ -5324,8 +5313,9 @@ final class GameStore: ObservableObject {
                 throw error
             }
         } else {
-            try persistenceStore.replaceAll(with: snapshot)
+            try persistenceStore.replaceAll(with: snapshot, restoring: restoredBook)
         }
+        refreshSeasonStatistics()
         activeGameID = nil
         teams = snapshot.teams
         opponentTeams = snapshot.opponentTeams

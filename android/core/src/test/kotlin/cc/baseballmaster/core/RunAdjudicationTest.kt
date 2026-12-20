@@ -1,5 +1,6 @@
 package cc.baseballmaster.core
 
+import cc.baseballmaster.scoring.live.RunAdjudication
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -197,6 +198,32 @@ class RunAdjudicationTest {
         assertEquals(old.batting, restored.batting)
         assertEquals(old.pitching, restored.pitching)
         assertEquals(old.pendingDecision, restored.pendingDecision)
+    }
+
+    @Test fun insideTheParkWinningBatterCanScoreAfterAnotherRunnerIsTaggedOut() {
+        val game = lastHalf(behind = true)
+        val moves = listOf(
+            Decision(game.bases[2]!!, 3, 4),
+            Decision(game.bases[1]!!, 2, -1, cause = "tag", route = listOf(9, 2)),
+            Decision(game.batter.id, 0, 4),
+        )
+        val inside = Command("play", outcome = Outcome.homeRun, decisions = moves,
+            playRuling = PlayRuling(walkOffBases = 1))
+        val result = requireNotNull(RunAdjudication.resolve(game, inside, moves))
+        assertEquals(listOf(game.bases[2], game.batter.id), result.scorers)
+        assertEquals(4, result.walkOffBases)
+        assertEquals(Outcome.homeRun, result.outcome)
+        assertEquals(-1, result.decisions.single { it.origin == 2 }.destination)
+        val saved = game.submit(inside)
+        assertEquals(2, saved.homeRuns)
+        assertEquals(1, saved.outs)
+        assertEquals(4, saved.batting.getValue(game.batter.id).totalBases)
+        assertEquals("walkOff", saved.pendingDecision)
+        checkReplay(saved)
+        val overFence = inside.copy(playRuling = PlayRuling(walkOffBases = 4))
+        assertThrows(IllegalArgumentException::class.java) {
+            RunAdjudication.resolve(game, overFence, moves)
+        }
     }
 
     @Test fun c14HomeRunExceptionDismissalAndLegacyReplay() {

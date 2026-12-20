@@ -351,7 +351,7 @@ struct BackupMergeSheet: View {
         } message: { Text(error ?? "") }
         .alert("合并完成", isPresented: $completed) {
             Button("完成") { dismiss() }
-        } message: { Text("\(selection.summary)。已保留合并前的完整备份。") }
+        } message: { Text((onlyRelations ? "已合并赛会与关联" : selection.summary) + "。已保留合并前的完整备份。") }
     }
 
     private func summary(_ preview: BackupMergePreview) -> some View {
@@ -366,7 +366,7 @@ struct BackupMergeSheet: View {
             .font(.subheadline)
             .accessibilityIdentifier("merge-file-summary")
         } header: { Text(source.name) } footer: {
-            Text("只预选确定新增的比赛。合并前会保存本机完整备份，设备授权和管理权限不会随文件转移。")
+            Text("只预选确定新增的比赛。合并前会保存本机完整备份，设备授权和管理权限不会随文件转移。" + relations(preview).summary)
         }
     }
 
@@ -425,16 +425,24 @@ struct BackupMergeSheet: View {
         }
     }
 
+    private func relations(_ preview: BackupMergePreview) -> SeasonMergePlan {
+        preview.seasonPlan(for: selection.additions.union(selection.distinct).union(selection.updates))
+    }
+
+    private var onlyRelations: Bool {
+        selection.isEmpty && preview.map { relations($0).changed } == true
+    }
+
     private var confirmation: some View {
         Button {
             if selection.updates.isEmpty { operation = .merge }
             else { confirmUpdates = true }
         } label: {
-            Text(writing ? "正在校验…" : "确认合并 · \(selection.summary)")
+            Text(writing ? "正在校验…" : onlyRelations ? "确认合并赛会与关联" : "确认合并 · \(selection.summary)")
         }
         .buttonStyle(PrimaryButtonStyle())
-        .disabled(selection.isEmpty)
-        .opacity(selection.isEmpty ? 0.5 : 1)
+        .disabled(selection.isEmpty && !onlyRelations)
+        .opacity(selection.isEmpty && !onlyRelations ? 0.5 : 1)
         .accessibilityIdentifier("confirm-merge-backup")
         .padding(.horizontal, BMTheme.horizontalPadding)
         .padding(.vertical, 8)

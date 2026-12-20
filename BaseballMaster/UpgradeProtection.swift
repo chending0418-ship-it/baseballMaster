@@ -9,6 +9,38 @@ extension CoreDataRosterStore {
     enum UpgradeStage: String { case copied, migrated, validated, beforeActivation }
     static var upgradeFault: ((UpgradeStage) throws -> Void)?
 
+    /// Only a positively identified, current store can skip the temporary
+    /// upgrade copy. The Core Data model alone does not version our JSON payloads.
+    private static func isCurrentStore(at url: URL) -> Bool {
+        let readOnly: [AnyHashable: Any] = [
+            NSReadOnlyPersistentStoreOption: true,
+            NSMigratePersistentStoresAutomaticallyOption: false,
+            NSInferMappingModelAutomaticallyOption: false
+        ]
+        do {
+            let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(
+                ofType: NSSQLiteStoreType, at: url, options: readOnly)
+            guard currentModel.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) else {
+                return false
+            }
+            let coordinator = NSPersistentStoreCoordinator(managedObjectModel: currentModel)
+            let store = try coordinator.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil,
+                                                           at: url, options: readOnly)
+            defer { try? coordinator.remove(store) }
+            let context = NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
+            context.persistentStoreCoordinator = coordinator
+            let request = NSFetchRequest<NSDictionary>(entityName: "RosterMetadata")
+            request.resultType = .dictionaryResultType
+            request.propertiesToFetch = ["id", "schemaVersion"]
+            request.fetchLimit = 2
+            let rows = try context.fetch(request)
+            return rows.count == 1 && rows[0]["id"] as? String == "main"
+                && rows[0]["schemaVersion"] as? Int == schemaVersion
+        } catch {
+            return false
+        }
+    }
+
     static func protectAndMigrate(at source: URL) throws -> URL {
         let fm = FileManager.default
         let root = source.deletingLastPathComponent()
@@ -25,6 +57,7 @@ extension CoreDataRosterStore {
             return active
         }
         guard fm.fileExists(atPath: source.path) else { return source }
+        if isCurrentStore(at: source) { return source }
         // This is run before attaching the app's only writable coordinator.
         // Copy the entire quiescent family, including uncheckpointed WAL data.
         let archive = root.appendingPathComponent("UpgradeArchives/\(UUID().uuidString)", isDirectory: true)

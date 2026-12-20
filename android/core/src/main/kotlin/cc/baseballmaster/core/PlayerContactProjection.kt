@@ -34,17 +34,28 @@ object PlayerContactProjection {
         val games = selectedGames.filter { !it.practice && !it.isScheduled && it.isFinal &&
             (it.home.players + it.away.players).any { player -> player.id == playerID } }
         val contacts = games.flatMap { game ->
-            game.entries.filter { it.batterID == playerID && (it.kind == "play" || it.kind == "illegal" && it.outcome != null) }
-                .map { entry ->
-                    val observation = entry.observation
-                    val x = observation?.x; val y = observation?.y
-                    val point = if (observation?.precision == "point" && x != null && y != null &&
-                        x.isFinite() && y.isFinite() && x in 0.0..1.0 && y in 0.0..1.0) FieldPoint(x,y) else null
-                    val region = observation?.region?.takeIf { observation.precision == "region" && it in ScoringOptions.regions.keys }
-                    PlayerContactRecord("${game.id}/${entry.id}",game.id,entry.id,entry.inning,entry.isTop,
-                        entry.outcome,entry.outcome?.title ?: entry.notation.ifBlank { "结果未注明" },entry.text,observation,point,region)
-                }
+            game.entries.mapNotNull { entry -> if (entry.batterID == playerID) record(game, entry) else null }
         }
         return PlayerContactSelection(games.size, contacts)
+    }
+
+    /** One pass per completed game for the shared index, not one scan per roster member. */
+    internal fun byBatter(game: Game): Map<String, List<PlayerContactRecord>> =
+        game.entries.mapNotNull { entry ->
+            val id = entry.batterID ?: return@mapNotNull null
+            record(game, entry)?.let { id to it }
+        }.groupBy({ it.first }, { it.second })
+
+    private fun record(game: Game, entry: PitchEntry): PlayerContactRecord? {
+        if (entry.kind != "play" && !(entry.kind == "illegal" && entry.outcome != null)) return null
+        val observation = entry.observation
+        val x = observation?.x
+        val y = observation?.y
+        val point = if (observation?.precision == "point" && x != null && y != null &&
+            x.isFinite() && y.isFinite() && x in 0.0..1.0 && y in 0.0..1.0) FieldPoint(x, y) else null
+        val region = observation?.region?.takeIf { observation.precision == "region" && it in ScoringOptions.regions.keys }
+        return PlayerContactRecord("${game.id}/${entry.id}", game.id, entry.id, entry.inning, entry.isTop,
+            entry.outcome, entry.outcome?.title ?: entry.notation.ifBlank { "结果未注明" }, entry.text,
+            observation, point, region)
     }
 }

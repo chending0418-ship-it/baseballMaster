@@ -1,0 +1,16 @@
+[
+  {"fixture": "catalog/catalog-violation-balk-scoring.json", "step": 4, "path": ["pitching", "b2000000-0000-0000-0000-000000000001", "earnedRuns"], "legacy": 0, "v1": 1},
+  {"fixture": "catalog/catalog-violation-catcherInterference-scoring.json", "step": 0, "path": ["unearnedRunnerIDs"], "legacy": [], "v1": ["a2000000-0000-0000-0000-000000000001"]},
+  {"fixture": "catalog/catalog-violation-catcherInterference-scoring.json", "step": 1, "path": ["unearnedRunnerIDs"], "legacy": [], "v1": ["a2000000-0000-0000-0000-000000000001"]},
+  {"fixture": "catalog/catalog-violation-catcherInterference-scoring.json", "step": 2, "path": ["unearnedRunnerIDs"], "legacy": [], "v1": ["a2000000-0000-0000-0000-000000000001"]},
+  {"fixture": "catalog/catalog-violation-catcherInterference-scoring.json", "step": 3, "path": ["pitching", "b2000000-0000-0000-0000-000000000001", "earnedRuns"], "legacy": 1, "v1": 0},
+  {"fixture": "catalog/catalog-violation-catcherInterference-scoring.json", "step": 4, "path": ["pitching", "b2000000-0000-0000-0000-000000000001", "earnedRuns"], "legacy": 1, "v1": 0},
+  {"fixture": "catalog/catalog-violation-catcherInterference-scoring.json", "step": 4, "path": ["unearnedRunnerIDs"], "legacy": [], "v1": ["a2000000-0000-0000-0000-000000000005"]},
+  {"fixture": "catalog/catalog-violation-illegalPitch-scoring.json", "step": 4, "path": ["pitching", "b2000000-0000-0000-0000-000000000001", "earnedRuns"], "legacy": 0, "v1": 1},
+  {"fixture": "catalog/catalog-violation-quickPitch-scoring.json", "step": 4, "path": ["pitching", "b2000000-0000-0000-0000-000000000001", "earnedRuns"], "legacy": 0, "v1": 1},
+  {"fixture": "scoring/violation-balk-scoring.json", "step": 2, "path": ["pitching", "b2000000-0000-0000-0000-000000000001", "earnedRuns"], "legacy": 0, "v1": 1},
+  {"fixture": "scoring/violation-catcherInterference-scoring.json", "step": 0, "path": ["unearnedRunnerIDs"], "legacy": [], "v1": ["a2000000-0000-0000-0000-000000000001"]},
+  {"fixture": "scoring/violation-catcherInterference-scoring.json", "step": 1, "path": ["pitching", "b2000000-0000-0000-0000-000000000001", "earnedRuns"], "legacy": 1, "v1": 0},
+  {"fixture": "scoring/violation-catcherInterference-scoring.json", "step": 2, "path": ["pitching", "b2000000-0000-0000-0000-000000000001", "earnedRuns"], "legacy": 1, "v1": 0},
+  {"fixture": "scoring/violation-catcherInterference-scoring.json", "step": 2, "path": ["unearnedRunnerIDs"], "legacy": [], "v1": ["a2000000-0000-0000-0000-000000000003"]}
+]

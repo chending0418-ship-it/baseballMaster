@@ -9,6 +9,129 @@ dependencies {
 }
 tasks.test { systemProperty("parity.fixtures", rootProject.file("../contracts/fixtures/android-parity").absolutePath) }
 
+// LiveScoring is compiled verbatim in regular builds. Compile the surrounding
+// common reducers against Android's existing Room/wire types. Only their
+// package and imports differ. A lab APK also has an independent reference
+// jar, so place the entire live path in its own namespace in that case.
+val commonRules = rootProject.file("../shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/rules")
+val referenceJar = listOf("seasonPlay", "pitchesD", "statisticsC", "scoringProbe").any {
+    providers.gradleProperty(it).orNull == "enabled"
+}
+val liveScoringSources = tasks.register<Sync>("liveScoringSources") {
+    if (!referenceJar) from(commonRules) { include("LiveScoring.kt") }
+    from(commonRules) {
+        if (referenceJar) include("LiveScoring.kt")
+        include(
+            "MatchEngine.kt", "LineupReplay.kt", "PitchDecision.kt", "BattingDecision.kt",
+            "PitcherInningUsage.kt", "RunAdjudication.kt", "HalfInningRuns.kt",
+        )
+        val imports = if (referenceJar) "" else "\nimport cc.baseballmaster.scoring.rules.*"
+        filter { line: String ->
+            if (line == "package cc.baseballmaster.scoring.rules")
+                "package cc.baseballmaster.scoring.live\n\nimport cc.baseballmaster.core.*$imports"
+            else line
+        }
+    }
+    inputs.property("referenceJar", referenceJar)
+    into(layout.buildDirectory.dir("generated/liveScoring"))
+}
+kotlin.sourceSets.named("main") { kotlin.srcDir(liveScoringSources) }
+
+// Compile the production statistics API directly from KMP. An isolated
+// namespace keeps optional reference JARs independent in parity builds.
+val seasonSources = tasks.register<Sync>("seasonSources") {
+    val shared = rootProject.file("../shared/scoring-engine/src")
+    val pkg = "kotlin/cc/baseballmaster/scoring"
+    from(shared.resolve("commonMain/$pkg")) {
+        include("Season*.kt", "ScoringInput.kt")
+        var expectDeclaration = false
+        filter { line: String ->
+            if (line.startsWith("internal expect class VenueCalendar")) expectDeclaration = true
+            if (expectDeclaration) {
+                if (line == "}") expectDeclaration = false
+                null
+            } else line
+        }
+    }
+    from(shared.resolve("jvmMain/$pkg")) {
+        include("VenueCalendar.kt")
+        filter { line: String -> line.replace("actual ", "") }
+    }
+    filter { line: String ->
+        if (line == "package cc.baseballmaster.scoring") "package cc.baseballmaster.scoring.live.statistics" else line
+    }
+    into(layout.buildDirectory.dir("generated/liveStatistics"))
+}
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(seasonSources)
+    kotlin.srcDir("src/statisticsC/kotlin")
+}
+
+kotlin.sourceSets.named("test") { kotlin.srcDir("src/statisticsCTest/kotlin") }
+tasks.test {
+    val fixtures = rootProject.file("../contracts/statistics-c")
+    inputs.dir(fixtures)
+    systemProperty("statisticsC.fixtures", fixtures.absolutePath)
+}
+
+if (providers.gradleProperty("seasonPlay").orNull == "enabled") {
+    val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+    dependencies { testImplementation(files(shared.resolve("output/kmp-season-play/libs/scoring-engine-jvm.jar"))) }
+    kotlin.sourceSets.named("test") { kotlin.srcDir("src/seasonPlayTest/kotlin") }
+    tasks.test {
+        val fixtures = shared.resolve("contracts/statistics-c")
+        inputs.dir(fixtures)
+        systemProperty("relations.fixtures", fixtures.absolutePath)
+        testLogging.showStandardStreams = true
+    }
+}
+
+if (providers.gradleProperty("pitchesD").orNull == "enabled") {
+    val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+    val jar = shared.resolve("output/kmp-d/libs/scoring-engine-jvm.jar")
+    check(jar.isFile) { "Build the D scoring-engine JVM jar in $shared first" }
+    dependencies { implementation(files(jar)) }
+    kotlin.sourceSets.named("main") { kotlin.srcDir("src/pitchesD/kotlin") }
+    kotlin.sourceSets.named("test") { kotlin.srcDir("src/pitchesDTest/kotlin") }
+    tasks.test {
+        val fixtures = shared.resolve("contracts/pitches-d")
+        inputs.dir(fixtures)
+        systemProperty("pitchesD.fixtures", fixtures.absolutePath)
+        testLogging.showStandardStreams = true
+    }
+}
+
+if (providers.gradleProperty("statisticsC").orNull == "enabled") {
+    val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+    val jar = shared.resolve("output/kmp-c/libs/scoring-engine-jvm.jar")
+    check(jar.isFile) { "Run scripts/kmp/build.sh stats-jvm in $shared first" }
+    dependencies { implementation(files(jar)) }
+    tasks.test {
+        val cases = shared.resolve("contracts/statistics-c")
+        inputs.dir(cases)
+        systemProperty("statisticsC.fixtures", cases.absolutePath)
+        testLogging.showStandardStreams = true
+    }
+}
+
+// Deliberately absent from routine builds, including release. The shared JAR is built separately.
+if (providers.gradleProperty("scoringProbe").orNull == "enabled") {
+    val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
+    val jar = shared.resolve("output/kmp-ab/libs/scoring-engine-jvm.jar")
+    val fixture = shared.resolve("contracts/scoring-ab/pilot.json")
+    check(jar.isFile && fixture.isFile) { "Build the scoring probe and provide contracts/scoring-ab/pilot.json under $shared" }
+    dependencies { implementation(files(jar)) }
+    kotlin.sourceSets.named("main") { kotlin.srcDir("src/scoringProbe/kotlin") }
+    kotlin.sourceSets.named("test") {
+        kotlin.srcDirs("src/scoringProbeChecks/kotlin", "src/scoringProbeTest/kotlin")
+    }
+    tasks.test {
+        inputs.file(fixture)
+        systemProperty("scoringProbe.fixture", fixture.absolutePath)
+        testLogging.showStandardStreams = true
+    }
+}
+
 // Generated wire files are validation artifacts, never reference-fixture replacements.
 tasks.test {
     providers.environmentVariable("BM_IOS_FIXTURES").orNull?.takeIf { it.isNotBlank() }?.let {

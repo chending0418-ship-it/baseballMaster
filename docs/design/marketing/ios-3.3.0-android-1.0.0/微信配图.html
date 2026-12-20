@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<title>棒球比赛记录大师 · 跨年杯 · 微信配图</title>
+<style>
+:root{--pine:#092a2a;--leaf:#087455;--glow:#d7fc60;--chalk:#f9f8ef}
+*{box-sizing:border-box}body{margin:0;background:#bbb;font-family:"PingFang SC","Hiragino Sans GB",sans-serif}
+article{width:1080px;height:1440px;position:relative;isolation:isolate;overflow:hidden;background:var(--pine);color:var(--chalk);margin:0 auto 32px;--accent:var(--glow);--soft:#dcece6}
+article.pale{background:#f8f6ec;color:var(--pine);--accent:#00765d;--soft:#29514b}
+.mast{position:absolute;top:64px;height:80px;left:50%;transform:translateX(-50%);z-index:6}
+footer{position:absolute;bottom:54px;left:55px;right:64px;display:flex;align-items:center;justify-content:space-between;font-weight:500;font-size:20px;letter-spacing:.1px;z-index:6}
+footer img{height:50px}
+footer span{display:flex;align-items:center;gap:26px;white-space:nowrap}
+#cover .credit{position:absolute;bottom:74px;left:7px;white-space:nowrap}
+footer .credit{font:400 18px "PingFang SC",sans-serif;color:#cedfd9}footer b{font:700 21px Arial,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+h1,h2,p{margin:0}
+h1{font-weight:600;font-size:98px;line-height:1.14;letter-spacing:-4px}
+em{font-style:normal;color:var(--accent)}
+p{font-weight:400;line-height:1.62;font-size:31px;letter-spacing:-.4px;color:var(--soft)}
+.sub{font-size:25px;font-weight:600;color:var(--accent);letter-spacing:2px}
+.head{position:absolute;z-index:4;left:64px;top:207px}
+.head h1{margin:18px 0 20px -4px}
+.dark{background:radial-gradient(ellipse 100% 72% at 88% 58%,#147761 0%,#0b493d 43%,#092a2a 84%)}
+.lanes{position:absolute;inset:0;pointer-events:none;z-index:-1;overflow:hidden;opacity:.65}
+.lanes:after{content:"";position:absolute;inset:0;background-image:radial-gradient(#97f5d8 .8px,transparent 1px);background-size:7px 7px;mask-image:radial-gradient(ellipse at 85% 56%,#0009, transparent 60%)}
+.field{position:absolute;width:1350px;left:-76px;top:260px;color:#9ff2d6;opacity:.34;transform:rotate(-9deg)}
+.frame{--edge:13px;--radius:59px;position:absolute;background:#080909;border-radius:var(--radius);padding:var(--edge);box-shadow:0 0 0 2px #161413,0 0 0 4px #a6a8a2,0 0 0 6px #626865,4px 6px 0 6px #232b2b,10px 26px 52px #02141161,20px 35px 70px #081c1b32}
+.frame>img{display:block;width:100%;border-radius:calc(var(--radius) - var(--edge))}
+.frame.phone:before{content:"";position:absolute;z-index:1;top:2.8%;left:36%;height:2.75%;width:28%;border-radius:50px;background:#090909}
+.frame.droid{--radius:44px;--edge:11px}
+.frame.droid:before{content:"";position:absolute;width:3%;aspect-ratio:1;border-radius:100%;left:48.5%;top:2.1%;background:#111212}
+.ball{position:absolute;z-index:3;filter:drop-shadow(10px 22px 16px #03212162)}
+.version{font:600 28px Arial,sans-serif;letter-spacing:1px;display:flex;align-items:center;gap:14px;color:var(--accent)}
+.version i{display:inline-block;width:5px;height:5px;background:currentColor;border-radius:99px}
+#cover .frame{width:418px;left:561px;top:331px;transform:perspective(2500px) rotateY(-12deg) rotateZ(7deg)}
+#cover .head{top:255px}
+#cover h1{font-size:95px;margin:33px 0 32px -5px}
+#cover p{max-width:405px}
+#cover .ball{width:311px;left:196px;top:936px;}
+#cover .trail{position:absolute;left:-130px;top:805px;width:730px;color:var(--glow);opacity:.85;z-index:-1}
+#cover .dates{position:absolute;top:773px;left:64px;font-weight:500;font-size:27px;line-height:1.5;letter-spacing:.04em}
+.dates b{display:block;font:italic 700 44px Arial;color:var(--glow);letter-spacing:-.04em}
+#rival .frame{width:387px;left:109px;top:409px;transform:perspective(2700px) rotateY(8deg) rotateZ(-5deg)}
+#rival .head{top:202px}
+#rival h1{font-size:91px}
+#rival .result{position:absolute;left:599px;right:71px;top:466px}
+#rival .mark{position:absolute;left:-720px;top:350px;width:1280px;height:1280px;border-radius:50%;background:radial-gradient(circle closest-side,#249575,#045847 67%,#006451 68%,#006451 78%,#eff3e0 78.2%,#eff3e0 78.6%,#0b6b58 78.7%);z-index:-1;mask-image:linear-gradient(0deg,transparent 24%,black 48%,transparent 100%)}
+#rival .result h2{font-size:37px;font-weight:500;margin-bottom:8px}
+#rival .result .rec{white-space:nowrap;letter-spacing:-3px;font-size:54px;font-weight:600;padding-bottom:22px;border-bottom:2px solid #092a2a33}
+#rival .result b{font:italic 800 111px Arial;color:#087455;letter-spacing:-.06em;margin-right:9px}
+#rival .result .sets{display:grid;grid-template-columns:auto 1fr auto;gap:18px 22px;align-items:baseline;font-weight:600;font-size:31px;padding:27px 0;border-bottom:2px solid #092a2a33}
+#rival .result .sets small{font:500 24px Arial;color:var(--soft)}
+#rival .result .sets strong{font:700 31px Arial}
+#rival .result p{margin-top:36px;font-size:30px}
+#player{text-align:center;background:radial-gradient(ellipse 105% 50% at 55% 54%,#267260,#092a2a)}
+#player .head{top:208px;right:64px}
+#player h1{font-size:83px}
+#player .tablet{width:826px;left:127px;top:453px;--radius:40px;--edge:24px}
+#player .tablet:before{position:absolute;top:9px;left:50%;width:8px;height:8px;border-radius:50%;background:#1d2531;content:""}
+#player .crop{position:absolute;inset:0;bottom:174px;overflow:hidden;mask-image:linear-gradient(black 92%,transparent)}
+#player .caption{position:absolute;bottom:129px;width:100%;font-size:23px;color:#d8ede5}
+#handoff .head{right:64px;top:194px;text-align:center}
+#handoff h1{font-size:91px}
+#handoff .head p{font-size:30px}
+#handoff .phones{overflow:hidden;position:absolute;inset:0 0 145px;mask-image:linear-gradient(black 80%,transparent)}
+#handoff .frame.phone{left:132px;top:505px;width:397px;transform:rotate(-7deg)}
+#handoff .frame.droid{left:552px;top:520px;width:397px;transform:rotate(7deg)}
+#handoff .arc{position:absolute;top:516px;left:10%;width:80%;aspect-ratio:1;border:3px solid #b6d7c5;border-radius:50%;box-shadow:0 0 0 45px #f8f6ec,0 0 0 47px #ccdfc9,0 0 0 92px #f8f6ec,0 0 0 94px #d5e3d0;z-index:-1}
+#handoff .path{position:absolute;top:678px;left:479px;z-index:4;filter:drop-shadow(0 7px 14px #092a2a30)}
+#handoff .hint{position:absolute;bottom:144px;width:100%;font-size:24px;text-align:center;color:var(--soft)}
+#banner{width:2350px;height:1000px;background:radial-gradient(ellipse 65% 97% at 76% 64%,#146951,#092a2a)}
+#banner .mast{left:116px;top:92px;height:84px;transform:none}
+#banner .head{left:116px;top:261px}
+#banner h1{font-size:141px;line-height:1.1;letter-spacing:-6px;margin:37px 0 34px -7px}
+#banner p{font-size:40px}
+#banner .version{font-size:33px}
+#banner .frame{width:393px;top:74px;left:1533px;transform:perspective(2500px) rotateY(-16deg) rotateZ(10deg)}
+#banner .field{top:-90px;left:819px;width:1670px}
+#banner .ball{width:316px;left:1162px;top:521px;}
+#banner footer{left:105px;right:87px;bottom:63px}
+#banner footer span{font-size:21px}
+#square{height:1080px}
+#square .head{top:235px}
+#square .head h1{font-size:94px;line-height:1.15;margin:30px 0}
+#square .frame{width:357px;top:257px;left:633px;transform:perspective(2300px) rotateY(-9deg) rotateZ(7deg)}
+#square .phonecrop{position:absolute;inset:0 0 110px;mask-image:linear-gradient(black 79%,transparent)}
+#square .ball{width:240px;top:632px;left:326px;}
+#square .field{top:90px}
+#square .head p{font-size:32px}
+.devices .pair{position:absolute;inset:0 0 115px;mask-image:linear-gradient(black 85%,transparent)}
+.devices .pair .phone{z-index:1}
+.devices #cover .head,.devices #square .head{inset:213px 55px auto;text-align:center}
+.devices .head .version{justify-content:center}
+.devices #banner .head .version{justify-content:start}
+.devices #cover .head h1,.devices #square .head h1{font-size:88px;letter-spacing:-.035em;margin:28px 0 18px}
+.devices #cover .head p,.devices #square .head p{max-width:none;font-size:32px}
+.devices #cover .phone{width:437px;left:114px;top:548px;transform:perspective(2500px) rotateY(8deg) rotateZ(-8deg)}
+.devices #cover .droid{width:416px;left:558px;top:598px;transform:perspective(2500px) rotateY(-8deg) rotateZ(8deg)}
+.devices #square .head{top:187px}
+.devices #square .head h1{margin:18px 0 13px}
+.devices #square .phone{width:398px;left:142px;top:489px;transform:perspective(2500px) rotateY(6deg) rotateZ(-8deg)}
+.devices #square .droid{width:381px;left:539px;top:517px;transform:perspective(2500px) rotateY(-8deg) rotateZ(7deg)}
+.devices #banner .pair{bottom:0;mask-image:none}
+.devices #banner .phone{width:369px;left:1267px;top:95px;transform:perspective(2500px) rotateY(6deg) rotateZ(-8deg)}
+.devices #banner .droid{width:341px;left:1652px;top:146px;transform:perspective(2500px) rotateY(-8deg) rotateZ(7deg)}
+</style>
+<body>
+<template id="field"><div class="lanes"><svg class="field" viewBox="0 0 1200 1100" fill="none" stroke="currentColor">
+<path stroke-width="2" d="M-80 295 Q600 -298 1280 295 M-70 332 Q600 -256 1270 332 L600 1002 -70 332 M600 1002l300-300-300-300-300 300Z"/>
+<path stroke-dasharray="3 7" d="M-50 368 Q600 -217 1250 368 M60 315L600 855l540-540 M183 585Q600 114 1017 585"/>
+<g transform="rotate(45 600 702)" fill="currentColor"><rect x="372" y="474" width="28" height="28"/><rect x="800" y="474" width="28" height="28"/><rect x="372" y="902" width="28" height="28"/></g>
+<circle cx="600" cy="702" r="45" stroke-width="2"/><circle cx="600" cy="702" r="274"/>
+</svg></div></template>
+<article class="dark" id="cover" data-title="01-跨年的三场比赛" data-index="01">
+<div class="head"><div class="version"></div><h1>比赛跨了年<br><em>战绩一起看</em></h1>
+<p>把三场比赛放进跨年杯，<br>一起看战绩和球员表现。</p></div>
+<div class="dates">跨年杯 · 赛会管理<b>12.30 — 01.02</b></div>
+<svg class="trail" viewBox="0 0 730 410" stroke="currentColor" fill="none"><path d="M0 468 Q143 41 620 308" stroke-width="4"/><path d="M0 441 Q131 32 617 285" stroke-width="1.5"/><path d="M0 430 Q128 24 562 256" stroke-dasharray="2 8" stroke-width="3"/></svg>
+<div class="frame phone"><img src="assets/iphone-tournament.png"></div>
+<img class="ball" src="assets/Tage-Olsin-baseball.png"></article>
+<article id="rival" class="pale" data-title="02-对手战绩" data-index="02">
+<div class="head"><div class="sub">跨年杯　/　球队统计</div><h1><em>对手的战绩</em>也能查</h1></div>
+<div class="mark"></div>
+<div class="frame droid"><img src="assets/android-cup.png"></div>
+<div class="result"><h2>海鹰 · 本届出赛 2 场</h2><div class="rec"><b>1</b> 胜　<b>1</b> 负</div>
+<div class="sets"><small>12.30</small><span>对北岸</span><strong>3 ∶ 5</strong><small>12.31</small><span>对南湾</span><strong>4 ∶ 1</strong></div>
+<p>在「统计」里选海鹰，再选跨年杯。即便只当过对手，也能查到它的两场比赛。</p></div>
+</article>
+<article id="player" class="dark" data-title="03-球员与落点" data-index="03">
+<div class="head"><div class="sub">跨年杯　/　球员详情</div><h1>林澈把球<em>打到哪儿了？</em></h1><p>5 打数　／　2 安打　／　打率 .400</p></div>
+<div class="crop"><div class="frame tablet"><img src="assets/ipad-player.png"></div></div>
+<div class="caption">选中这两场比赛，就能看到林澈的 5 个击球落点。</div>
+</article>
+<article class="pale" id="handoff" data-title="04-换台设备接着记" data-index="04">
+<div class="head"><div class="sub">iOS 3.3.0　/　Android 1.0.0</div><h1>换台设备，<em>接着记</em></h1>
+<p>导出备份，在另一台设备上核对并合并。<br>所选比赛的赛会分组和已确认的球员关联一起带走。</p></div>
+<div class="phones"><div class="arc"></div>
+<div class="frame phone"><img src="assets/iphone-tournament.png"></div>
+<div class="frame droid"><img src="assets/android-tournament.png"></div>
+<svg class="path" width="122" height="122" viewBox="0 0 122 122"><circle cx="61" cy="61" r="59" fill="#d7fc60"/><path stroke="#092a2a" stroke-linecap="round" stroke-linejoin="round" stroke-width="7" fill="none" d="M29 47H91L72 29 M93 75H31L50 93"/></svg></div>
+<div class="hint">遇到归属冲突时，保留本机已有的分组与关联。</div>
+</article>
+<article class="dark" id="banner" data-title="05-公众号横版头图">
+<div class="head"><div class="version"></div><h1>比赛跨了年<br><em>战绩一起看</em></h1><p>按赛会查战绩，看每名球员的击球落点。</p></div>
+<div class="frame phone"><img src="assets/iphone-tournament.png"></div>
+<img class="ball" src="assets/Tage-Olsin-baseball.png"></article>
+<article class="dark" id="square" data-title="06-微信方形分享图">
+<div class="head"><div class="version"></div><h1>比赛跨了年<br><em>战绩一起看</em></h1><p>三场比赛，一届跨年杯。</p></div>
+<div class="phonecrop"><div class="frame phone"><img src="assets/iphone-tournament.png"></div></div>
+<img class="ball" src="assets/Tage-Olsin-baseball.png"></article>
+<script>
+const brands='../../../../../../brand/'
+if(location.search==='?devices'){
+ document.body.classList.add('devices')
+ for(const page of document.querySelectorAll('article')){
+  if(!page.querySelector('.ball')){page.remove();continue}
+  page.querySelector('.ball').remove()
+  page.querySelectorAll('.dates,.trail').forEach(node=>node.remove())
+  page.dataset.title=page.dataset.title+'-双机版'
+  if(page.id!=='banner'){
+   page.querySelector('h1').innerHTML='比赛跨了年，<em>战绩一起看</em>'
+   page.querySelector('p').textContent='三场比赛，一届跨年杯。点开海鹰，看看对手的战绩。'
+  }
+  const pair=document.createElement('div')
+  pair.className='pair'
+  pair.append(page.querySelector('.phone'))
+  pair.insertAdjacentHTML('beforeend','<div class="frame droid"><img src="assets/android-cup.png"></div>')
+  page.querySelector('.phonecrop')?.remove()
+  page.append(pair)
+ }
+}
+for(const article of document.querySelectorAll('article')){
+ const reverse=article.classList.contains('dark')?'-reverse':''
+ if(reverse && article.id!=='player')article.prepend(document.getElementById('field').content.cloneNode(true))
+ const top=document.createElement('img')
+ top.className='mast'
+ top.src=brands+'specifications/1.3/assets/scorekeeper-horizontal'+reverse+'.svg'
+ article.append(top)
+ const version=article.querySelector('.version')
+ if(version)version.innerHTML='iOS 3.3.0<i></i>Android 1.0.0'
+ const footer=document.createElement('footer')
+ const page=article.dataset.index
+ footer.innerHTML='<img src="'+brands+'references/baseballmaster-2026-10-22/baseballmaster-horizontal'+reverse+'.svg"><span>跨年杯 · 数据为示例'+(page?'<b>'+page+' / 04</b>':'')+'</span>'
+ if(article.querySelector('.ball')){
+  const credit=document.createElement('div')
+  credit.className='credit'
+  credit.textContent='摄影 Tage Olsin  ·  透明版 TBloemink  ·  CC BY-SA 2.0'
+  footer.insertBefore(credit, footer.lastChild)
+ }
+ article.append(footer)
+}
+</script></body></html>

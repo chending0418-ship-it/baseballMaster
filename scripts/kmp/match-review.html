@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>九局逐球核对 · 棒球比赛记录大师</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",Arial,sans-serif;color:#102c3d;background:#f4f7f5;--rule:#d2dfda;--mute:#4f6870;--pine:#14654e;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body,h1,p{margin:0}main{width:min(1090px,92vw);margin:0 auto;padding:24px 0}
+header,.row,nav,.stops,footer,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{color:var(--mute);font-size:14px}header{border-bottom:1px solid var(--rule);padding-bottom:17px}header strong{color:var(--pine);font-size:17px}
+a{color:var(--pine);text-underline-offset:4px}h1{font-size:clamp(25px,3vw,36px);letter-spacing:-.02em}.row{margin:24px 0 20px;flex-wrap:wrap}
+p,.row span{color:var(--mute);line-height:1.6;font-size:15px}
+button{font:inherit;background:white;color:inherit;border:1px solid var(--rule);border-radius:8px;min-height:42px;padding:8px 13px;cursor:pointer}button:disabled{opacity:.45;cursor:default}
+button:not(:disabled):hover{background:#e6f2eb}button[aria-pressed=true],button[aria-pressed=true]:hover,.next,.next:not(:disabled):hover{background:var(--pine);color:white;border-color:var(--pine)}
+button:focus-visible,input:focus-visible{outline:3px solid #cb902e;outline-offset:3px}
+nav{flex-wrap:wrap;gap:7px;justify-content:start}nav button{font-size:14px}
+section{margin:16px 0 21px;display:grid;grid-template-columns:4fr 5fr;border-radius:12px;overflow:hidden;background:white;border:1px solid var(--rule)}
+.field{background:#103e37;color:#fff;padding:24px 28px;display:flex;flex-flow:column;justify-content:space-between}
+.board{display:grid;grid-template-columns:1fr auto 1fr;text-align:center;align-items:center;font-size:17px;color:#daeee4}.board b{display:block;font-size:54px;color:white;line-height:1.22}
+#inning{font-weight:650;padding:8px;border-bottom:2px solid #f6ce78}
+svg{display:block;width:min(290px,94%);margin:0 auto}text{font-size:13px;font-weight:600;fill:#fff;text-anchor:middle}
+.count{display:flex;justify-content:space-evenly;gap:8px;padding-top:14px;border-top:1px solid #ffffff47}
+article{padding:26px 30px;display:flex;flex-flow:column;justify-content:center;min-width:0}
+h2{font-size:24px;margin:10px 0 7px}#marker{color:var(--pine);font-size:14px;font-weight:600;letter-spacing:.02em}#note{min-height:54px}
+dl{display:grid;grid-template-columns:auto auto;gap:12px 25px;margin:15px 0 19px}dl div{padding-top:11px;border-top:1px solid var(--rule)}dt{color:var(--mute);font-size:13px}dd{font-size:19px;font-weight:600;margin:4px 0 0;overflow-wrap:anywhere}
+.controls{gap:8px}.controls output{flex:1;text-align:center;font-size:14px}input{width:100%;margin:18px 0 8px;accent-color:var(--pine);cursor:pointer}
+.stops{font-size:12px;color:var(--mute)}h3{font-size:18px;margin:0 0 13px}
+.table{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap;text-align:left}th,td{padding:11px 18px;border-bottom:1px solid var(--rule)}th{color:var(--mute);font-size:13px;font-weight:500}td:first-child{font-weight:600}td:last-child{color:var(--pine)}
+footer{padding-top:20px;flex-wrap:wrap;line-height:1.7}#timeline{position:relative}.field,.board,.count,#marker,.controls{font-variant-numeric:tabular-nums}
+@media(max-width:760px){main{padding-top:18px}.row{gap:3px;margin:18px 0 13px}.row span{font-size:13px}header span{display:none}nav{gap:5px}nav button{font-size:13px;padding:6px 9px;min-height:38px}section{grid-template-columns:1fr}.field{padding:14px 16px}.board b{font-size:37px}.board{font-size:15px}svg{width:174px}.count{padding-top:9px}article{padding:20px 16px}h2{font-size:21px}#note{min-height:auto}dd{font-size:16px}th,td{padding:9px 12px 9px 0}header strong{font-size:15px}.controls button{padding:6px 10px}dl{gap:10px 16px}}
+</style>
+</head>
+<body>
+<main>
+<header><strong>棒球比赛记录大师</strong><span>iOS 3.3.0　·　Android 1.0.0　/　共用记分引擎</span><a href="../kmp-d/screenshots.html">看三端原图 ↗</a></header>
+<div class="row"><h1>这场球是怎么记完的</h1><span>九局　·　300 球　·　305 次操作　·　三端逐步一致</span></div>
+<nav aria-label="关键节点"></nav>
+<section>
+<div class="field">
+<div class="board"><div>客队 A<b id="away"></b></div><div id="inning"></div><div>主队 B<b id="home"></b></div></div>
+<svg viewBox="0 0 286 206" role="img" aria-label="场上跑者">
+<path d="M143 179 15 57 Q143 -44 271 57 Z" fill="#236151"/>
+<path d="M143 179 15 57 M143 179 271 57" fill="none" stroke="#a3cbb0" stroke-width="1"/>
+<path d="M143 179 79 118 143 57 207 118 Z" fill="#1a4d40" stroke="#c49a70" stroke-width="11"/>
+<path d="M143 179 79 118 143 57 207 118 Z" fill="none" stroke="#f9edce" stroke-width="2"/>
+<rect x="136" y="115" width="14" height="5" fill="#fff"/>
+<path fill="#fff" d="M135 172h16v8l-8 7-8-7Z"/>
+<g id="bags"></g>
+</svg>
+<div id="count" class="count"></div>
+</div>
+<article aria-live="polite">
+<div id="marker"></div><h2 id="title"></h2><p id="note"></p>
+<dl><div><dt>当前打者</dt><dd id="batter"></dd></div><div><dt>投手</dt><dd id="pitcher"></dd></div>
+<div><dt>垒上跑者</dt><dd id="on"></dd></div><div><dt>比赛状态</dt><dd id="status"></dd></div></dl>
+<div class="controls"><button id="prev">← 上一步</button><output id="revision" for="step"></output><button class="next" id="next">下一步 →</button></div>
+<input aria-label="选择记录步骤" id="step" type="range" min="1" max="305" value="122">
+<div class="stops"><span>第 1 球</span><span>拖动或按左右键逐步查看</span><span>确认终场</span></div>
+</article>
+</section>
+<h3>同一步，三端分别记录了什么</h3>
+<div class="table"><table><thead><tr><th>模拟器</th><th>球数</th><th>比分</th><th>投手用球数</th><th>进程</th><th>核对结果</th></tr></thead><tbody></tbody></table></div>
+<footer><span>本页根据合成比赛的实测记录绘制。第 120 球写入后退出进程，重开只读一次，第 121 球接续记分。</span><a href="comparison.json">核对明细</a></footer>
+</main>
+<script>
+const devices=__ACTUAL_TRACES__
+const points=[
+ [1,'开局','第一球','B9 投出坏球，A1 继续打击。'],
+ [4,'保送','A1 四坏保送','B9 投了 4 球，留下 1 名跑者。'],
+ [5,'换投','主队换上 B10','B9 留下的跑者仍由 B9 负责。投手更换不改变垒位。'],
+ [6,'代跑','A10 替下 A1','A10 成为一垒跑者。此后这名跑者得分，责任仍属于 B9。'],
+ [18,'得分','A10 回本垒，客队领先','第四次保送，A4 得 1 打点。A10 得分，B9 承担 1 分自责，B10 不承担这分。'],
+ [122,'中断','保存第 120 球，退出进程','三端均已完成 7 次分段写入。重开后从保存的历史重建，比分、投手和下一位打者保持不变。'],
+ [123,'重开续记','第 121 球接着记','已关闭新场试用。原场次仍按开赛时的版本续记，A5 面对 B10，第一球是坏球。'],
+ [287,'改判前','先回看第 20 球','比赛已到第 285 球。第 20 球原记为未挥棒好球。'],
+ [288,'改判','第 20 球改为挥空','重放之后，判定发生变化。球数、比分和投手用球数都不变。'],
+ [289,'撤回','恢复未挥棒好球','更正和撤回都有记录。继续记分时没有新增一球。'],
+ [304,'待确认','最后一个出局','九局下半三出局，客队领先。比赛等待确认，未提前标为终场。'],
+ [305,'终场','确认终场，客队 1 比 0 获胜','主队两名投手合计 159 球，客队投手 141 球。合计 300 球，54 次三振，18 个半局。']
+]
+const $=s=>document.querySelector(s),set=(id,v)=>{$('#'+id).textContent=v}
+const marks=['一垒','二垒','三垒']
+const order={phone:'iPhone',pad:'iPad',android:'Android'}
+function update(n,hash=true){
+ n=Number.isInteger(n)&&n>=1&&n<=305?n:122
+ const p=devices.phone[n-1],special=points.find(r=>r[0]===n)
+ $('#step').value=n
+ set('revision',n+' / 305');set('away',p.awayRuns);set('home',p.homeRuns)
+ set('inning',p.inning+' 局'+(p.top?'上':'下'))
+ const balls=p.bases.map((who,k)=>who?marks[k]+' '+who:'').filter(Boolean)
+ set('on',balls.join('　')||'无人')
+ $('#bags').innerHTML=[[207,118,242,122],[143,57,143,35],[79,118,44,122]].map(([x,y,u,v],k)=>'<rect x="'+(x-8)+'" y="'+(y-8)+'" width="16" height="16" fill="'+(p.bases[k]?'#ffd173':'#fff')+'" transform="rotate(45 '+x+' '+y+')"/><text x="'+u+'" y="'+v+'">'+(p.bases[k]||marks[k])+'</text>').join('')
+ $('#count').innerHTML=[p.balls+' 坏球',p.strikes+' 好球',p.outs+' 出局'].map(v=>'<span>'+v+'</span>').join('')
+ set('marker','第 '+p.pitches+' 球　/　'+(n<=122?'首次开赛':'重开后'))
+ set('status',p.final?'已结束':p.pending?'等待确认终场':p.corrected?'已更正第 20 球':'进行中')
+ set('batter',p.final||p.pending?'—':p.batter);set('pitcher',p.pitcher+' · '+p.pitchCounts[p.pitcher]+' 球')
+ const prev=devices.phone[n-2],out=prev&&p.action==='calledStrike'&&prev.strikes===2
+ set('title',special?special[2]:out?'三振出局':p.action==='ball'?(p.balls===0?'四坏保送':'坏球'):'未挥棒好球')
+ set('note',special?special[3]:out&&p.outs===0?'第三个出局，攻守交换。垒位和出局数已清空。':out?'本打席结束，轮到下一棒。':'投球已记录。继续核对球数和投手用球数。')
+ $('#prev').disabled=n===1;$('#next').disabled=n===305
+ document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',points[i][0]===n))
+ $('tbody').innerHTML=Object.entries(order).map(([key,label])=>{
+   const v=devices[key][n-1],pitchers=['B9','B10','A9'].filter(k=>v.pitchCounts[k]).map(k=>k+' '+v.pitchCounts[k]).join('　')
+   return '<tr><td>'+label+'</td><td>'+v.pitches+'</td><td>'+v.awayRuns+' ∶ '+v.homeRuns+'</td><td>'+pitchers+'</td><td>'+(n<=122?'首次':'重开后')+'</td><td>✓ 一致</td></tr>'
+ }).join('')
+ if(hash)history.replaceState(null,'','#'+n)
+}
+for(const [n,label] of points){const b=document.createElement('button');b.textContent=label;b.onclick=()=>update(n);$('nav').append(b)}
+$('#prev').onclick=()=>update(Number($('#step').value)-1);$('#next').onclick=()=>update(Number($('#step').value)+1)
+$('#step').oninput=e=>update(Number(e.target.value))
+window.addEventListener('keydown',e=>{if(e.target===$('#step')||e.metaKey||e.altKey||e.ctrlKey)return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();update(Math.min(305,Math.max(1,Number($('#step').value)+(e.key==='ArrowLeft'?-1:1))))}})
+window.addEventListener('hashchange',()=>update(Number(location.hash.slice(1)),false))
+update(Number(location.hash.slice(1)),false)
+</script>
+</body>
+</html>

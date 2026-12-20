@@ -1,0 +1,97 @@
+[
+  {
+    "name": "loaded",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 3, "innings": 6, "top": true, "outs": 1, "balls": 3, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 1, "homeRuns": 2}, "steps": []},
+    "expected": {"inning": 3, "top": true, "outs": 1, "balls": 3, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 1, "homeRuns": 2, "pitches": 0, "rbi": 0, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 0, "lastRuns": 0}
+  },
+  {
+    "name": "wild",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 3, "innings": 6, "top": true, "outs": 1, "balls": 3, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 1, "homeRuns": 2}, "steps": [{"id": "op1", "at": 1000, "action": "fourthBallWP"}]},
+    "expected": {"inning": 3, "top": true, "outs": 1, "balls": 0, "strikes": 0, "bases": [4, 1, 0], "batter": 5, "awayRuns": 3, "homeRuns": 2, "pitches": 1, "rbi": 1, "walks": 1, "wildPitches": 1, "passedBalls": 0, "pending": "", "final": false, "revision": 1, "lastRuns": 2}
+  },
+  {
+    "name": "passed",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 3, "innings": 6, "top": true, "outs": 1, "balls": 3, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 1, "homeRuns": 2}, "steps": [{"id": "op1", "at": 1000, "action": "fourthBallPB"}]},
+    "expected": {"inning": 3, "top": true, "outs": 1, "balls": 0, "strikes": 0, "bases": [4, 1, 0], "batter": 5, "awayRuns": 3, "homeRuns": 2, "pitches": 1, "rbi": 1, "walks": 1, "wildPitches": 0, "passedBalls": 1, "pending": "", "final": false, "revision": 1, "lastRuns": 2}
+  },
+  {
+    "name": "corrected",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 3, "innings": 6, "top": true, "outs": 1, "balls": 3, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 1, "homeRuns": 2}, "steps": [{"id": "op1", "at": 1000, "action": "ball"}]},
+    "expected": {"inning": 3, "top": true, "outs": 1, "balls": 0, "strikes": 0, "bases": [4, 1, 2], "batter": 5, "awayRuns": 2, "homeRuns": 2, "pitches": 1, "rbi": 1, "walks": 1, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 1, "lastRuns": 1}
+  },
+  {
+    "name": "next",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 3, "innings": 6, "top": true, "outs": 1, "balls": 3, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 1, "homeRuns": 2}, "steps": [{"id": "op1", "at": 1000, "action": "ball"}, {"id": "op2", "at": 2000, "action": "calledStrike"}]},
+    "expected": {"inning": 3, "top": true, "outs": 1, "balls": 0, "strikes": 1, "bases": [4, 1, 2], "batter": 5, "awayRuns": 2, "homeRuns": 2, "pitches": 2, "rbi": 1, "walks": 1, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 2, "lastRuns": 0}
+  },
+  {
+    "name": "timingNone",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 5, "innings": 6, "top": true, "outs": 2, "balls": 0, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 2, "homeRuns": 2}, "steps": [{"id": "op1", "at": 1000, "action": "timingTag", "before": []}]},
+    "expected": {"inning": 5, "top": false, "outs": 0, "balls": 0, "strikes": 0, "bases": [0, 0, 0], "batter": 1, "awayRuns": 2, "homeRuns": 2, "pitches": 1, "rbi": 0, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 1, "lastRuns": 0}
+  },
+  {
+    "name": "timing",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 5, "innings": 6, "top": true, "outs": 2, "balls": 0, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 2, "homeRuns": 2}, "steps": [{"id": "op1", "at": 1000, "action": "timingTag", "before": [3]}]},
+    "expected": {"inning": 5, "top": false, "outs": 0, "balls": 0, "strikes": 0, "bases": [0, 0, 0], "batter": 1, "awayRuns": 3, "homeRuns": 2, "pitches": 1, "rbi": 1, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 1, "lastRuns": 1}
+  },
+  {
+    "name": "timingBoth",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 5, "innings": 6, "top": true, "outs": 2, "balls": 0, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 2, "homeRuns": 2}, "steps": [{"id": "op1", "at": 1000, "action": "timingTag", "before": [3, 2]}]},
+    "expected": {"inning": 5, "top": false, "outs": 0, "balls": 0, "strikes": 0, "bases": [0, 0, 0], "batter": 1, "awayRuns": 4, "homeRuns": 2, "pitches": 1, "rbi": 2, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 1, "lastRuns": 2}
+  },
+  {
+    "name": "force",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 5, "innings": 6, "top": true, "outs": 2, "balls": 0, "strikes": 1, "bases": [1, 2, 3], "batter": 4, "awayRuns": 2, "homeRuns": 2}, "steps": [{"id": "op1", "at": 1000, "action": "timingForce"}]},
+    "expected": {"inning": 5, "top": false, "outs": 0, "balls": 0, "strikes": 0, "bases": [0, 0, 0], "batter": 1, "awayRuns": 2, "homeRuns": 2, "pitches": 1, "rbi": 0, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 1, "lastRuns": 0}
+  },
+  {
+    "name": "walkoff",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 6, "innings": 6, "top": false, "outs": 1, "balls": 1, "strikes": 1, "bases": [0, 2, 3], "batter": 4, "awayRuns": 3, "homeRuns": 3}, "steps": [{"id": "op1", "at": 1000, "action": "single"}]},
+    "expected": {"inning": 6, "top": false, "outs": 1, "balls": 0, "strikes": 0, "bases": [4, 0, 2], "batter": 5, "awayRuns": 3, "homeRuns": 4, "pitches": 1, "rbi": 1, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "finish", "final": false, "revision": 1, "lastRuns": 1}
+  },
+  {
+    "name": "homer",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 6, "innings": 6, "top": false, "outs": 1, "balls": 1, "strikes": 1, "bases": [0, 2, 3], "batter": 4, "awayRuns": 3, "homeRuns": 3}, "steps": [{"id": "op1", "at": 1000, "action": "homeRun"}]},
+    "expected": {"inning": 6, "top": false, "outs": 1, "balls": 0, "strikes": 0, "bases": [0, 0, 0], "batter": 5, "awayRuns": 3, "homeRuns": 6, "pitches": 1, "rbi": 3, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "finish", "final": false, "revision": 1, "lastRuns": 3}
+  },
+  {
+    "name": "final",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 6, "innings": 6, "top": false, "outs": 1, "balls": 1, "strikes": 1, "bases": [0, 2, 3], "batter": 4, "awayRuns": 3, "homeRuns": 3}, "steps": [{"id": "op1", "at": 1000, "action": "single"}, {"id": "op2", "at": 2000, "action": "confirm"}]},
+    "expected": {"inning": 6, "top": false, "outs": 1, "balls": 0, "strikes": 0, "bases": [4, 0, 2], "batter": 5, "awayRuns": 3, "homeRuns": 4, "pitches": 1, "rbi": 1, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": true, "revision": 2, "lastRuns": 0}
+  },
+  {
+    "name": "reopen",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 6, "innings": 6, "top": false, "outs": 1, "balls": 1, "strikes": 1, "bases": [0, 2, 3], "batter": 4, "awayRuns": 3, "homeRuns": 3}, "steps": [{"id": "op1", "at": 1000, "action": "single"}, {"id": "op2", "at": 2000, "action": "confirm"}, {"id": "op3", "at": 3000, "action": "reopen"}]},
+    "expected": {"inning": 6, "top": false, "outs": 1, "balls": 0, "strikes": 0, "bases": [4, 0, 2], "batter": 5, "awayRuns": 3, "homeRuns": 4, "pitches": 1, "rbi": 1, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 3, "lastRuns": 0}
+  },
+  {
+    "name": "resumed",
+    "request": {"version": 1, "initial": {"mode": "standard", "inning": 6, "innings": 6, "top": false, "outs": 1, "balls": 1, "strikes": 1, "bases": [0, 2, 3], "batter": 4, "awayRuns": 3, "homeRuns": 3}, "steps": [{"id": "op1", "at": 1000, "action": "single"}, {"id": "op2", "at": 2000, "action": "confirm"}, {"id": "op3", "at": 3000, "action": "reopen"}, {"id": "op4", "at": 4000, "action": "ball"}]},
+    "expected": {"inning": 6, "top": false, "outs": 1, "balls": 1, "strikes": 0, "bases": [4, 0, 2], "batter": 5, "awayRuns": 3, "homeRuns": 4, "pitches": 2, "rbi": 1, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 4, "lastRuns": 0}
+  },
+  {
+    "name": "coach",
+    "request": {"version": 1, "initial": {"mode": "coachPitch", "coachPitchLimit": 2}, "steps": [{"id": "op1", "at": 1000, "action": "hitByPitch"}, {"id": "op2", "at": 2000, "action": "ball"}]},
+    "expected": {"inning": 1, "top": true, "outs": 1, "balls": 0, "strikes": 0, "bases": [0, 0, 0], "batter": 2, "awayRuns": 0, "homeRuns": 0, "pitches": 2, "rbi": 0, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 2, "lastRuns": 0}
+  },
+  {
+    "name": "slow",
+    "request": {"version": 1, "initial": {"mode": "slowPitch", "batter": 10}, "steps": [{"id": "op1", "at": 1000, "action": "foul"}, {"id": "op2", "at": 2000, "action": "foul"}, {"id": "op3", "at": 3000, "action": "foul"}]},
+    "expected": {"inning": 1, "top": true, "outs": 1, "balls": 1, "strikes": 1, "bases": [0, 0, 0], "batter": 1, "awayRuns": 0, "homeRuns": 0, "pitches": 3, "rbi": 0, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 3, "lastRuns": 0}
+  },
+  {
+    "name": "cap",
+    "request": {"version": 1, "initial": {"halfRunLimit": 1}, "steps": [{"id": "op1", "at": 1000, "action": "homeRun"}]},
+    "expected": {"inning": 1, "top": true, "outs": 0, "balls": 0, "strikes": 0, "bases": [0, 0, 0], "batter": 2, "awayRuns": 1, "homeRuns": 0, "pitches": 1, "rbi": 1, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "half", "final": false, "revision": 1, "lastRuns": 1}
+  },
+  {
+    "name": "capSwitch",
+    "request": {"version": 1, "initial": {"halfRunLimit": 1}, "steps": [{"id": "op1", "at": 1000, "action": "homeRun"}, {"id": "op2", "at": 2000, "action": "confirm"}]},
+    "expected": {"inning": 1, "top": false, "outs": 0, "balls": 0, "strikes": 0, "bases": [0, 0, 0], "batter": 1, "awayRuns": 1, "homeRuns": 0, "pitches": 1, "rbi": 1, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 2, "lastRuns": 0}
+  },
+  {
+    "name": "extra",
+    "request": {"version": 1, "initial": {"innings": 1, "top": false, "outs": 2}, "steps": [{"id": "op1", "at": 1000, "action": "flyOut"}, {"id": "op2", "at": 2000, "action": "confirm"}, {"id": "op3", "at": 3000, "action": "extraInning"}, {"id": "op4", "at": 4000, "action": "ball"}]},
+    "expected": {"inning": 2, "top": true, "outs": 0, "balls": 1, "strikes": 0, "bases": [0, 0, 0], "batter": 1, "awayRuns": 0, "homeRuns": 0, "pitches": 2, "rbi": 0, "walks": 0, "wildPitches": 0, "passedBalls": 0, "pending": "", "final": false, "revision": 4, "lastRuns": 0}
+  }
+]

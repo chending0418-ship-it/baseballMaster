@@ -1,5 +1,7 @@
 package cc.baseballmaster.core
 
+import cc.baseballmaster.scoring.live.Session
+
 import org.junit.Assert.*
 import org.junit.Test
 
