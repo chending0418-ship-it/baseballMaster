@@ -2,9 +2,11 @@
 
 更新于 2026-12-20。本文件是 Android 唯一现行状态入口。
 
-**1.0.0（Build 39）已在官网正式发布。** 2026-12-20 16:34（北京时间）更新[官网下载区](https://baseballmaster.cc/scorekeeper#download)和中英文支持页。Android 12 起，原官网 0.9.0（38）直接覆盖，保留比赛和进度。正式签名、证书轮换、三组模拟器升级、折叠屏续记及公网全包均通过。[发布与复验](releases/1.0.0-Build39-官网正式版.md) · [APK](https://baseballmaster.cc/assets/android/1.0.0-build39/BaseballMaster-Android-1.0.0-build39.apk) · [SHA-256](https://baseballmaster.cc/assets/android/1.0.0-build39/SHA256SUMS.txt) · [以后修改记分先看 KMP](../../shared/scoring-engine/README.md#change-scoring)。未发布到应用商店。厂商真机和真实授权的完整联测待验。
+**Android 1.0.0（39）已撤下。** 2026-12-20 16:58（北京时间）[官网](https://baseballmaster.cc/scorekeeper#download)恢复 0.9.0（38）。两个入口、客户端识别来源及四个网页已复核，39 的 APK 和校验文件均返回 404。已安装用户保留现有数据，等待覆盖更新。
 
-**1.0.0 开发验证。** [最新赛会及身份关联交接](../../contracts/statistics-c/handoff.md) · [功能计划](<plans/1.0.0 发布功能计划.md>) · [双端宣传源稿](../../docs/design/marketing/ios-3.3.0-android-1.0.0/README.md)。两版视频均以产品与 BM 标志定格，未投放。Android 与 Apple 文件支持带入本机赛会分组和已确认的球队、球员关联，预览后手动合并，冲突保留本机。原有球场与页面布局保留。Room 升级到 7。核心、应用和本机服务 621 项通过。手机与折叠屏使用系统选择器，折叠屏双向跨屏强停重开通过。开发阶段沿用预览配置和调试签名。官网实际发布的是上方独立正式签名的 Build 39。
+**1.0.0（40）仅本地候选。** [修复与回归](../../contracts/statistics-c/installation-regression.md) · [签名与验证](releases/1.0.0-Build40-统计及练习.md)。使用相同包名与签名轮换链。尚未重新开放下载或更新。
+
+**1.0.0 开发验证。** [最新赛会及身份关联交接](../../contracts/statistics-c/handoff.md) · [功能计划](<plans/1.0.0 发布功能计划.md>) · [双端宣传源稿](../../docs/design/marketing/ios-3.3.0-android-1.0.0/README.md)。两版视频均以产品与 BM 标志定格，未投放。Android 与 Apple 文件支持带入本机赛会分组和已确认的球队、球员关联，预览后手动合并，冲突保留本机。原有球场与页面布局保留。Room 升级到 7。核心、应用和本机服务 621 项通过。手机与折叠屏使用系统选择器，折叠屏双向跨屏强停重开通过。开发阶段沿用预览配置和调试签名。官网曾发布独立签名的 Build 39，现已撤下。
 
 **此前统计和记分台。** [统计、赛会与重放性能](../../contracts/statistics-c/live.md) · [前次记分报告](../../contracts/season-play/development-report.md) · [交接与旧档](../../contracts/season-play/handoff.md)。补记换投后的二次重放已修复，488 次来源导入全部通过。处理了 Android 确认先发后有时停在首页的问题。含 Android 的 7 轮双设备复验均通过，核心、应用及本机服务共 577 项通过。短时对照三轮，每版 144 次，记球至 Room 保存的中位耗时为 8.73 → 8.83 毫秒，实体设备待验。折叠屏模拟器通过展开、半开、闭合、撤销、改判和强停重开，保留原球场。本轮已在原应用接入统计筛选、全部比赛和赛会管理，600 项回归通过。对照开发起点，两轮各用相同的 27 条操作，每设备每版 96 次。手机与折叠屏重放中位耗时分别降低 44.8% 和 53.8%，同进程重开比赛中位耗时分别降低 34.8% 和 39.7%。当时分组和身份关联限本机，后续文件交接见上。
 

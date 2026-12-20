@@ -29,4 +29,4 @@ scripts/android/gradle.sh :core:test :app:testDebugUnitTest :app:assembleDebug :
 
 ## 官网发行
 
-[签名与覆盖验证流程](docs/releases/1.0.0-Build39-官网正式版.md)。官网安装标识永久保留 `cc.baseballmaster.scorekeeper.preview`，用户可直接升级。普通 Release 生成未签名 APK，运行 [独立签名脚本](../scripts/android/sign-website-release.sh)才得到官网包。验证分支和 Debug 使用的测试签名不可分发。发布后只分发已记录摘要的文件，禁止原地覆盖同一 Build 的下载内容。
+[Build 39 已撤下，Build 40 尚未发布](docs/releases/1.0.0-Build40-统计及练习.md)。[签名与覆盖验证流程](docs/releases/1.0.0-Build39-官网正式版.md)。官网安装标识永久保留 `cc.baseballmaster.scorekeeper.preview`，用户可直接升级。普通 Release 生成未签名 APK，运行 [独立签名脚本](../scripts/android/sign-website-release.sh)才得到官网包。验证分支和 Debug 使用的测试签名不可分发。发布后只分发已记录摘要的文件，禁止原地覆盖同一 Build 的下载内容。
