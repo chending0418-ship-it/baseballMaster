@@ -148,6 +148,40 @@ import XCTest
         print("BM_SEASON_BENCH games=\(input.games.count) filters=\(queries.count) full_ms=\(full) prepared_ms=\(cached)")
     }
 
+    func testConcurrentBookEditsAndRevokedAccessCannotOverwriteNewerState() throws {
+        let store = try loaded()
+        let snapshot = SeasonSnapshot(store)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let original = SeasonCFixture.book
+        try original.persist(to: url)
+        var first = original
+        first.cups[0].name = "第一窗口"
+        try first.persist(to: url, replacing: original, snapshot: snapshot, in: store)
+        var second = original
+        second.cups[0].members.removeAll()
+        XCTAssertThrowsError(try second.persist(to: url, replacing: original, snapshot: snapshot, in: store))
+        try store.teamSharing.persist(TeamDirectoryState())
+        XCTAssertThrowsError(try second.persist(to: url, replacing: first, snapshot: snapshot, in: store))
+        XCTAssertEqual(try SeasonBook.load(from: url), first)
+    }
+
+    func testAnalysisRejectsChangedPlayerLineEvenIfScoreAndSourceAreUnchanged() throws {
+        let store = try loaded()
+        let query = SeasonQuery(team: key("B"), cup: "cup")
+        let book = SeasonCFixture.book
+        let before = try SeasonScope(snapshot: SeasonSnapshot(store), book: book, query: query)
+        XCTAssertEqual(try before.report.analysisSource(snapshot: before.snapshot, book: book).input.games.count, 2)
+        let game = try XCTUnwrap(store.games.firstIndex { $0.id == SeasonCFixture.uuid("g1") })
+        store.games[game].state.batting[SeasonCFixture.uuid("B7")]?.hits += 1
+        let after = SeasonSnapshot(store)
+        let revised = try SeasonScope(snapshot: after, book: book, query: query, previous: before)
+        XCTAssertEqual(revised.result.runs, before.result.runs)
+        XCTAssertNotEqual(revised.result.players, before.result.players)
+        XCTAssertThrowsError(try before.report.analysisSource(snapshot: after, book: book))
+        XCTAssertEqual(try revised.report.analysisSource(snapshot: after, book: book).input.games.count, 2)
+    }
+
     func testLegacy35() throws {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: seasonCLegacy) as? Object)
         let source = try XCTUnwrap(fixture["request"] as? Object)

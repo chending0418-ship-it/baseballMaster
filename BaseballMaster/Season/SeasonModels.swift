@@ -234,7 +234,7 @@ struct SeasonBook: Codable, Equatable {
     var teamLinks = [String: String]()
     var playerLinks = [SeasonPlayerLink]()
 
-    enum Problem: Error { case invalidName, invalidSelection, confirmTransfer }
+    enum Problem: Error { case invalidName, invalidSelection, confirmTransfer, stale }
 
     func conflicts(_ cup: SeasonCup) -> [SeasonCup] {
         let selected = Set(cup.members)
@@ -267,6 +267,16 @@ struct SeasonBook: Codable, Equatable {
     func persist(to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(self).write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
+    }
+
+    // Both entry points write on the main actor. No window can interleave an
+    // edit between checking the original book and replacing it on disk.
+    @MainActor
+    func persist(to url: URL, replacing expected: Self, snapshot: SeasonSnapshot, in store: GameStore) throws {
+        guard SeasonSnapshot(store) == snapshot, try Self.load(from: url) == expected else {
+            throw Problem.stale
+        }
+        try persist(to: url)
     }
 
     static func load(from url: URL) throws -> Self {

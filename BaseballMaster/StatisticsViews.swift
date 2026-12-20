@@ -21,7 +21,10 @@ struct StatsOverviewView: View {
     init(initialTeamID: UUID? = nil) { self.initialTeamID = initialTeamID }
 
     var body: some View {
-        SeasonHub(initialTeamID: initialTeamID) { scope, save in
+        SeasonHub(initialTeamID: initialTeamID, access: store.teamSharing, invalidate: {
+            page = nil
+            analysis = nil
+        }) { scope, save in
             statistics(scope, save: save)
         }
         .navigationTitle("统计")

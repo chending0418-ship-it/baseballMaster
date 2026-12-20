@@ -164,6 +164,7 @@ struct SeasonFilterScreen: View {
                 if error {
                     Text("无法读取所选比赛，请核对筛选条件。").foregroundStyle(BMTheme.orange)
                 } else if let preview {
+                    let selectedIDs = Set(preview.selectedIds)
                     HStack {
                         Text("已选 \(preview.selectedIds.count) 场").font(.headline).foregroundStyle(BMTheme.navy)
                         Text("可计入 \(preview.ids.count) 场").font(.subheadline.weight(.medium)).foregroundStyle(BMTheme.green)
@@ -176,9 +177,9 @@ struct SeasonFilterScreen: View {
                     }
                     ForEach(preview.matches) { match in
                         Divider()
-                        let selected = preview.selectedIds.contains(match.source)
+                        let selected = selectedIDs.contains(match.source)
                         Button {
-                            var ids = Set(preview.selectedIds)
+                            var ids = selectedIDs
                             if selected { ids.remove(match.source) } else { ids.insert(match.source) }
                             draft.selected = ids.sorted()
                         } label: {
@@ -216,53 +217,64 @@ struct SeasonFilterScreen: View {
 }
 
 struct SeasonAllGamesLink: View {
+    @EnvironmentObject private var store: GameStore
+
     var body: some View {
-        NavigationLink(destination: SeasonAllGames()) { Text("全部比赛").font(.subheadline.weight(.medium)) }
+        NavigationLink(destination: SeasonAllGames(access: store.teamSharing)) { Text("全部比赛").font(.subheadline.weight(.medium)) }
             .accessibilityIdentifier("season-all-games")
     }
 }
 
 private struct SeasonAllGames: View {
-    struct StateValue {
+    struct Work: Equatable {
         let snapshot: SeasonSnapshot
+        let revision: Int
+    }
+    struct StateValue {
+        let work: Work
         let request: SeasonRequest
         let catalog: SeasonResult
         let book: SeasonBook
     }
 
     @EnvironmentObject private var store: GameStore
+    @ObservedObject var access: TeamSharingStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("bm.statistics.season.revision") private var revision = 0
     @State private var view: StateValue?
     @State private var error = false
+    @State private var stale = false
 
     var body: some View {
-        let snapshot = SeasonSnapshot(store)
+        let work = Work(snapshot: SeasonSnapshot(store), revision: revision)
         return Group {
-            if let view, snapshot == view.snapshot {
+            if let view, work == view.work {
                 SeasonFilterScreen(input: view.request, catalog: view.catalog, book: view.book) { book, _ in
                     do {
-                        try book.persist(to: SeasonBook.file)
+                        try book.persist(to: SeasonBook.file, replacing: view.book, snapshot: view.work.snapshot, in: store)
                         revision &+= 1
                         dismiss()
+                    } catch SeasonBook.Problem.stale {
+                        self.stale = true
                     } catch { self.error = true }
                 }
             } else if error {
                 Text("暂时无法读取比赛或赛会。")
             } else { ProgressView("正在读取比赛") }
         }
-        .task(id: snapshot) {
+        .task(id: work) {
             do {
                 let content = try await Task.detached(priority: .userInitiated) {
                     let book = try SeasonBook.load(from: SeasonBook.file)
-                    let input = try snapshot.project(book, query: SeasonQuery()).prepared()
+                    let input = try work.snapshot.project(book, query: SeasonQuery()).prepared()
                     let catalog = try input.evaluate(SeasonQuery(summaryOnly: true))
-                    return StateValue(snapshot: snapshot, request: input, catalog: catalog, book: book)
+                    return StateValue(work: work, request: input, catalog: catalog, book: book)
                 }.value
                 guard !Task.isCancelled else { return }
                 view = content
             } catch { if !Task.isCancelled { self.error = true } }
         }
         .alert("暂时无法读取或保存赛会，比赛未变。", isPresented: $error) { Button("好") { dismiss() } }
+        .alert("比赛、权限或赛会已变动。请重新打开全部比赛后再选择。", isPresented: $stale) { Button("好") { dismiss() } }
     }
 }

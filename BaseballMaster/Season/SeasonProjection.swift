@@ -15,6 +15,7 @@ struct SeasonSnapshot: Equatable {
     let rosters: [UUID: Team]
     let origins: [String: String]
     let acknowledged: [UUID: Official]
+    private let teamAccess: [UUID: SharedTeamRole]
 
     @MainActor init(_ store: GameStore) {
         // Practice innings live only in store.game. Edits and revoked documents are
@@ -24,6 +25,7 @@ struct SeasonSnapshot: Equatable {
         let verified = !shared.credentialExpired && !shared.state.requiresRecoveryReview
             && !coordinator.state.requiresRecoveryReview
         let permitted = verified ? Set(shared.teams.map(\.id)) : []
+        teamAccess = verified ? Dictionary(shared.teams.map { ($0.id, $0.role) }, uniquingKeysWith: { first, _ in first }) : [:]
         games = store.officialStatisticsGames.filter { game in
             game.sharedTeamID.map(permitted.contains) ?? true
         }

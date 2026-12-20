@@ -161,6 +161,10 @@ struct SeasonCupEditor: View {
     private var conflicts: [SeasonCup] { book.conflicts(cup) }
 
     var body: some View {
+        let members = Set(cup.members)
+        let assigned = Dictionary(catalog.cups.flatMap { group in
+            group.members.map { ($0, group.name) }
+        }, uniquingKeysWith: { first, _ in first })
         List {
             Section("赛会名称") {
                 TextField("输入名称", text: $cup.name).accessibilityIdentifier("season-cup-name")
@@ -168,15 +172,14 @@ struct SeasonCupEditor: View {
             }
             Section("全部比赛 · 已选 \(cup.members.count) 场") {
                 ForEach(catalog.matches.filter(visible)) { match in
-                    let selected = cup.members.contains(match.source)
+                    let selected = members.contains(match.source)
                     Button {
                         if selected { cup.members.removeAll { $0 == match.source } }
                         else { cup.members.append(match.source) }
                     } label: {
                         HStack(spacing: 16) {
                             Image(systemName: selected ? "checkmark.circle.fill" : "circle").font(.title2)
-                            SeasonMatchRow(result: catalog, match: match,
-                                           supplementary: catalog.cups.first { $0.members.contains(match.source) }?.name)
+                            SeasonMatchRow(result: catalog, match: match, supplementary: assigned[match.source])
                         }.padding(.vertical, 5).contentShape(Rectangle())
                     }.accessibilityIdentifier("season-member-\(match.id)")
                 }

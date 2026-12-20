@@ -19,7 +19,11 @@ struct SeasonScope {
     let team: Team?
     let summary: TeamSeasonStatistics
     var query: SeasonQuery { input.query }
-    var report: SeasonReport { SeasonReport(query: query, result: result) }
+    var report: SeasonReport {
+        var criteria = query
+        criteria.summaryOnly = true
+        return SeasonReport(query: criteria, result: result)
+    }
     var gameIDs: Set<UUID> { Set(summary.games.map(\.id)) }
     var annual: Bool { query.cup == nil && query.year != nil }
 
@@ -61,19 +65,26 @@ struct SeasonScope {
 /// details all use the same authorized snapshot. Never show stale rows on revocation.
 struct SeasonHub<Content: View>: View {
     @EnvironmentObject private var store: GameStore
+    // The directory publishes credential expiry separately from roster edits.
+    @ObservedObject private var access: TeamSharingStore
     @AppStorage("bm.statistics.season.revision") private var revision = 0
     @State private var book: SeasonBook?
     @State private var query: SeasonQuery
     @State private var output: SeasonScope?
     @State private var failed = false
     @State private var saveError = false
+    @State private var stale = false
     @State private var retry = 0
+    let invalidate: () -> Void
     let content: (SeasonScope, @escaping (SeasonBook, SeasonQuery) -> Void) -> Content
 
-    init(initialTeamID: UUID?, @ViewBuilder content: @escaping (SeasonScope, @escaping (SeasonBook, SeasonQuery) -> Void) -> Content) {
+    init(initialTeamID: UUID?, access: TeamSharingStore, invalidate: @escaping () -> Void,
+         @ViewBuilder content: @escaping (SeasonScope, @escaping (SeasonBook, SeasonQuery) -> Void) -> Content) {
         var initial = SeasonQuery(team: initialTeamID?.uuidString.lowercased())
         initial.chooseYear(MatchYear.current)
         _query = State(initialValue: initial)
+        self.access = access
+        self.invalidate = invalidate
         self.content = content
     }
 
@@ -94,13 +105,14 @@ struct SeasonHub<Content: View>: View {
                     Button("重试") { retry += 1; load() }.buttonStyle(SecondaryButtonStyle())
                 }.padding()
             } else if let output, output.snapshot == work.snapshot, output.book == work.book {
-                content(output, commit)
+                content(output) { next, filter in commit(next, filter, replacing: output) }
             } else {
                 ProgressView("正在统计比赛")
             }
         }
         .onAppear { if book == nil { load() } }
         .onChange(of: revision) { _ in load() }
+        .onChange(of: work) { _ in invalidate() }
         .task(id: work) {
             guard let book = work.book else { return }
             let previous = output
@@ -121,6 +133,7 @@ struct SeasonHub<Content: View>: View {
             }
         }
         .alert("暂时无法保存赛会或关联。原记录未变。", isPresented: $saveError) { Button("好") {} }
+        .alert("比赛、权限或赛会已变动。请核对最新范围后再操作。", isPresented: $stale) { Button("好") {} }
     }
 
     private func load() {
@@ -133,14 +146,18 @@ struct SeasonHub<Content: View>: View {
         } catch { failed = true }
     }
 
-    private func commit(_ next: SeasonBook, _ filter: SeasonQuery) {
+    private func commit(_ next: SeasonBook, _ filter: SeasonQuery, replacing expected: SeasonScope) {
         do {
-            if next != book {
-                try next.persist(to: SeasonBook.file)
+            guard book == expected.book else { throw SeasonBook.Problem.stale }
+            if next != expected.book {
+                try next.persist(to: SeasonBook.file, replacing: expected.book, snapshot: expected.snapshot, in: store)
                 book = next
                 revision &+= 1
             }
             query = filter
+        } catch SeasonBook.Problem.stale {
+            load()
+            stale = true
         } catch { saveError = true }
     }
 }

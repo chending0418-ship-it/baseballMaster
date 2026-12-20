@@ -304,6 +304,11 @@ struct SeasonBreakdown: View {
 }
 
 struct SeasonPlayerLoader: View {
+    private struct Selection: Equatable {
+        let player: String
+        let query: SeasonQuery
+        let expected: SeasonResult
+    }
     let snapshot: SeasonSnapshot
     let request: SeasonRequest
     let expected: SeasonResult
@@ -321,7 +326,9 @@ struct SeasonPlayerLoader: View {
             } else {
                 ProgressView("正在读取球员详情")
             }
-        }.task(id: playerID) {
+        }.task(id: Selection(player: playerID, query: request.query, expected: expected)) {
+            report = nil
+            error = false
             var query = request.query
             query.summaryOnly = nil
             query.detailPlayer = playerID

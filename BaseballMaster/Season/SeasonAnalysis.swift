@@ -12,8 +12,7 @@ extension SeasonReport {
         let request = snapshot.project(book, query: query)
         // A permission, assignment or correction may have invalidated the open report.
         let fresh = try request.evaluate()
-        guard fresh.ids == sources, fresh.counted.map(\.id) == matches.map(\.id),
-              fresh.runs == result.runs, fresh.allowed == result.allowed else { throw SeasonAnalysisFailure.changed }
+        guard fresh == result else { throw SeasonAnalysisFailure.changed }
         let games = Dictionary(grouping: snapshot.games, by: { $0.id.uuidString.lowercased() })
         var aliases = [String: String]()
         var names = [String: String]()
