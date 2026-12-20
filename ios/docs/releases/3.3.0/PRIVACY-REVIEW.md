@@ -8,7 +8,7 @@
 | 文字直播 | 用户主动发起。有效链接持有人可看到比分、逐球以及姓名、号码和技术统计。 |
 | 赛后分析 | 用户确认后发送统计、局面和球员代号。球队服务保存报告及展示名称。核对第三方处理说明与现有上架回答。 |
 
-已在 3.3.0（3）归档验证隐私清单可解析，Info.plist 的 ITSAppUsesNonExemptEncryption 为 false，未发现麦克风、语音识别或相机用途说明项。审核前请按实际加密用途与现有申报核对后台问题。隐私清单检查无法代替 App Store Connect 实际填写值。
+已在 3.3.0（4）归档验证隐私清单可解析，Info.plist 的 ITSAppUsesNonExemptEncryption 为 false，未发现麦克风、语音识别或相机用途说明项。审核前请按实际加密用途与现有申报核对后台问题。隐私清单检查无法代替 App Store Connect 实际填写值。
 
 [中文隐私政策](https://baseballmaster.cc/scorekeeper/privacy.html) · [英文隐私政策](https://baseballmaster.cc/scorekeeper/privacy-en.html)
 

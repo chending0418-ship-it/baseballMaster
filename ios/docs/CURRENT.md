@@ -4,7 +4,8 @@
 
 | 项目 | 当前依据 |
 | --- | --- |
-| 3.3.0（3）本地候选 · 2026-12-20 | [按参赛球队直接选择赛会](../../contracts/statistics-c/team-cups.md)，[草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。已有赛会自动识别，统计页不会把赛会套用在未参赛的球队上。已完成[本地归档](releases/3.3.0/Build3-归档与分发.md)。[App Store 填写清单](releases/3.3.0/APPSTORE-填写清单.md)与[三组尺寸的统计图](releases/3.3.0/截图索引.md)对应（3）。用户自行上传审核，未上传、未送审。|
+| 3.3.0（4）本地候选 · 2026-12-20 | [赛会下拉菜单和合并统计](../../contracts/statistics-c/team-cups.md)，[草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。选队后只占一行，显示赛会数和当前选项。球队改名、球员重复建档时可预览合并统计。已完成[设备归档](releases/3.3.0/Build4-归档与分发.md)、[审核说明](releases/3.3.0/APPSTORE-填写清单.md)和[三种尺寸的统计图](releases/3.3.0/截图索引.md)。由用户自行上传和送审，未上传、未提交审核。|
+| 3.3.0（3）已被（4）替代 | [按参赛球队直接选择赛会](../../contracts/statistics-c/team-cups.md)，[草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。已有赛会自动识别，统计页不会把赛会套用在未参赛的球队上。已完成[本地归档](releases/3.3.0/Build3-归档与分发.md)。曾在统计页展开全部赛会。审核清单已更新至（4）。|
 | 3.3.0（2）已被（3）替代 | [3.3.0（2）](releases/3.3.0/Build2-归档与分发.md)解决未建赛会时本机与归档副本冲突、练习打开正式比赛结果。无 Build 2 上传、审核或上架回执。|
 | 3.2.0 联调 | [iOS 计划](<plans/3.2.0 发布功能计划.md>) · [PR #89](https://github.com/chending0418-ship-it/baseballMaster/pull/89) · [Android 0.9.0 PR #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)。两项 PR 均已合入 main。[Android Build 38 已在官网分发](<../../android/docs/plans/0.9.0 发布功能计划.md#website-build38>)。已实现同球进垒、先发投手与 DH、非空库双向迁移、组合判定及按半局与投手重建自责分。iPhone 517 项单机测试、iPad 123 项专项、两台 Apple 设备各 23 项界面测试通过。另通过一轮双 Apple 设备交接与三轮混合设备交接。实测和限制见 [Build 38 交接记录](<plans/3.2.0 发布功能计划.md#i320-build38>)。 |
 | 3.2.0 分发 | [商店文案与审核说明](releases/3.2.0/APPSTORE-填写清单.md)。[Build 3](releases/3.2.0/Build3-归档与分发.md) 已在 Xcode 归档并核验。双尺寸共 12 张截图。锁屏时无法读取分发签名凭据，尚未上传、提交审核或上架。 |

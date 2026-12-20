@@ -5,10 +5,10 @@ const root = path.resolve(__dirname, '../..');
 const modules = process.env.CODEX_ARTIFACT_NODE_MODULES || path.join(process.env.HOME, '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules');
 const {chromium} = require(path.join(modules,'playwright')), sharp = require(path.join(modules,'sharp'));
 const release = path.join(root, 'output/releases/3.3.0');
-const out = path.join(release, 'proof/artwork-build3');
+const out = path.join(release, 'proof/artwork-build4');
 const proof = path.join(release, 'proof');
-const teamCups = path.join(proof, 'team-cups-build3');
-const previous = path.join(proof, 'artwork-build2');
+const teamCups = path.join(proof, 'team-cups-build4');
+const previous = path.join(proof, 'artwork-build3');
 const approved = JSON.parse(fs.readFileSync(path.join(previous,'manifest.json')));
 const image63 = path.join(proof, 'iphone-63');
 const dark = path.join(proof, 'iphone-63-dark');
@@ -191,7 +191,7 @@ async function main() {
    }
    assert.equal(new Set(files.map(f=>f.sha256)).size,23);
    for (const [src,hash] of Object.entries(sources)) {
-     if (!src.includes('/team-cups-build3/')) assert.equal(hash,approved.sources[src],src);
+     if (!src.includes('/team-cups-build4/')) assert.equal(hash,approved.sources[src],src);
    }
    fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({sources,files},null,2));
  } finally {await browser.close()}
