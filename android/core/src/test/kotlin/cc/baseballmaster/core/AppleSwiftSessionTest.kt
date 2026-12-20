@@ -78,7 +78,7 @@ class AppleSwiftSessionTest {
             return JsonObject(stored + ("state" to JsonObject(state + ("historyJournal" to journal) + changes)))
         }
         val expected = NativeScoreSnapshot.from(AppleReplayPrototype.replay(stored))
-        fun verify(bytes: ByteArray) {
+        fun verify(bytes: ByteArray, export: File? = null) {
             val original = bytes.copyOf()
             val plan = AppleSourceBackup.prepare(bytes)
             val game = plan.games().single()
@@ -86,12 +86,29 @@ class AppleSwiftSessionTest {
             val twice = History.run(game, game.journal, game.cursor, strict = true)
             assertTrue(twice.conflict, twice.canSave)
             assertEquals(expected, NativeScoreSnapshot.from(twice.game!!))
+            plan.requireContinuable(game.id)
+            val at = maxOf(game.updatedAt, game.historyRevisions.last().at) + 1000L
+            val continued = plan.appendPitch(game.id, PitchAction.ball, UUID.randomUUID().toString(), at)
+            val next = AppleSourceBackup.prepare(continued.export()).games().single()
+            assertEquals(game.pitcher.id, next.pitcher.id)
+            assertEquals(2, next.pitching.getValue(game.pitcher.id).pitches)
+            assertEquals(2, next.balls)
+            assertEquals(1, next.strikes)
+            fun read(raw: ByteArray) = AppleBackupEnvelope.inspect(raw).snapshot.getValue("games").jsonArray.single().jsonObject
+            val before = read(original)
+            val after = read(continued.export())
+            assertEquals(revisions(before), revisions(after))
+            assertEquals(operations(before), JsonArray(operations(after).dropLast(1)))
+            assertEquals(journal(before)!!["checkpoint"], journal(after)!!["checkpoint"])
+            export?.writeBytes(continued.export())
             assertArrayEquals(original, plan.export())
             assertArrayEquals(original, bytes)
         }
         verify(backup(legacy()))
         // Optionally recheck an unmodified synthetic backup produced by the old Swift binary.
-        System.getenv("BM_SWIFT_LEGACY_REPLAY")?.let { verify(File(it).readBytes()) }
+        System.getenv("BM_SWIFT_LEGACY_REPLAY")?.let {
+            verify(File(it).readBytes(), output.resolve("legacy-pitcher-continued.bmbackup"))
+        }
         fun reject(record: JsonObject) {
             val bytes = backup(record)
             val pristine = bytes.copyOf()
