@@ -87,8 +87,19 @@ internal class SeasonIndex(request: JsonObject) {
     private val playerIds: Map<String, Identities>
     private val names = linkedMapOf<String, String>()
     private val memberOf = mutableMapOf<String, String>()
-    val matches: List<SeasonMatch>
+    private val matches: List<SeasonMatch>
+    private val archives = mutableMapOf<String, Map<String, SeasonMatch>>()
+    val conflictingSources: Int
     val cups: JsonArray
+
+    fun visit(query: SeasonFilter, consume: (SeasonMatch) -> Unit) {
+        for (original in matches) {
+            // Resolve one representation before filtering. Even an opponent who appears
+            // on both copies, and an unfiltered cup, receive exactly one game.
+            val game = query.team?.let { archives[original.source]?.get(it) } ?: original
+            if (query.accepted(game)) consume(game)
+        }
+    }
 
     fun team(id: String) = teamIds[id]
     fun player(team: String, id: String) = playerIds[team]?.get(id) ?: id
@@ -115,6 +126,9 @@ internal class SeasonIndex(request: JsonObject) {
         val rows = request.field("games").jsonArray
         require(rows.size <= 10000)
         val visible = linkedMapOf<String, JsonObject>()
+        val copies = mutableMapOf<String, MutableList<JsonObject>>()
+        val conflicts = mutableSetOf<String>()
+        val isolate = request.flag("isolateSourceConflicts")
         val byId = mutableMapOf<String, String>()
         val metadata = setOf("id", "source", "access", "revision")
         for (item in rows) {
@@ -127,24 +141,63 @@ internal class SeasonIndex(request: JsonObject) {
             val id = row.id("id")
             val source = row.optionalId("source") ?: id
             val owner = byId.put(id, source)
-            if (owner != null && owner != source) reject("SOURCE_CONFLICT")
-            val previous = visible[source]
-            if (previous != null) {
-                // An explicit source link de-duplicates an unchanged copy. Never pick
-                // a winner between contradictory official results by arrival time.
-                if (previous - metadata != row - metadata) reject("SOURCE_CONFLICT")
-                if (previous.id("access") == "local" || row.id("access") != "local") continue
+            if (owner != null && owner != source) {
+                if (!isolate) reject("SOURCE_CONFLICT")
+                conflicts += owner
+                conflicts += source
             }
-            visible[source] = row
+            val previous = visible[source]
+            if (previous == null) visible[source] = row
+            else {
+                // A published final can use the shared roster's team and player IDs.
+                // Keep those aliases scoped to this source, never the whole directory.
+                val localFirst = previous.id("access") != "local" && row.id("access") == "local"
+                if (localFirst) visible[source] = row
+                copies.getOrPut(source) { mutableListOf() }.add(if (localFirst) previous else row)
+            }
         }
 
         val clock = VenueCalendar()
-        matches = visible.map { (source, row) ->
+        matches = visible.mapNotNull { (source, row) ->
+            if (source in conflicts) return@mapNotNull null
             val game = SeasonMatch(row, source, clock, ::team)
+            val variants = copies[source]
+            if (variants != null) {
+                val alternatives = mutableMapOf<String, SeasonMatch>()
+                for (copy in variants) {
+                    if (row - metadata == copy - metadata) continue
+                    val other = SeasonMatch(copy, source, clock, ::team)
+                    // Identity remapping is meaningful only for an explicitly linked,
+                    // completed archive. A matching date or team name alone is never a link.
+                    val linked = copy.id("access") == "confirmed" && copy.optionalId("source") == source &&
+                        row.id("id") != copy.id("id") && game.status == "final" && other.status == "final" &&
+                        game.date == other.date && game.mode == other.mode &&
+                        row.flag("observation") == copy.flag("observation") &&
+                        game.homeRuns != null && game.awayRuns != null &&
+                        game.homeRuns == other.homeRuns && game.awayRuns == other.awayRuns &&
+                        (game.home == other.home || game.away == other.away) &&
+                        (row.id("access") == "local" || game.home != other.home || game.away != other.away)
+                    if (!linked) { conflicts += source; break }
+                    for (side in listOf(other.away, other.home)) {
+                        if (side == game.home || side == game.away) continue
+                        if (side in alternatives) { conflicts += source; break }
+                        alternatives[side] = other
+                    }
+                }
+                if (source in conflicts) {
+                    if (!isolate) reject("SOURCE_CONFLICT")
+                    return@mapNotNull null
+                }
+                if (alternatives.isNotEmpty()) {
+                    archives[source] = alternatives
+                    for (side in alternatives.keys) names.getOrPut(side) { "" }
+                }
+            }
             names.getOrPut(game.away) { "" }
             names.getOrPut(game.home) { "" }
             game
         }
+        conflictingSources = conflicts.size
         val known = mutableSetOf<String>()
         cups = buildJsonArray {
             for (item in request["cups"]?.jsonArray.orEmpty()) {

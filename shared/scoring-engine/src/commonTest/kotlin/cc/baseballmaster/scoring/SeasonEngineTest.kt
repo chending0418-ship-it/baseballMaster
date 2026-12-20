@@ -74,6 +74,35 @@ class SeasonEngineTest {
         failure(season.withGames(first, first.set("source", "different")).toString(), "SOURCE_CONFLICT")
     }
 
+    @Test fun noCupRequiredForPublishedLocalFinalWithDifferentRosterKeys() {
+        val other = first.set("id", "upload").set("access", "confirmed").set("away", "club")
+            .change("coverage", JsonArray(emptyList())).change("players", JsonArray(first.rows("players").map {
+                if (it.id("team") == "A") it.set("team", "club").set("id", "remote-" + it.id("id")) else it
+            }))
+        val base = season.withCups().withGames(first, other)
+        for (order in listOf(base, base.withGames(other, first))) {
+            val all = order.query().answer()
+            assertEquals(listOf("g1"), all.ids())
+            assertTrue(all.rows("cups").isEmpty())
+            assertEquals("g1", all.rows("matches").single().id("id"))
+            for (team in listOf("A", "B", "club")) {
+                val result = order.query("team" to team).answer()
+                assertEquals(listOf("g1"), result.ids())
+                assertEquals(if (team == "club") "upload" else "g1", result.rows("matches").single().id("id"))
+            }
+            assertEquals(base.withGames(other).query("team" to "club").answer().rows("players"),
+                order.query("team" to "club").answer().rows("players"))
+        }
+        val revoked = base.withGames(first, other.set("access", "revoked"))
+        assertTrue(revoked.query("team" to "club").answer().ids().isEmpty())
+        val bad = other.change("homeRuns", JsonPrimitive(998))
+        val pair = base.withGames(first, bad, games[1]).query()
+        failure(pair.toString(), "SOURCE_CONFLICT")
+        val partial = pair.change("isolateSourceConflicts", JsonPrimitive(true)).answer()
+        assertEquals(listOf("g2"), partial.ids())
+        assertEquals(1, partial.integer("conflictingSources"))
+    }
+
     @Test fun sameDayDoubleheaderAndObservationCountByParticipant() {
         val b = season.query("team" to "B", "from" to "2026-12-30", "to" to "2026-12-30").answer()
         assertEquals(listOf("g1","g2"), b.ids())

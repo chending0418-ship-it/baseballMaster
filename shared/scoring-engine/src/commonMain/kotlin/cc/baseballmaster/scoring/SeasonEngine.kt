@@ -19,7 +19,7 @@ class SeasonEngine {
         require(input.length <= 32 * 1024 * 1024 && input.hasBoundedDepth())
         val request = Json.parseToJsonElement(input).jsonObject
         if (request.integer("version") != 1) reject("UNSUPPORTED_VERSION")
-        request.only("version", "teams", "cups", "teamLinks", "playerLinks", "games", "query")
+        request.only("version", "teams", "cups", "teamLinks", "playerLinks", "games", "query", "isolateSourceConflicts")
         return request
     }
 }
@@ -35,7 +35,7 @@ class PreparedSeason internal constructor(private val index: SeasonIndex?, priva
 private fun render(index: SeasonIndex, request: JsonObject): String {
     val query = SeasonFilter(request, index)
     val result = SeasonResult(index, query)
-    for (match in index.matches) if (query.accepted(match)) result.visit(match)
+    index.visit(query, result::visit)
     return buildJsonObject {
         put("ok", true)
         put("result", result.render())
@@ -119,6 +119,7 @@ private class SeasonResult(private val index: SeasonIndex, private val query: Se
     fun render() = buildJsonObject {
         put("teams", index.teams())
         put("cups", index.cups)
+        if (index.conflictingSources > 0) put("conflictingSources", index.conflictingSources)
         put("matches", JsonArray(rows))
         put("selectedIds", selected.strings())
         put("ids", counted.strings())
