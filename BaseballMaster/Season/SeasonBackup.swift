@@ -61,7 +61,7 @@ struct SeasonTransfer: Codable {
         }
     }
 
-    func validated() throws -> SeasonBook {
+    func validated(exportingLocal: Bool = false) throws -> SeasonBook {
         let invalid = LocalDataError.invalid("赛会或身份关联无效，请核对备份版本和来源。")
         guard version == 1, cups.count <= 10_000, teamLinks.count <= 10_000,
               playerLinks.count <= 100_000 else { throw invalid }
@@ -87,15 +87,39 @@ struct SeasonTransfer: Codable {
             let from = try identifier(source), to = try identifier(target)
             guard result.teamLinks.updateValue(to, forKey: from) == nil else { throw invalid }
         }
-        guard result.teamLinks.values.allSatisfy({ result.teamLinks[$0] == nil }) else { throw invalid }
-        var seen = [String: Set<String>]()
+        // The original Apple editor can form A → B → C after a second
+        // confirmation. Match the statistics engine's final owner when writing
+        // the one-hop wire format. Incoming packets must already be one-hop.
+        func destinations(_ links: [String: String]) throws -> [String: String] {
+            if links.values.allSatisfy({ links[$0] == nil }) { return links }
+            guard exportingLocal else { throw invalid }
+            var final = [String: String]()
+            for start in links.keys where final[start] == nil {
+                var path = Set<String>()
+                var cursor = start
+                while let next = links[cursor], final[cursor] == nil {
+                    guard path.insert(cursor).inserted else { throw invalid }
+                    cursor = next
+                }
+                let target = final[cursor] ?? cursor
+                for id in path { final[id] = target }
+            }
+            return final
+        }
+        result.teamLinks = try destinations(result.teamLinks)
+        var paths = [String: [String: String]]()
         for link in playerLinks {
             let team = try identifier(link.team), from = try identifier(link.from), to = try identifier(link.to)
             let owner = result.teamLinks[team] ?? team
-            guard seen[owner, default: []].insert(from).inserted else { throw invalid }
+            guard paths[owner, default: [:]].updateValue(to, forKey: from) == nil else { throw invalid }
             result.playerLinks.append(SeasonPlayerLink(team: owner, from: from, to: to))
         }
-        guard result.playerLinks.allSatisfy({ seen[$0.team]?.contains($0.to) != true }) else { throw invalid }
+        let final = try paths.mapValues(destinations)
+        if exportingLocal {
+            result.playerLinks = result.playerLinks.map { link in
+                SeasonPlayerLink(team: link.team, from: link.from, to: final[link.team]?[link.from] ?? link.to)
+            }
+        }
         return result
     }
 }
@@ -131,7 +155,7 @@ extension SeasonBook {
     // on the receiver. Retain only identities actually owned by the saved rosters.
     func portable(in snapshot: RosterSnapshot) throws -> Self {
         guard hasEntries else { return self }
-        let normalized = try SeasonTransfer(self).validated()
+        let normalized = try SeasonTransfer(self).validated(exportingLocal: true)
         let games = snapshot.games.filter { $0.portableForStatistics }
         let saved = Set(games.map { $0.id.uuidString.lowercased() })
         var kept = SeasonBook()

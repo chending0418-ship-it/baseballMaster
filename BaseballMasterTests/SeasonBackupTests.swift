@@ -169,6 +169,29 @@ final class SeasonBackupTests: XCTestCase {
         XCTAssertThrowsError(try BackupMergeSource.decode(JSONSerialization.data(withJSONObject: outer)))
     }
 
+    func testLocalChainExportsResolvedOwnersWithoutWeakeningIncomingValidation() throws {
+        let store = GameStore(persistenceURL: nil)
+        defer { try? store.persistenceStore.close() }
+        let clubs = [store.teams[0], store.opponentTeams[0], store.opponentTeams[1]]
+        let teams = clubs.map { $0.id.uuidString.lowercased() }
+        let players = clubs.map { $0.players[0].id.uuidString.lowercased() }
+        let original = SeasonBook(teamLinks: [teams[0]: teams[1], teams[1]: teams[2]], playerLinks: [
+            .init(team: teams[1], from: players[0], to: players[1]),
+            .init(team: teams[2], from: players[1], to: players[2])
+        ])
+        XCTAssertThrowsError(try SeasonTransfer(original).validated())
+        let packet = try LocalBackup(snapshot: store.makeRosterSnapshot(), seasonBook: original)
+        let read = try packet.seasonBook()
+        XCTAssertEqual(read.teamLinks, [teams[0]: teams[2], teams[1]: teams[2]])
+        XCTAssertEqual(read.playerLinks, players.prefix(2).map { .init(team: teams[2], from: $0, to: players[2]) })
+        var cyclic = original
+        cyclic.teamLinks[teams[2]] = teams[0]
+        XCTAssertThrowsError(try LocalBackup(snapshot: store.makeRosterSnapshot(), seasonBook: cyclic))
+        cyclic = original
+        cyclic.playerLinks.append(.init(team: teams[2], from: players[2], to: players[0]))
+        XCTAssertThrowsError(try LocalBackup(snapshot: store.makeRosterSnapshot(), seasonBook: cyclic))
+    }
+
     func testRosterOnlyRemapsConfirmedPlayerAndProtectsCurrentIdentity() throws {
         let receiver = GameStore(persistenceURL: path())
         defer { try? receiver.persistenceStore.close() }
@@ -253,13 +276,18 @@ final class SeasonBackupTests: XCTestCase {
         if FileManager.default.fileExists(atPath: marker.appendingPathComponent("device.bmandroid").path) {
             names += ["device.bmandroid", "device-return.bmbackup"]
         }
+        let continued = "apple-return-continued.bmbackup"
+        let returned = "native-return-received.bmandroid"
+        if FileManager.default.fileExists(atPath: marker.appendingPathComponent(continued).path) {
+            names += [continued, returned]
+        }
         for name in names {
             let bytes = name == "local" ? try JSONEncoder().encode(sample()) : try Data(contentsOf: marker.appendingPathComponent(name))
             let source = try BackupMergeSource.decode(bytes)
             XCTAssertTrue(source.unavailable.isEmpty, "\(name) \(source.unavailable.map(\.reason))")
             if name != "local" {
-                let title = name == "native-device.bmandroid" ? "跨年杯" :
-                    ["apple-return.bmbackup", "apple-device.bmandroid"].contains(name) ? "安卓联调杯" : "冬季杯"
+                let title = ["native-device.bmandroid", returned].contains(name) ? "跨年杯" :
+                    ["apple-return.bmbackup", "apple-device.bmandroid", continued].contains(name) ? "安卓联调杯" : "冬季杯"
                 XCTAssertEqual(source.seasonBook.cups.first?.name, title)
             }
             try check(source.seasonBook, games: source.snapshot.games)
@@ -282,6 +310,21 @@ final class SeasonBackupTests: XCTestCase {
                 try data.write(to: files.appendingPathComponent("native-return.bmbackup"), options: .atomic)
             }
             if name == "apple-device.bmandroid" { try checkTamperedFinish(bytes) }
+            if name == continued {
+                XCTAssertEqual(reopened.games.map(\.state.balls).max(), 2)
+                let prior = try BackupMergeSource.decode(Data(contentsOf: marker.appendingPathComponent("apple-original.bmbackup")))
+                let home = GameStore(persistenceURL: path())
+                defer { try? home.persistenceStore.close() }
+                let start = try home.previewMerge(prior)
+                try home.mergeBackup(start, selecting: start.additions)
+                let next = try home.previewMerge(source)
+                let id = try XCTUnwrap(reopened.games.first(where: { $0.state.balls == 2 })?.id)
+                XCTAssertEqual(next.continuations, [id])
+                try home.mergeBackup(next, selecting: [], continuing: [id])
+                XCTAssertEqual(home.games.count, 2)
+                XCTAssertEqual(home.games.first(where: { $0.id == id })?.state.balls, 2)
+                XCTAssertEqual(try home.loadSeasonBook(), prior.seasonBook)
+            }
             print("SEASON_READ \(name) \(LocalBackup.digest(bytes)) \(book.cups[0].name)")
         }
     }

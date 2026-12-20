@@ -24,9 +24,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receive", type=Path, help="Directory produced by SeasonBackupExchangeTest")
     parser.add_argument("--android-device", type=Path, help="Optional SeasonBackupFlowTest output")
+    parser.add_argument("--roundtrip", type=Path, help="Optional Android re-export after the first Apple return")
     parser.add_argument("--model", choices=DEVICES, default="phone")
     parser.add_argument("--built", action="store_true", help="Use the last Debug build-for-testing")
     args = parser.parse_args()
+    if (args.roundtrip or args.android_device) and not args.receive:
+        parser.error("--roundtrip and --android-device require --receive")
     run = OUT / (args.model + ("-receive-" if args.receive else "-send-") + uuid4().hex[:8])
     run.mkdir(parents=True)
     print(run, flush=True)
@@ -63,6 +66,11 @@ def main():
                     src = args.android_device / name
                     inputs[name] = digest(src)
                     shutil.copyfile(src, incoming / name)
+            if args.roundtrip:
+                for name in ("apple-return-continued.bmbackup", "native-return-received.bmandroid"):
+                    src = args.roundtrip / name
+                    inputs[name] = digest(src)
+                    shutil.copyfile(src, incoming / name)
             if inputs[FILES[0]] != digest(OUT / "apple.bmbackup"):
                 raise RuntimeError("Returned original does not match the exported Apple file")
         with (run / "tests.log").open("w") as log:
@@ -81,7 +89,8 @@ def main():
         shutil.copyfile(folder() / output, copied)
         if not args.receive and "SEASON_APPLE " + digest(copied) not in log:
             raise RuntimeError("Missing export receipt")
-        shutil.copyfile(copied, OUT / output)
+        if not args.roundtrip:  # Keep the exact file the Android side already received.
+            shutil.copyfile(copied, OUT / output)
         result = dict(model=DEVICES[args.model], device=device, runtime="26.2", inputs=inputs,
                       outputs={output: digest(copied)}, application=digest(app / "BaseballMaster.debug.dylib"),
                       suite=suite, tests=[s.strip() for s in log.splitlines() if "Executed " in s][-1])
