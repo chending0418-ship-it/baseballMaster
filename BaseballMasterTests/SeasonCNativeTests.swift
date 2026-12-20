@@ -346,6 +346,109 @@ import XCTest
         XCTAssertEqual(revoked.ids, [key("g1")])
     }
 
+    func testFinishedCupAfterPinchRunErrorAndMissedPitchingChange() throws {
+        func side(_ label: String) -> (Team, [LineupAssignment]) {
+            let players = (1...10).map { n in
+                Player(name: label + String(n), number: n, primaryPosition: n == 10 ? .pitcher : FieldPosition.allCases[n - 1])
+            }
+            let order = players.prefix(9).enumerated().map { offset, player in
+                LineupAssignment(playerID: player.id, battingOrder: offset + 1, position: player.primaryPosition)
+            }
+            return (Team(name: label, shortName: label, city: "", players: players), order)
+        }
+        let store = GameStore(persistenceURL: nil)
+        let (away, visitors) = side("东岸")
+        let (home, hosts) = side("西岸")
+        store.teams = [away]
+        store.currentTeam = away
+        store.opponentTeams = [home]
+        let id = try XCTUnwrap(store.startNewGame(opponent: home, isHome: false, rules: GameRules(),
+                                                 lineup: visitors, opponentLineup: hosts))
+        let starter = store.currentPitcher
+        let hitter = store.currentBatter
+        let shortstop = try XCTUnwrap(store.activeFielders.first { $0.primaryPosition == .shortstop })
+        XCTAssertTrue(store.applyPlay(.single))
+        let runner = try XCTUnwrap(store.battingBenchPlayers.first)
+        store.replaceRunner(on: .first, with: runner)
+        XCTAssertEqual(store.game.baseRunners[.first]?.id, runner.id)
+        let relief = try XCTUnwrap(store.fieldingBenchPlayers.first)
+        XCTAssertEqual(runner.numberText, relief.numberText)
+        XCTAssertNotEqual(runner.id, relief.id)
+
+        let before = store.game
+        let index = try XCTUnwrap(before.historyJournal?.operations.count)
+        store.recordPitch(.ball)
+        let correction = try XCTUnwrap(store.game.historyJournal?.operations.count)
+        let secondHitter = store.currentBatter
+        XCTAssertTrue(store.applyPlay(.single))
+        XCTAssertTrue(store.applyPlay(.homeRun))
+        XCTAssertEqual(store.game.batting[secondHitter.id]?.hits, 1)
+        var draft = try store.makeCorrectionDraft()
+        guard case .play(.single, _, let moves, _) = draft.journal.operations[correction].command else {
+            return XCTFail("Expected the second hit to be the corrected play")
+        }
+        draft.journal.operations[correction].command = .play(.error, .error(at: .shortstop), moves, nil)
+        draft.journal.operations[correction].edited = true
+        draft.reason = "补记换投并把第二支安打改为游击手失误"
+        draft.journal.operations.insert(HistoryOperation(command: .pitcher(relief.id), before: before, inserted: true), at: index)
+        XCTAssertTrue(store.saveCorrection(draft), store.actionErrorMessage ?? "")
+        store.finishGame()
+        let complete = store.previewCorrection(try store.makeCorrectionDraft(), captureStates: false)
+        XCTAssertNil(complete.conflict)
+        XCTAssertEqual(complete.game.awayScore, 3)
+        XCTAssertEqual(complete.game.pitching[starter.id]?.runs, 1)
+        XCTAssertEqual(complete.game.pitching[relief.id]?.runs, 2)
+        XCTAssertEqual(complete.game.fielding[shortstop.id]?.errors, 1)
+        XCTAssertEqual(complete.game.batting[runner.id]?.runs, 1)
+
+        let saved = try XCTUnwrap(store.games.first { $0.id == id })
+        let source = (saved.historySourceID ?? saved.id).uuidString.lowercased()
+        let book = SeasonBook(cups: [SeasonCup(id: "test", name: "两岸杯", members: [source])])
+        let snapshot = SeasonSnapshot(store)
+        func result(_ team: Team) throws -> SeasonResult {
+            try snapshot.project(book, query: SeasonQuery(team: team.id.uuidString.lowercased(), cup: "test")).evaluate()
+        }
+        let offense = try result(away)
+        let defense = try result(home)
+        XCTAssertEqual(offense.ids, [source])
+        XCTAssertEqual(defense.ids, [source])
+        XCTAssertEqual(offense.runs, 3)
+        XCTAssertEqual(defense.allowed, 3)
+        XCTAssertEqual(offense.wins, 1)
+        XCTAssertEqual(defense.losses, 1)
+        func player(_ p: Player, in team: SeasonResult) throws -> SeasonFigures {
+            try XCTUnwrap(team.players.first { $0.id == p.id.uuidString.lowercased() })
+        }
+        XCTAssertEqual(try player(hitter, in: offense).batting["hits"], 1)
+        XCTAssertEqual(try player(secondHitter, in: offense).batting["hits"], 0)
+        XCTAssertEqual(offense.totals.batting["hits"], 2)
+        XCTAssertEqual(try player(shortstop, in: defense).fielding["errors"], 1)
+        XCTAssertEqual(try player(starter, in: defense).pitching["runs"], 1)
+        let substitute = try player(runner, in: offense)
+        let pitcher = try player(relief, in: defense)
+        XCTAssertEqual(substitute.batting["runs"], 1)
+        XCTAssertEqual(pitcher.pitching["runs"], 2)
+        XCTAssertFalse(offense.players.contains { $0.id == relief.id.uuidString.lowercased() })
+        XCTAssertFalse(defense.players.contains { $0.id == runner.id.uuidString.lowercased() })
+        for (team, data, person, other) in [(away, offense, substitute, relief), (home, defense, pitcher, runner)] {
+            let report = SeasonReport(query: SeasonQuery(team: team.id.uuidString.lowercased(), cup: "test"), result: data, player: person)
+            XCTAssertEqual(report.sources, [source])
+            let name = try XCTUnwrap(person.name)
+            XCTAssertTrue(report.title.contains(name))
+            let pdf = report.pdf()
+            let attachment = XCTAttachment(data: pdf, uniformTypeIdentifier: "com.adobe.pdf")
+            attachment.name = name + ".pdf"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let raw = try XCTUnwrap(PDFDocument(data: pdf)?.string)
+            // PDFKit can insert spaces between CJK glyphs and the adjacent number.
+            let text = raw.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace }
+            XCTAssertTrue(text.contains(name), String(raw.prefix(180)))
+            XCTAssertTrue(text.contains("两岸杯"))
+            XCTAssertFalse(text.contains(other.name))
+        }
+    }
+
     func testScheduleAndCorrectionInvalidateResults() throws {
         let store = try loaded()
         var book = SeasonCFixture.book
