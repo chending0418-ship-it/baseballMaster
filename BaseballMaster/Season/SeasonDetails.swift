@@ -224,7 +224,7 @@ struct SeasonMatchList: View {
 
 struct SeasonPlayerDetail: View {
     let report: SeasonReport
-    @State private var category = StatisticsCategory.batting
+    @State var category: StatisticsCategory
     @State private var selected: BatterContact?
     @Environment(\.horizontalSizeClass) private var horizontal
     private var player: SeasonFigures { report.player ?? report.result.totals }
@@ -308,13 +308,14 @@ struct SeasonPlayerLoader: View {
     let request: SeasonRequest
     let expected: SeasonResult
     let playerID: String
+    let category: StatisticsCategory
     @State private var report: SeasonReport?
     @State private var error = false
 
     var body: some View {
         Group {
             if let report {
-                SeasonPlayerDetail(report: report)
+                SeasonPlayerDetail(report: report, category: category)
             } else if error {
                 Text("比赛范围发生变化，请返回后重试。").toolbar { SeasonDone() }
             } else {

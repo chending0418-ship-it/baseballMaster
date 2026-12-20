@@ -21,12 +21,13 @@ import CryptoKit
                            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
     static func key(_ token: String) -> String { uuid(token).uuidString.lowercased() }
-    static let request = try! JSONDecoder().decode(SeasonRequest.self, from: seasonCData)
+    private static var request: SeasonRequest!
     static var book: SeasonBook {
         SeasonBook(cups: request.cups.map { SeasonCup(id: $0.id, name: $0.name, members: $0.members.map(key)) })
     }
 
-    static func load(_ store: GameStore) throws {
+    static func load(_ store: GameStore, data: Data) throws {
+        request = try JSONDecoder().decode(SeasonRequest.self, from: data)
         func roster(_ id: String, _ appearances: [SeasonAppearance]) -> Team {
             let name = request.teams.first { $0.id == id }!.name
             var seen = Set<String>()

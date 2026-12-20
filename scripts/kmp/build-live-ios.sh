@@ -36,10 +36,12 @@ else
     kit="output/kmp-live/bin/i${target#I}/$variant/ScoringKit.framework"
 fi
 
-if [[ ! -s "$kit/ScoringKit" ]] || ! grep -q '@interface ScoringKitLiveScoring ' "$kit/Headers/ScoringKit.h"; then
-    echo "error: Missing live scoring API in $kit. Rebuild the framework from this checkout." >&2
-    exit 1
-fi
+for api in LiveScoring SeasonEngine PreparedSeason; do
+    if [[ ! -s "$kit/ScoringKit" ]] || ! grep -q "@interface ScoringKit$api " "$kit/Headers/ScoringKit.h"; then
+        echo "error: Missing $api API in $kit. Rebuild the framework from this checkout." >&2
+        exit 1
+    fi
+done
 # Do not touch unchanged headers or binaries during incremental Xcode builds.
 mkdir -p "$BUILT_PRODUCTS_DIR/ScoringKit.framework"
 /usr/bin/rsync -rlc "$kit/" "$BUILT_PRODUCTS_DIR/ScoringKit.framework/"

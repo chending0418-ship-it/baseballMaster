@@ -84,6 +84,13 @@ struct TeamSeasonPDFReport {
         summary = store.seasonStatistics(for: team, seasonID: seasonID, mode: mode, gameIDs: gameIDs)
     }
 
+    init(team: Team, seasonID: String, summary: TeamSeasonStatistics, isFiltered: Bool) {
+        self.team = team
+        seasonName = "\(seasonID) 年"
+        self.summary = summary
+        self.isFiltered = isFiltered
+    }
+
     func pdfData(generatedAt: Date = Date()) -> Data {
         ReportPDFCanvas.render(kind: "ANNUAL REPORT / 球队年度报告", title: team.name,
                                subtitle: "\(seasonName) · \(isFiltered ? "所选比赛统计" : "完整球队年度数据") · \(summary.games.count) 场已结束比赛", generatedAt: generatedAt) { canvas in

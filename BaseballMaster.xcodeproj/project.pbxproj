@@ -7,6 +7,22 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A33000000000000000000016 /* season.json in Resources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000014 /* season.json */; };
+		A33000000000000000000015 /* legacy.json in Resources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000015 /* legacy.json */; };
+		A33000000000000000000014 /* season.json in Resources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000014 /* season.json */; };
+		A33000000000000000000013 /* pilot.json in Resources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000013 /* pilot.json */; };
+		A33000000000000000000012 /* StatisticsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000012 /* StatisticsScreens.swift */; };
+		A33000000000000000000011 /* SeasonCNativeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000011 /* SeasonCNativeTests.swift */; };
+		A33000000000000000000010 /* SeasonCFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000010 /* SeasonCFixture.swift */; };
+		A33000000000000000000009 /* SeasonTournaments.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000009 /* SeasonTournaments.swift */; };
+		A33000000000000000000008 /* SeasonReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000008 /* SeasonReport.swift */; };
+		A33000000000000000000007 /* SeasonProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000007 /* SeasonProjection.swift */; };
+		A33000000000000000000006 /* SeasonModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000006 /* SeasonModels.swift */; };
+		A33000000000000000000005 /* SeasonLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000005 /* SeasonLinks.swift */; };
+		A33000000000000000000004 /* SeasonHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000004 /* SeasonHub.swift */; };
+		A33000000000000000000003 /* SeasonFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000003 /* SeasonFilter.swift */; };
+		A33000000000000000000002 /* SeasonDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000002 /* SeasonDetails.swift */; };
+		A33000000000000000000001 /* SeasonAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33000000000000000000001 /* SeasonAnalysis.swift */; };
 		A33010000000000000000001 /* LiveScoring.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33010000000000000000001 /* LiveScoring.swift */; };
 		A33010000000000000000002 /* ScoringKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F33010000000000000000002 /* ScoringKit.framework */; };
 		A33020000000000000000001 /* LiveScoringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33020000000000000000001 /* LiveScoringTests.swift */; };
@@ -120,6 +136,21 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F33000000000000000000015 /* legacy.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "contracts/statistics-c/legacy.json"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000014 /* season.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "contracts/statistics-c/season.json"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000013 /* pilot.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "contracts/scoring-ab/pilot.json"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000012 /* StatisticsScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMasterUITests/StatisticsScreens.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000011 /* SeasonCNativeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMasterTests/SeasonCNativeTests.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000010 /* SeasonCFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMasterTests/SeasonCFixture.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000009 /* SeasonTournaments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonTournaments.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000008 /* SeasonReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonReport.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000007 /* SeasonProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonProjection.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000006 /* SeasonModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonModels.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000005 /* SeasonLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonLinks.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000004 /* SeasonHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonHub.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000003 /* SeasonFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonFilter.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000002 /* SeasonDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonDetails.swift"; sourceTree = SOURCE_ROOT; };
+		F33000000000000000000001 /* SeasonAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaseballMaster/Season/SeasonAnalysis.swift"; sourceTree = SOURCE_ROOT; };
 		F33010000000000000000001 /* LiveScoring.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScoring.swift; sourceTree = "<group>"; };
 		F33010000000000000000002 /* ScoringKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = ScoringKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		F33020000000000000000001 /* LiveScoringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveScoringTests.swift; sourceTree = "<group>"; };
@@ -257,6 +288,16 @@
 		G10000000000000000000001 /* BaseballMaster */ = {
 			isa = PBXGroup;
 			children = (
+				F33000000000000000000010 /* SeasonCFixture.swift */,
+				F33000000000000000000009 /* SeasonTournaments.swift */,
+				F33000000000000000000008 /* SeasonReport.swift */,
+				F33000000000000000000007 /* SeasonProjection.swift */,
+				F33000000000000000000006 /* SeasonModels.swift */,
+				F33000000000000000000005 /* SeasonLinks.swift */,
+				F33000000000000000000004 /* SeasonHub.swift */,
+				F33000000000000000000003 /* SeasonFilter.swift */,
+				F33000000000000000000002 /* SeasonDetails.swift */,
+				F33000000000000000000001 /* SeasonAnalysis.swift */,
 				F10000000000000000000044 /* BulkRosterImport.swift */,
 				F10000000000000000000045 /* BulkRosterImportView.swift */,
 				F10000000000000000000043 /* ConfigurableLaunchScreen.swift */,
@@ -329,6 +370,10 @@
 		G20000000000000000000001 /* BaseballMasterTests */ = {
 			isa = PBXGroup;
 			children = (
+				F33000000000000000000015 /* legacy.json */,
+				F33000000000000000000014 /* season.json */,
+				F33000000000000000000013 /* pilot.json */,
+				F33000000000000000000011 /* SeasonCNativeTests.swift */,
 				F20000000000000000000002 /* LaunchScreenTests.swift */,
 				F32000000000000000000091 /* same-play-cases.json */,
 				F32000000000000000000098 /* personal-only.bmandroid */,
@@ -358,6 +403,7 @@
 		G30000000000000000000001 /* BaseballMasterUITests */ = {
 			isa = PBXGroup;
 			children = (
+				F33000000000000000000012 /* StatisticsScreens.swift */,
 				F30000000000000000000001 /* BaseballMasterUITests.swift */,
 				F32030000000000000000004 /* PitchRulingUITests.swift */,
 				F32030000000000000000003 /* BattingRulingUITests.swift */,
@@ -495,6 +541,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A33000000000000000000015 /* legacy.json in Resources */,
+				A33000000000000000000014 /* season.json in Resources */,
+				A33000000000000000000013 /* pilot.json in Resources */,
 				A32000000000000000000091 /* same-play-cases.json in Resources */,
 				A32000000000000000000098 /* personal-only.bmandroid in Resources */,
 				A32000000000000000000097 /* ios-e9.bmbackup in Resources */,
@@ -510,6 +559,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A33000000000000000000016 /* season.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -540,6 +590,16 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A33000000000000000000010 /* SeasonCFixture.swift in Sources */,
+				A33000000000000000000009 /* SeasonTournaments.swift in Sources */,
+				A33000000000000000000008 /* SeasonReport.swift in Sources */,
+				A33000000000000000000007 /* SeasonProjection.swift in Sources */,
+				A33000000000000000000006 /* SeasonModels.swift in Sources */,
+				A33000000000000000000005 /* SeasonLinks.swift in Sources */,
+				A33000000000000000000004 /* SeasonHub.swift in Sources */,
+				A33000000000000000000003 /* SeasonFilter.swift in Sources */,
+				A33000000000000000000002 /* SeasonDetails.swift in Sources */,
+				A33000000000000000000001 /* SeasonAnalysis.swift in Sources */,
 				A10000000000000000000044 /* BulkRosterImport.swift in Sources */,
 				A10000000000000000000045 /* BulkRosterImportView.swift in Sources */,
 				A10000000000000000000043 /* ConfigurableLaunchScreen.swift in Sources */,
@@ -608,6 +668,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A33000000000000000000011 /* SeasonCNativeTests.swift in Sources */,
 				A20000000000000000000002 /* LaunchScreenTests.swift in Sources */,
 				A20000000000000000000001 /* GameStoreTests.swift in Sources */,
 				A33020000000000000000001 /* LiveScoringTests.swift in Sources */,
@@ -629,6 +690,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A33000000000000000000012 /* StatisticsScreens.swift in Sources */,
 				A30000000000000000000001 /* BaseballMasterUITests.swift in Sources */,
 				A32030000000000000000004 /* PitchRulingUITests.swift in Sources */,
 				A32030000000000000000003 /* BattingRulingUITests.swift in Sources */,

@@ -72,7 +72,9 @@ struct SeasonTournaments: View {
                     Menu {
                         Button("编辑赛会") { editing = cup }
                         Button("删除赛会", role: .destructive) { deleting = cup }
-                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44) }
+                    .accessibilityLabel("管理" + cup.name)
+                    .accessibilityIdentifier("season-more-\(cup.name)")
                 }
                 HStack {
                     SeasonStat(value: "\(teams.count)", label: "参赛球队")
@@ -95,6 +97,7 @@ struct SeasonTournaments: View {
                 HStack(spacing: 12) {
                     Button("管理比赛") { editing = cup }.buttonStyle(SecondaryButtonStyle(color: BMTheme.green))
                     Button("查看统计") { choose(cup, team: input.query.team) }.buttonStyle(PrimaryButtonStyle())
+                        .accessibilityIdentifier("season-use-\(cup.name)")
                 }
             }
         }
@@ -175,7 +178,7 @@ struct SeasonCupEditor: View {
                             SeasonMatchRow(result: catalog, match: match,
                                            supplementary: catalog.cups.first { $0.members.contains(match.source) }?.name)
                         }.padding(.vertical, 5).contentShape(Rectangle())
-                    }
+                    }.accessibilityIdentifier("season-member-\(match.id)")
                 }
             }
         }.scrollContentBackground(.hidden).bmScreenBackground()
@@ -184,7 +187,7 @@ struct SeasonCupEditor: View {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") { if conflicts.isEmpty { apply(false) } else { confirm = true } }
-                    .disabled(cup.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cup.name.count > 60)
+                    .disabled(cup.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cup.name.count > 60 || (cup.members.isEmpty && !book.cups.contains { $0.id == cup.id }))
             }
         }
         .alert("转入其他赛会的比赛？", isPresented: $confirm) {

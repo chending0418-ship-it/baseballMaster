@@ -60,9 +60,12 @@ struct SeasonFilterScreen: View {
             if !allGames { ToolbarItem(placement: .confirmationAction) {
                 Button("应用") {
                     var confirmed = draft
-                    if confirmed.selected != nil { confirmed.selected = preview?.selectedIds ?? [] }
+                    if confirmed.selected != nil {
+                        let selected = preview?.selectedIds ?? []
+                        confirmed.selected = !selected.isEmpty && selected.count == preview?.matches.count ? nil : selected
+                    }
                     save(book, confirmed)
-                }.disabled(current != draft || preview == nil).accessibilityIdentifier("season-apply")
+                }.disabled(current != draft || preview == nil).accessibilityIdentifier("stats-apply-game-filter")
             } }
         }
         .task(id: draft) {
@@ -184,7 +187,7 @@ struct SeasonFilterScreen: View {
                                     .font(.title2).foregroundStyle(selected ? BMTheme.green : BMTheme.secondaryText)
                                 SeasonMatchRow(result: preview, match: match)
                             }.contentShape(Rectangle())
-                        }.accessibilityIdentifier("season-game-\(match.date ?? match.source)")
+                        }.accessibilityIdentifier("stats-select-game-\(match.id)")
                     }
                 } else { ProgressView() }
             }.frame(maxWidth: .infinity)
@@ -213,12 +216,9 @@ struct SeasonFilterScreen: View {
 }
 
 struct SeasonAllGamesLink: View {
-    @AppStorage("bm.statistics.season.enabled") private var enabled = true
     var body: some View {
-        if enabled {
-            NavigationLink(destination: SeasonAllGames()) { Text("全部比赛").font(.subheadline.weight(.medium)) }
-                .accessibilityIdentifier("season-all-games")
-        }
+        NavigationLink(destination: SeasonAllGames()) { Text("全部比赛").font(.subheadline.weight(.medium)) }
+            .accessibilityIdentifier("season-all-games")
     }
 }
 
@@ -255,7 +255,7 @@ private struct SeasonAllGames: View {
             do {
                 let content = try await Task.detached(priority: .userInitiated) {
                     let book = try SeasonBook.load(from: SeasonBook.file)
-                    let input = snapshot.project(book, query: SeasonQuery())
+                    let input = try snapshot.project(book, query: SeasonQuery()).prepared()
                     let catalog = try input.evaluate(SeasonQuery(summaryOnly: true))
                     return StateValue(snapshot: snapshot, request: input, catalog: catalog, book: book)
                 }.value

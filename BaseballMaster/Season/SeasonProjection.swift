@@ -12,6 +12,7 @@ struct SeasonSnapshot: Equatable {
 
     let games: [StoredGame]
     let directory: [SeasonClub]
+    let rosters: [UUID: Team]
     let origins: [String: String]
     let acknowledged: [UUID: Official]
 
@@ -47,6 +48,9 @@ struct SeasonSnapshot: Equatable {
             add(game.sharedTeamID ?? game.ourTeamID ?? game.ourTeam.id, game.ourTeam.name, game.isObservation ? "观赛" : "历史")
             add(game.opponentTeamID ?? game.opponent.id, game.opponent.name, game.isObservation ? "观赛" : "历史")
         }
+        let available = store.teams + store.opponentTeams + store.archivedTeams
+            + shared.sharedRosterTeams.filter { permitted.contains($0.id) }
+        rosters = Dictionary(available.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         directory = clubs
         origins = roles
     }
@@ -106,12 +110,11 @@ extension StoredGame {
             return entries.contains { $0.batting != nil } && entries.contains { $0.pitching != nil } && entries.contains { $0.fielding != nil }
         }
         let zone = playedTimeZoneID.flatMap(TimeZone.init(identifier:))
-        let day = zone.map { _ in String(dateText.prefix(10)) }
-        let actual = status == .scheduled ? nil : (playedAt ?? startedAt)
+        let actual = status == .scheduled ? nil : effectivePlayedAt
         let mode = rules.gameMode == .standard ? "baseball" : rules.gameMode.rawValue
         let statusCode = status == .scheduled ? "scheduled" : (status == .completed ? "final" : "inProgress")
         return SeasonGame(id: id.seasonKey, source: source, revision: max(0, document?.revision ?? revision ?? 0),
-                          access: document == nil ? "local" : "confirmed", date: day, zone: zone?.identifier,
+                          access: document == nil ? "local" : "confirmed", date: nil, zone: zone?.identifier,
                           actualMs: actual.map { Int64($0.timeIntervalSince1970 * 1000) },
                           plannedMs: scheduledAt.map { Int64($0.timeIntervalSince1970 * 1000) },
                           mode: mode, status: statusCode, observation: isObservation, away: away, home: home,
@@ -174,5 +177,44 @@ extension SeasonSnapshot {
         }
         // Two contacts may share a location and a result. Never assign one of them by array order.
         return indexed.compactMapValues { $0.count == 1 ? $0.first : nil }
+    }
+}
+
+// Preserve the original SwiftUI rows, sort metrics, roster search and charts.
+// Team totals and individual numbers come directly from the same KMP query.
+extension TeamSeasonStatistics {
+    init(snapshot: SeasonSnapshot, team: Team?, result: SeasonResult, book: SeasonBook) throws {
+        func decode<T: Decodable>(_ counts: [String: Int], empty: T) throws -> T {
+            guard !counts.isEmpty else { return empty }
+            return try JSONDecoder().decode(T.self, from: JSONEncoder().encode(counts))
+        }
+        let source = Dictionary(snapshot.games.map { ($0.id.seasonKey, $0) }, uniquingKeysWith: { first, _ in first })
+        games = result.counted.compactMap { source[$0.id] }.sorted { $0.effectivePlayedAt > $1.effectivePlayedAt }
+        wins = result.wins
+        losses = result.losses
+        runs = result.runs
+        runsAllowed = result.allowed
+        pendingCount = result.pending
+        hasIncompleteGames = result.incomplete > 0
+        batting = try decode(result.totals.batting, empty: BattingLine())
+        pitching = try decode(result.totals.pitching, empty: PitchingLine())
+        fielding = try decode(result.totals.fielding, empty: FieldingLine())
+
+        let linked = Set(book.playerLinks.filter { $0.team == team?.id.seasonKey }.map(\.from))
+        var rows = [UUID: PlayerSeasonStatistics]()
+        for member in team?.players ?? [] where !linked.contains(member.id.seasonKey) {
+            rows[member.id] = PlayerSeasonStatistics(player: member)
+        }
+        for person in result.players {
+            guard let id = person.id.flatMap(UUID.init(uuidString:)) else { continue }
+            let current = rows[id]?.player
+            var player = current ?? Player(id: id, name: person.name ?? "", number: Int(person.number ?? "") ?? 0,
+                                           primaryPosition: .pitcher)
+            if current == nil, let number = person.number { player.jerseyNumbers = [number] }
+            rows[id] = PlayerSeasonStatistics(player: player, isCurrentRoster: current != nil, gamesPlayed: person.games ?? 0,
+                batting: try decode(person.batting, empty: BattingLine()), pitching: try decode(person.pitching, empty: PitchingLine()),
+                fielding: try decode(person.fielding, empty: FieldingLine()))
+        }
+        players = Array(rows.values)
     }
 }

@@ -152,7 +152,10 @@ struct GameHomeView: View {
                     }
                 }
 
-                SectionHeader(title: "最近比赛", subtitle: "按比赛日期排序")
+                HStack {
+                    SectionHeader(title: "最近比赛", subtitle: "按比赛日期排序")
+                    SeasonAllGamesLink()
+                }
                 if recentGames.isEmpty {
                     emptyGameCard(
                         icon: "clock",

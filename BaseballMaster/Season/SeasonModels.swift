@@ -1,7 +1,7 @@
 import Foundation
 import ScoringKit
 
-// Only the opt-in seasonal statistics host links this file. StoredGame remains the source of truth.
+// A statistics query never changes the active scoring team or the stored game.
 struct SeasonQuery: Codable, Equatable {
     var team: String?
     var cup: String?
@@ -11,6 +11,18 @@ struct SeasonQuery: Codable, Equatable {
     var selected: [String]?
     var summaryOnly: Bool?
     var detailPlayer: String?
+
+    var year: String? {
+        guard let from, let to, from.hasSuffix("-01-01"), to.hasSuffix("-12-31"),
+              from.prefix(4) == to.prefix(4) else { return nil }
+        return String(from.prefix(4))
+    }
+
+    mutating func chooseYear(_ year: String?) {
+        from = year.map { $0 + "-01-01" }
+        to = year.map { $0 + "-12-31" }
+        selected = nil
+    }
 
     mutating func chooseCup(_ id: String?) {
         cup = id
@@ -48,7 +60,7 @@ struct SeasonPlayerLink: Codable, Equatable {
     let team, from, to: String
 }
 
-struct SeasonPoint: Codable {
+struct SeasonPoint: Codable, Equatable {
     var source: String?
     let x, y: Double
     let label: String
@@ -79,22 +91,40 @@ struct SeasonGame: Codable {
 }
 
 struct SeasonRequest: Codable {
-    var version = 1
-    var teams: [SeasonClub]
-    var cups: [SeasonCup]
-    var games: [SeasonGame]
-    var teamLinks: [String: String]?
-    var playerLinks: [SeasonPlayerLink]?
+    var version = 1 { didSet { index = nil } }
+    var teams: [SeasonClub] { didSet { index = nil } }
+    var cups: [SeasonCup] { didSet { index = nil } }
+    var games: [SeasonGame] { didSet { index = nil } }
+    var teamLinks: [String: String]? { didSet { index = nil } }
+    var playerLinks: [SeasonPlayerLink]? { didSet { index = nil } }
     var query: SeasonQuery
 
+    // Only changes to the filter are safe to reuse. The projected records and
+    // permissions belong to one visible snapshot, never to a global singleton.
+    private(set) var index: PreparedSeason?
+    enum CodingKeys: String, CodingKey {
+        case version, teams, cups, games, teamLinks, playerLinks, query
+    }
+
+    func prepared() throws -> Self {
+        var copy = self
+        let json = try JSONEncoder().encode(self)
+        copy.index = SeasonEngine().prepare(input: String(decoding: json, as: UTF8.self))
+        return copy
+    }
+
     func evaluate(_ selection: SeasonQuery? = nil) throws -> SeasonResult {
+        if let index {
+            let json = try JSONEncoder().encode(selection ?? query)
+            return try SeasonResult.decode(index.evaluate(query: String(decoding: json, as: UTF8.self)))
+        }
         var request = self
         if let selection { request.query = selection }
         return try SeasonResult.evaluate(JSONEncoder().encode(request))
     }
 }
 
-struct SeasonMatch: Decodable, Identifiable {
+struct SeasonMatch: Decodable, Equatable, Identifiable {
     let id, source, away, home, status, mode: String
     let observation: Bool
     let date: String?
@@ -109,7 +139,7 @@ struct SeasonMatch: Decodable, Identifiable {
 }
 
 // KMP supplies the totals, ratios and per-game lines. Absence and zero are distinct.
-struct SeasonFigures: Decodable {
+struct SeasonFigures: Decodable, Equatable {
     let id, name, number, source: String?
     let games: Int?
     let ids: [String]?
@@ -140,8 +170,8 @@ struct SeasonFigures: Decodable {
     }
 }
 
-struct SeasonResult: Decodable {
-    struct Exclusion: Decodable { let source, reason: String }
+struct SeasonResult: Decodable, Equatable {
+    struct Exclusion: Decodable, Equatable { let source, reason: String }
     let teams: [SeasonClub]
     let cups: [SeasonCup]
     let matches: [SeasonMatch]
@@ -159,7 +189,10 @@ struct SeasonResult: Decodable {
     struct Invalid: Error { let reason: String }
 
     static func evaluate(_ data: Data) throws -> Self {
-        let response = SeasonEngine().evaluate(input: String(decoding: data, as: UTF8.self))
+        try decode(SeasonEngine().evaluate(input: String(decoding: data, as: UTF8.self)))
+    }
+
+    static func decode(_ response: String) throws -> Self {
         let decoded = try JSONDecoder().decode(Response.self, from: Data(response.utf8))
         guard decoded.ok, let result = decoded.result else {
             throw Invalid(reason: decoded.error ?? "INVALID_RESPONSE")

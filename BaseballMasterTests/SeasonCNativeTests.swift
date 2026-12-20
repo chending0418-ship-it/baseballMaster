@@ -1,13 +1,21 @@
+#if DEBUG
 import PDFKit
 import XCTest
 @testable import BaseballMaster
 
 @MainActor final class SeasonCNativeTests: XCTestCase {
+    private func data(_ name: String) -> Data {
+        try! Data(contentsOf: Bundle(for: SeasonCNativeTests.self).url(forResource: name, withExtension: "json")!)
+    }
+    private var seasonCData: Data { data("season") }
+    private var seasonCPilot: Data { data("pilot") }
+    private var seasonCLegacy: Data { data("legacy") }
+
     typealias Object = [String: Any]
 
     private func loaded() throws -> GameStore {
         let store = GameStore(persistenceURL: nil)
-        try SeasonCFixture.load(store)
+        try SeasonCFixture.load(store, data: seasonCData)
         return store
     }
     private func key(_ id: String) -> String { SeasonCFixture.key(id) }
@@ -68,6 +76,76 @@ import XCTest
         XCTAssertEqual(store.games, immutable)
         XCTAssertEqual(store.currentTeam, current)
         XCTAssertTrue(store.sharedMatches.state.pending.isEmpty)
+    }
+
+    func testPreparedScopeFollowsCorrectionsMembershipAndRevocation() throws {
+        let store = try loaded()
+        var book = SeasonCFixture.book
+        let query = SeasonQuery(team: key("B"), cup: "cup")
+        func scope(_ old: SeasonScope?, _ selection: SeasonQuery) throws -> SeasonScope {
+            try SeasonScope(snapshot: SeasonSnapshot(store), book: book, query: selection, previous: old)
+        }
+        let before = try scope(nil, query)
+        XCTAssertEqual(before.summary.runs, 7)
+        XCTAssertEqual(before.summary.runsAllowed, 6)
+        XCTAssertEqual(before.summary.wins, 1)
+        XCTAssertEqual(before.summary.games.count, 2)
+        XCTAssertEqual(before.summary.players.first { $0.id == SeasonCFixture.uuid("B7") }?.batting.average, 0.4)
+        var single = query
+        single.selected = [key("g1")]
+        let choice = try scope(before, single)
+        XCTAssertTrue(before.input.index === choice.input.index)
+        XCTAssertEqual(choice.summary.losses, 1)
+        XCTAssertEqual(choice.summary.games.count, 1)
+        let i = try XCTUnwrap(store.games.firstIndex { $0.id == SeasonCFixture.uuid("g1") })
+        store.games[i].state.homeRunsByInning[0] = 11
+        let corrected = try scope(choice, single)
+        XCTAssertFalse(corrected.input.index === choice.input.index)
+        XCTAssertEqual(corrected.summary.wins, 1)
+        XCTAssertEqual(corrected.summary.runs, 11)
+        book.cups[0].members = [key("g3")]
+        let reduced = try scope(corrected, query)
+        XCTAssertFalse(reduced.input.index === corrected.input.index)
+        XCTAssertEqual(reduced.result.ids, [key("g3")])
+        let shared = try scope(reduced, SeasonQuery(team: key("F")))
+        XCTAssertEqual(shared.summary.games.count, 1)
+        try store.teamSharing.persist(TeamDirectoryState())
+        let revoked = try scope(shared, query)
+        XCTAssertFalse(revoked.input.index === shared.input.index)
+        XCTAssertFalse(revoked.catalog.teams.contains { $0.id == key("F") })
+        XCTAssertFalse(revoked.catalog.matches.contains { $0.source == key("g6") })
+    }
+
+    func testPreparedQueriesEqualFullResults() throws {
+        let store = try loaded()
+        let input = SeasonSnapshot(store).project(SeasonCFixture.book, query: SeasonQuery())
+        let prepared = try input.prepared()
+        let queries = [
+            SeasonQuery(summaryOnly: true), SeasonQuery(team: key("B"), summaryOnly: true),
+            SeasonQuery(team: key("A"), cup: "cup"), SeasonQuery(team: key("B"), cup: "cup", selected: []),
+            SeasonQuery(team: key("B"), cup: "cup", from: "2026-12-30", to: "2026-12-30"),
+            SeasonQuery(team: key("B"), cup: "cup", detailPlayer: key("B7")),
+            SeasonQuery(team: key("C"), mode: "baseball"), SeasonQuery(team: key("G"))
+        ]
+        for query in queries {
+            XCTAssertEqual(try prepared.evaluate(query), try input.evaluate(query))
+        }
+        var revised = prepared
+        revised.cups.removeAll()
+        XCTAssertNil(revised.index)
+        XCTAssertTrue(try revised.evaluate(SeasonQuery(team: key("B"), cup: "cup")).ids.isEmpty)
+        // Alternate orders in one process, after the parity checks have warmed both paths.
+        func elapsed(_ request: SeasonRequest) throws -> Double {
+            let start = ProcessInfo.processInfo.systemUptime
+            for query in queries { _ = try request.evaluate(query) }
+            return (ProcessInfo.processInfo.systemUptime - start) * 1000 / Double(queries.count)
+        }
+        var full = [Double](), cached = [Double]()
+        for n in 0..<4 {
+            if n.isMultiple(of: 2) { full.append(try elapsed(input)); cached.append(try elapsed(prepared)) }
+            else { cached.append(try elapsed(prepared)); full.append(try elapsed(input)) }
+        }
+        print("BM_SEASON_BENCH games=\(input.games.count) filters=\(queries.count) full_ms=\(full) prepared_ms=\(cached)")
     }
 
     func testLegacy35() throws {
@@ -261,3 +339,5 @@ import XCTest
         XCTAssertEqual(games, store.games)
     }
 }
+
+#endif
