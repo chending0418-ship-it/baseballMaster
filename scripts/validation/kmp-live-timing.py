@@ -24,6 +24,7 @@ PROBE = Path(__file__).with_name("LiveScoreTiming.swift")
 MODELS = {"phone": "iPhone-17-Pro", "pad": "iPad-Pro-11-inch-M5-12GB"}
 TEST = "-only-testing:BaseballMasterTests/LiveScoreTiming/testSavedMatch"
 ORDER = ("before", "after", "after", "before")
+CANDIDATE_FIRST = ("after", "before", "before", "after")
 
 
 def checked(cmd):
@@ -87,7 +88,7 @@ def validate_inputs(out, binaries):
             raise RuntimeError(f"Unexpected {label} scoring binary")
 
 
-def measure(out, model, binaries):
+def measure(out, model, binaries, order):
     dest = out / (model + "-" + uuid4().hex[:6])
     dest.mkdir()
     device = checked(["xcrun", "simctl", "create", "BM-Timing-" + dest.name,
@@ -97,7 +98,7 @@ def measure(out, model, binaries):
     try:
         run(["xcrun", "simctl", "bootstatus", device, "-b"], dest / "boot.log")
         time.sleep(20)
-        for index, label in enumerate(ORDER):
+        for index, label in enumerate(order):
             log = run(["xcodebuild", "test-without-building", "-xctestrun", out / binaries[label]["manifest"],
                        "-destination", f"platform=iOS Simulator,id={device}", "-parallel-testing-enabled", "NO",
                        TEST], dest / f"{index}-{label}.log")
@@ -123,7 +124,7 @@ def measure(out, model, binaries):
     for key in samples[0]["nanoseconds"]:
         metrics[key] = {label: stats([n for s in samples if s["label"] == label for n in s["nanoseconds"][key]])
                         for label in ("before", "after")}
-    result = dict(model=MODELS[model], runtime="26.2", units="milliseconds", order=ORDER,
+    result = dict(model=MODELS[model], runtime="26.2", units="milliseconds", order=order,
                   metrics=metrics, raw=samples, inputs=binaries)
     (dest / "timings.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(metrics), flush=True)
@@ -134,6 +135,8 @@ def main():
     parser.add_argument("--baseline", default="d05ccb4")
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("--built", type=Path, help="Reuse a previously prepared timing directory")
+    parser.add_argument("--candidate-first", action="store_true",
+                        help="Counterbalance a previous ABBA measurement with BAAB")
     parser.add_argument("--model", choices=list(MODELS), action="append")
     args = parser.parse_args()
     if args.built:
@@ -153,7 +156,7 @@ def main():
     validate_inputs(out, binaries)
     if not args.build_only:
         for model in args.model or MODELS:
-            measure(out, model, binaries)
+            measure(out, model, binaries, CANDIDATE_FIRST if args.candidate_first else ORDER)
 
 
 if __name__ == "__main__":
