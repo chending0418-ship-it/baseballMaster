@@ -3837,6 +3837,77 @@ extension GameStoreTests {
         XCTAssertEqual(store.previewCorrection(draft).game, preview.game, "Preview must be deterministic")
     }
 
+    private func missedPitcherBeforeInfieldSwap() throws -> GameStore {
+        let store = try AndroidScoringScenario("missed-pitcher-before-infield-swap").store
+        XCTAssertTrue(store.recordPitch(.ball))
+        let before = store.game
+        var lineup = store.lineupDraft(forHomeTeam: true)
+        lineup.players[3].primaryPosition = .shortstop
+        lineup.players[5].primaryPosition = .secondBase
+        lineup.changes = ["二游交换"]
+        XCTAssertTrue(store.saveLineup(lineup))
+        XCTAssertTrue(store.recordPitch(.calledStrike))
+        var edit = try store.makeCorrectionDraft()
+        edit.reason = "补记二游交换前的换投"
+        edit.journal.operations.insert(HistoryOperation(command: .pitcher(before.homeTeam.players[11].id),
+                                                       before: before, inserted: true), at: 1)
+        XCTAssertTrue(store.saveCorrection(edit), store.actionErrorMessage ?? "")
+        return store
+    }
+
+    func testHistoryMissedPitcherBeforeLineupSurvivesReplayRestartAndRevert() throws {
+        let store = try missedPitcherBeforeInfieldSwap()
+        let saved = try XCTUnwrap(store.activeStoredGame)
+        let home = saved.state.homeTeam.players
+        let first = home[0].id, relief = home[11].id
+        XCTAssertEqual(saved.state.activeHomePitcherID, relief)
+        XCTAssertEqual(saved.state.pitching[first]?.pitches, 1)
+        XCTAssertEqual(saved.state.pitching[relief]?.strikes, 1)
+        XCTAssertEqual(home[3].primaryPosition, .shortstop)
+        XCTAssertEqual(home[5].primaryPosition, .secondBase)
+        let decoded = try JSONDecoder().decode(StoredGame.self, from: JSONEncoder().encode(saved))
+        try BackupGameVersion.validateIncoming(decoded)
+        let reopened = store.historyWorker(decoded, state: decoded.state)
+        reopened.isHistoryReplay = false
+        let draft = try reopened.makeCorrectionDraft()
+        let preview = reopened.previewCorrection(draft)
+        XCTAssertTrue(preview.canSave, preview.conflict ?? "")
+        XCTAssertTrue(preview.game.historyScoreEquivalent(to: saved.state))
+        XCTAssertEqual(preview.journal.operations, draft.journal.operations)
+        XCTAssertEqual(preview.game.scoringEvents?.map(\.id), saved.state.scoringEvents?.map(\.id))
+        XCTAssertFalse(reopened.saveCorrection(draft), "Unchanged replay must not create another revision")
+        XCTAssertTrue(reopened.recordPitch(.foul))
+        XCTAssertEqual(reopened.game.pitching[relief]?.pitches, 2)
+        let revision = try XCTUnwrap(reopened.game.correctionRevisions?.last)
+        XCTAssertTrue(reopened.saveCorrection(try reopened.draftRevertingCorrection(revision)))
+        XCTAssertEqual(reopened.game.activeHomePitcherID, first)
+        XCTAssertEqual(reopened.game.pitching[first]?.pitches, 3)
+        XCTAssertEqual(reopened.game.homeTeam.players[3].primaryPosition, .shortstop)
+        XCTAssertNil(reopened.game.pitching[relief])
+    }
+
+    func testHistoryLegacyPitcherLineupUsesUnchangedOriginalOnly() throws {
+        let store = try missedPitcherBeforeInfieldSwap()
+        var legacy = try XCTUnwrap(store.activeStoredGame)
+        let original = try XCTUnwrap(legacy.state.correctionRevisions?.last?.previousJournal.operations[1])
+        // Older versions saved the corrected context with the pre-correction lineup.
+        legacy.state.historyJournal?.operations[2].command = original.command
+        let before = legacy
+        try BackupGameVersion.validateIncoming(legacy)
+        let scratch = store.historyWorker(legacy, state: legacy.state)
+        let preview = scratch.previewCorrection(try scratch.makeCorrectionDraft())
+        XCTAssertTrue(preview.canSave, preview.conflict ?? "")
+        XCTAssertTrue(preview.game.historyScoreEquivalent(to: legacy.state))
+        XCTAssertEqual(preview.game.homeTeam, legacy.state.homeTeam)
+        XCTAssertEqual(scratch.game, before.state)
+        var missingEvidence = legacy
+        missingEvidence.state.correctionRevisions = nil
+        XCTAssertThrowsError(try BackupGameVersion.validateIncoming(missingEvidence))
+        var tampered = legacy
+        tampered.state.pitching[legacy.state.currentPitcher.id]?.pitches += 1
+        XCTAssertThrowsError(try BackupGameVersion.validateIncoming(tampered))
+    }
+
     func testHistoryMissedPitcherPreservesInheritedRunnerAndSaveRevert() throws {
         let store = freshStore()
         let firstPitcher = store.currentPitcher
