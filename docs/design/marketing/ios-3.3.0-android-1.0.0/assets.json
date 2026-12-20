@@ -1,0 +1,73 @@
+{
+  "brand": "1.5",
+  "sources": [
+    {
+      "file": "assets/Tage-Olsin-baseball.png",
+      "sha256": "08c17f186510e51a7981b5c08848dcefd90c69f573cf78c8fc9f8d12184dc9c0"
+    },
+    {
+      "file": "assets/android-cup.png",
+      "sha256": "2439706153973f781f108e1474c57a10dd6c4e728f5513f89e3988112d7d28c5"
+    },
+    {
+      "file": "assets/android-player.png",
+      "sha256": "681935356fb11e6bb2fbfc8fe4e05559ab9c3bf352e9a0e2eb5ce1f63705bbee"
+    },
+    {
+      "file": "assets/android-tournament.png",
+      "sha256": "8291320b7dc49f495af3ea1f1a9262fb7ddcc0ed22cbe094477a73437e983e6c"
+    },
+    {
+      "file": "assets/cover-filter.png",
+      "sha256": "2f397675d38fdf12b4c6ef2fc6ec499efa5f2caf15e046d388bb61265c86fe9e"
+    },
+    {
+      "file": "assets/ipad-cup.png",
+      "sha256": "ac62693670489e23dc90d1726542dc3420afe60ccde572e628b8710d95013398"
+    },
+    {
+      "file": "assets/ipad-player.png",
+      "sha256": "47525c6261e0f5f68f6aa9211cb91b5dfc56f4215c240cb45dc7740dfb0f2cbf"
+    },
+    {
+      "file": "assets/iphone-all-games.png",
+      "sha256": "37198c11a68b0776fcd3c99d4d851491d662f2cd8da1efe29207fd4f9219142d"
+    },
+    {
+      "file": "assets/iphone-cup.png",
+      "sha256": "7b8f7bfa33047576f29a368fb930a6720f2269d202456c842cd4860a65abe213"
+    },
+    {
+      "file": "assets/iphone-player.png",
+      "sha256": "e6abbdc1d5e62ac365f462526c0168a6bf22d8fc2d14dee884347e140ae8165f"
+    },
+    {
+      "file": "assets/iphone-tournament.png",
+      "sha256": "16f8fbe9d22ddb7e29f20a04b83c5b2aeb16d6a457b197d569b832629b11e9cd"
+    },
+    {
+      "file": "assets/open-cup.png",
+      "sha256": "e4182a98d2e6e8baefd465563ac77298d90e5f981ff5f9ed546b78f194abe222"
+    },
+    {
+      "file": "assets/open-filter.png",
+      "sha256": "7b03ee33d8889c0827d6d16f444be0a3f91bdac9df0d1d6cd43edbd861eac93f"
+    },
+    {
+      "file": "../../../../../../brand/references/baseballmaster-2026-10-22/baseballmaster-horizontal-reverse.svg",
+      "sha256": "b7be3a77b2d31f8ef5812bf589fa86337898387b716ffc5dd7ab6e5c29d2c933"
+    },
+    {
+      "file": "../../../../../../brand/references/baseballmaster-2026-10-22/baseballmaster-horizontal.svg",
+      "sha256": "ae97ba319d8e063657c88bc9ec2e9b1c8b66adedbc0f3512e5587b97b78502b6"
+    },
+    {
+      "file": "../../../../../../brand/specifications/1.3/assets/scorekeeper-horizontal-reverse.svg",
+      "sha256": "e3f112c48e6cd58d5f2b4f03d6ac4462095d1f4b0afd416b42008f3b46b19d60"
+    },
+    {
+      "file": "../../../../../../brand/specifications/1.3/assets/scorekeeper-horizontal.svg",
+      "sha256": "5ba45aa95880556236479a56a9483533ae917ec093fff1ba31aaee60f0df9e5a"
+    }
+  ]
+}
