@@ -4,7 +4,9 @@
 
 **Android 1.0.0（39）已撤下。** 2026-12-20 16:58（北京时间）[官网](https://baseballmaster.cc/scorekeeper#download)恢复 0.9.0（38）。两个入口、客户端识别来源及四个网页已复核，39 的 APK 和校验文件均返回 404。已安装用户保留现有数据，等待覆盖更新。
 
-**1.0.0 五入口开发版。** [赛会与统计](../../contracts/statistics-c/team-cups.md#五个入口) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。比赛、球队、赛会、统计、我的。个人赛会离线可用。球队赛会按单支共享球队授权，接口只做本地联调。632 项测试通过，手机与折叠屏完成原生模拟器验证。已构建 Debug 和未签名 Release，未重新开放下载或更新。下面的（42）不含五入口改动。
+**1.0.0（43）已签名，暂停分发。** [正式服务与双端验证](../../ios/docs/releases/3.3.0/Build5-球队赛会与双端验证.md) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>)。12 月 20 日 23:29 球队赛会服务上线。签名 APK 在模拟器通过 38 → 43、39 → 43 直接覆盖和公网双向读写。632 项测试及手机、折叠屏调试版回归通过。负责人先自测 iOS，再决定是否恢复 Android 更新。官网仍为 0.9.0（38）。
+
+**1.0.0 五入口开发阶段记录。** [赛会与统计](../../contracts/statistics-c/team-cups.md#五个入口) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。比赛、球队、赛会、统计、我的。个人赛会离线可用。球队赛会按单支共享球队授权，该阶段仅做本地联调。632 项测试通过，手机与折叠屏完成原生模拟器验证。已构建 Debug 和未签名 Release，未重新开放下载或更新。下面的（42）不含五入口改动。
 
 **1.0.0 五入口功能预览。** [三场比赛，一届赛会](../../docs/design/marketing/ios-3.3.0-android-1.0.0/tournament/README.md)用 Android 手机和折叠屏原生模拟器画面展示球队赛会及对手统计。微信与小红书材料统一留存于 iOS 工作树。尚未投放，未恢复官网下载。
 
