@@ -14,7 +14,7 @@ results="$root/output/cache/android/build/core/test-results"
 mkdir -p "$out/tests"
 sources() {
     shasum -a 256 android/{,core/}build.gradle.kts scripts/android/{gradle.sh,swift-{core,wire}-check.py,verify-swift-returns.sh}
-    shasum -a 256 shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/rules/{LiveScoring,MatchEngine,PitchDecision,BattingDecision,PitcherInningUsage,RunAdjudication,HalfInningRuns}.kt
+    shasum -a 256 shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/rules/{LiveScoring,MatchEngine,LineupReplay,PitchDecision,BattingDecision,PitcherInningUsage,RunAdjudication,HalfInningRuns}.kt
     find android/core/src/{main,test} contracts/fixtures/android-parity scripts/android/swift-{wire,core} -type f \
         \( -name '*.kt' -o -name '*.bmbackup' -o -name '*.json' -o -name '*.swift' \) -print0 |
         xargs -0 shasum -a 256 | LC_ALL=C sort
@@ -53,6 +53,9 @@ for mode in ('codable','scenario'):
     print(mode, len(values))
 session = json.loads((out / 'sessions/results.json').read_text())
 assert all(item['passed'] for item in session['results'])
-print('Sessions', len(session['results']), 'frames', session['frames'], 'verified source imports', session['sourceImportChecks'])
-print('Blocked known source replay differences', len(session['knownSourceReplayDifferences']))
+assert len(session['results']) == 109 and session['frames'] == 598 and session['actions'] == 489
+print('Sessions', len(session['results']), 'frames', session['frames'], 'actions', session['actions'])
+for key in ('replayChecks', 'nativeReplayChecks', 'kotlinJournalChecks', 'sourceImportChecks'):
+    assert session[key] == 488, (key, session[key])
+    print(key, session[key])
 PY

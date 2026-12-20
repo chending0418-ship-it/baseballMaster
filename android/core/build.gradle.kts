@@ -22,7 +22,7 @@ val liveScoringSources = tasks.register<Sync>("liveScoringSources") {
     from(commonRules) {
         if (referenceJar) include("LiveScoring.kt")
         include(
-            "MatchEngine.kt", "PitchDecision.kt", "BattingDecision.kt",
+            "MatchEngine.kt", "LineupReplay.kt", "PitchDecision.kt", "BattingDecision.kt",
             "PitcherInningUsage.kt", "RunAdjudication.kt", "HalfInningRuns.kt",
         )
         val imports = if (referenceJar) "" else "\nimport cc.baseballmaster.scoring.rules.*"

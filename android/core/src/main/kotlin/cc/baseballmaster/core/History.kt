@@ -1,6 +1,7 @@
 package cc.baseballmaster.core
 
 import cc.baseballmaster.scoring.live.HalfInningRuns
+import cc.baseballmaster.scoring.live.LineupReplay
 import cc.baseballmaster.scoring.live.Session
 import cc.baseballmaster.scoring.live.withEarnedRunVersion
 
@@ -358,6 +359,7 @@ object History {
         cursor: Int,
         strict: Boolean,
         preserveVersion: Boolean = false,
+        lineups: LineupReplay = LineupReplay(input.historyRevisions),
         observe: ((Game) -> Unit)? = null,
     ): CorrectionPreview {
         var state = GameJson.decodeFromString<Game>(input.checkpoint ?: error("缺少可重放的检查点"))
@@ -459,48 +461,8 @@ object History {
                 var command = original.copy(decisions = decisions)
                 if (original.kind in listOf("fielder", "position"))
                     command = command.copy(playerID = original.playerID?.let(::participant))
-                if (original.kind == "lineup" && context != null) {
-                    val home = original.homeSide ?: error("请核对阵容所属球队")
-                    val sourceOrder = if (home) context.homeOrder else context.awayOrder
-                    val actualOrder =
-                        (if (home) state.homeOrder else state.awayOrder) ?: error("缺少当时打序")
-                    val originalPositions =
-                        if (home) context.homePositions else context.awayPositions
-                    val actualPositions =
-                        (if (home) state.homePositions else state.awayPositions)
-                            ?: originalPositions
-                    fun slot(id: String): String =
-                        sourceOrder
-                            .indexOf(id)
-                            .takeIf { it >= 0 }
-                            ?.let { actualOrder.getOrNull(it) } ?: id
-                    val mappedPositions =
-                        original.positions?.map { (position, id) ->
-                            val actualID = slot(id)
-                            val oldPosition =
-                                originalPositions.entries.firstOrNull { it.value == id }?.key
-                            val target =
-                                if (position == oldPosition)
-                                    actualPositions.entries
-                                        .firstOrNull { it.value == actualID }
-                                        ?.key ?: position
-                                else position
-                            target to actualID
-                        }
-                    require(
-                        mappedPositions == null ||
-                            mappedPositions.map { it.first }.distinct().size == mappedPositions.size
-                    ) {
-                        "补记影响此处守位，请重新核对阵容"
-                    }
-                    command =
-                        command.copy(
-                            order = original.order?.map(::slot),
-                            positions = mappedPositions?.toMap(),
-                            playerID = original.playerID?.let(::slot),
-                            designatedHitterID = original.designatedHitterID?.let(::slot),
-                        )
-                }
+                if (original.kind == "lineup" && context != null)
+                    command = lineups.resolve(record, beforeContext, aliases)
                 if (original.kind == "doubleSwitch")
                     command =
                         command.copy(
@@ -606,6 +568,7 @@ object History {
                 // These commands can follow a corrected replacement in the same lineup slot.
                 // Save the resolved outgoing ID with the new context so subsequent replay can find it.
                 val normalizedCommand = when (original.kind) {
+                    "lineup" -> command
                     "fielder", "position", "doubleSwitch" -> original.copy(
                         playerID = command.playerID, secondPlayerID = command.secondPlayerID,
                     )

@@ -63,7 +63,7 @@ for target, task in tests:
         assert not counts['skipped'], (target, task, counts)
     print(target, task, counts)
 sources = Path("shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/rules")
-for name in ['LiveScoring', 'MatchEngine', 'BattingDecision', 'HalfInningRuns', 'PitchDecision', 'PitcherInningUsage', 'RunAdjudication']:
+for name in ['LiveScoring', 'MatchEngine', 'LineupReplay', 'BattingDecision', 'HalfInningRuns', 'PitchDecision', 'PitcherInningUsage', 'RunAdjudication']:
     source = (sources / (name + '.kt')).read_text()
     compiled = (build / 'core/generated/liveScoring' / (name + '.kt')).read_text()
     expected = source if name == 'LiveScoring' else source.replace(
