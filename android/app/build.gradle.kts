@@ -4,22 +4,28 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
 }
+// Internal probes have separate launchers and use only the preview signing identity.
+val internalProbe = listOf("scoringProbe", "seasonPlay", "pitchesD", "statisticsC")
+    .any { providers.gradleProperty(it).isPresent }
 android {
     namespace = "cc.baseballmaster.scorekeeper"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     defaultConfig {
+        // Existing website installations use this permanent ID. Changing it loses in-place updates.
         applicationId = "cc.baseballmaster.scorekeeper.preview"
         minSdk = 31
         targetSdk = 37
-        versionCode = providers.gradleProperty("previewVersionCode").orElse("38").get().toInt()
-        versionName = "0.9.0"
+        versionCode = 39
+        versionName = "1.0.0"
+        manifestPlaceholders["launcherLabel"] = "棒球大师预览"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
         release {
-            // AN02 preview only. Never use this signing configuration for public distribution.
-            signingConfig = signingConfigs.getByName("debug")
+            // Keep the production artifact unsigned until the offline signing step.
+            if (internalProbe) signingConfig = signingConfigs.getByName("debug")
+            else manifestPlaceholders["launcherLabel"] = "棒球比赛记录大师"
             isMinifyEnabled = false
         }
     }

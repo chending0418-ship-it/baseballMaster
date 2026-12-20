@@ -93,7 +93,8 @@ for file in files:
     assert (statistics / file.name).read_text() == expected, file.name
     print(file.stem, sha256(source.encode()).hexdigest())
 for variant in ['debug', 'release']:
-    apk = build / 'app/outputs/apk' / variant / ('app-' + variant + '.apk')
+    name = 'app-release-unsigned.apk' if variant == 'release' else 'app-debug.apk'
+    apk = build / 'app/outputs/apk' / variant / name
     with ZipFile(apk) as z:
         assert 'assets/season.json' not in z.namelist(), variant
         dex = b''.join(z.read(n) for n in z.namelist() if n.endswith('.dex'))

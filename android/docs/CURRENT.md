@@ -2,11 +2,13 @@
 
 更新于 2026-12-20。本文件是 Android 唯一现行状态入口。
 
-**1.0.0 开发验证。** [最新赛会及身份关联交接](../../contracts/statistics-c/handoff.md) · [功能计划](<plans/1.0.0 发布功能计划.md>) · [双端宣传源稿](../../docs/design/marketing/ios-3.3.0-android-1.0.0/README.md)。两版视频均以产品与 BM 标志定格，未投放。Android 与 Apple 文件支持带入本机赛会分组和已确认的球队、球员关联，预览后手动合并，冲突保留本机。原有球场与页面布局保留。Room 升级到 7。核心、应用和本机服务 621 项通过。手机与折叠屏使用系统选择器，折叠屏双向跨屏强停重开通过。Release 构建与签名验证通过，沿用预览配置和调试签名。真机、真实授权与发布待验，未分发。
+**1.0.0（Build 39）已在官网正式发布。** 2026-12-20 16:34（北京时间）更新[官网下载区](https://baseballmaster.cc/scorekeeper#download)和中英文支持页。Android 12 起，原官网 0.9.0（38）直接覆盖，保留比赛和进度。正式签名、证书轮换、三组模拟器升级、折叠屏续记及公网全包均通过。[发布与复验](releases/1.0.0-Build39-官网正式版.md) · [APK](https://baseballmaster.cc/assets/android/1.0.0-build39/BaseballMaster-Android-1.0.0-build39.apk) · [SHA-256](https://baseballmaster.cc/assets/android/1.0.0-build39/SHA256SUMS.txt) · [以后修改记分先看 KMP](../../shared/scoring-engine/README.md#change-scoring)。未发布到应用商店。厂商真机和真实授权的完整联测待验。
+
+**1.0.0 开发验证。** [最新赛会及身份关联交接](../../contracts/statistics-c/handoff.md) · [功能计划](<plans/1.0.0 发布功能计划.md>) · [双端宣传源稿](../../docs/design/marketing/ios-3.3.0-android-1.0.0/README.md)。两版视频均以产品与 BM 标志定格，未投放。Android 与 Apple 文件支持带入本机赛会分组和已确认的球队、球员关联，预览后手动合并，冲突保留本机。原有球场与页面布局保留。Room 升级到 7。核心、应用和本机服务 621 项通过。手机与折叠屏使用系统选择器，折叠屏双向跨屏强停重开通过。开发阶段沿用预览配置和调试签名。官网实际发布的是上方独立正式签名的 Build 39。
 
 **此前统计和记分台。** [统计、赛会与重放性能](../../contracts/statistics-c/live.md) · [前次记分报告](../../contracts/season-play/development-report.md) · [交接与旧档](../../contracts/season-play/handoff.md)。补记换投后的二次重放已修复，488 次来源导入全部通过。处理了 Android 确认先发后有时停在首页的问题。含 Android 的 7 轮双设备复验均通过，核心、应用及本机服务共 577 项通过。短时对照三轮，每版 144 次，记球至 Room 保存的中位耗时为 8.73 → 8.83 毫秒，实体设备待验。折叠屏模拟器通过展开、半开、闭合、撤销、改判和强停重开，保留原球场。本轮已在原应用接入统计筛选、全部比赛和赛会管理，600 项回归通过。对照开发起点，两轮各用相同的 27 条操作，每设备每版 96 次。手机与折叠屏重放中位耗时分别降低 44.8% 和 53.8%，同进程重开比赛中位耗时分别降低 34.8% 和 39.7%。当时分组和身份关联限本机，后续文件交接见上。
 
-**1.0.0 正式记分台接入 KMP。** [当前进展](<plans/1.0.0 发布功能计划.md#a100-live>)。Android 默认构建已由原“现场记分”页面调用共用规则。保留九人球场、垒位、操作区、Room 和历史。首次接入的 572 项 JVM 与本机回环测试通过，未跳过。Android 12 临时模拟器通过 6 项仪器测试，含强停续记。8 组接入前后截图除时钟与比赛计时外像素一致。构建仍沿用 0.9.0（38）配置，未分发。此前隔离验证的“正式版保持原状”仅描述当时的状态。
+**1.0.0 正式记分台接入 KMP（此前）。** [当前进展](<plans/1.0.0 发布功能计划.md#a100-live>)。Android 默认构建已由原“现场记分”页面调用共用规则。保留九人球场、垒位、操作区、Room 和历史。首次接入的 572 项 JVM 与本机回环测试通过，未跳过。Android 12 临时模拟器通过 6 项仪器测试，含强停续记。8 组接入前后截图除时钟与比赛计时外像素一致。构建仍沿用 0.9.0（38）配置，未分发。此前隔离验证的“正式版保持原状”仅描述当时的状态。
 
 **1.0.0 整场与互导验证（此前）。** [E 至 H 记录](releases/KMP-EH-2026-12-20.md)覆盖离线整场记分、投手责任、重启、两端续记和受保护的回退演练。修复只读导入把换边或手动改局误算为投手登板的问题。已核对 109 组样例、598 帧，当时存在的旧 Swift 换投异常已在后续复验修复。额外原型检查的限制仍保留。该阶段未改动正式记分入口。参见[三端验证](../../contracts/season-play/validation.md)。
 
@@ -14,7 +16,7 @@
 
 | 项目 | 当前依据 |
 | --- | --- |
-| 0.9.0 官网测试版 | 北京时间 2026-12-18 01:58 已发布 [0.9.0 Build 38](https://baseballmaster.cc/assets/android/0.9.0-build38/BaseballMaster-Android-0.9.0-build38.apk)。[官网下载页](https://baseballmaster.cc/scorekeeper#download) · [SHA-256](https://baseballmaster.cc/assets/android/0.9.0-build38/SHA256SUMS.txt) · [发布记录](<plans/0.9.0 发布功能计划.md#website-build38>)。原设备直接覆盖更新，不卸载、不清数据。 |
+| 历史 0.9.0 官网测试版 | 北京时间 2026-12-18 01:58 已发布 [0.9.0 Build 38](https://baseballmaster.cc/assets/android/0.9.0-build38/BaseballMaster-Android-0.9.0-build38.apk)。[官网下载页](https://baseballmaster.cc/scorekeeper#download) · [SHA-256](https://baseballmaster.cc/assets/android/0.9.0-build38/SHA256SUMS.txt) · [发布记录](<plans/0.9.0 发布功能计划.md#website-build38>)。原设备直接覆盖更新，不卸载、不清数据。 |
 | 0.9.0 Build 38 | [签名测试 APK](../../output/releases/android/0.9.0/build38/BaseballMaster-Android-0.9.0-build38.apk) 已发布到官网，487 项 JVM 测试通过。Android 12 模拟器通过 20 项连续界面测试及平板尺寸横竖屏复测。从官网 Build 37 覆盖安装后，4 场比赛保留，甲队改判后可续记。[复杂局面与得分判定](<plans/0.9.0 发布功能计划.md#build38>) 已接入计分、历史、直播和双向备份。iPhone 续记后回到原 20 场 Room 库，只接续 C02，其余 19 场及球队不变。另验证 iOS 17 场和原 4 场库接续，多投手部分自责分可留待逐人复核，支持取消上一结果后重算。 |
 | 0.9.0 Build 37 | [Build 37 签名测试 APK](../../output/releases/android/0.9.0/build37/BaseballMaster-Android-0.9.0-build37.apk) 在 Android 12 模拟器从 Build 36 覆盖升级。原 4 场只更新甲队，强停后可再记一球。416 项 JVM 测试通过。两种备份均支持合并及逐场确认接续。Swift 核心已核对 14 个回传文件，iOS 端后续已修复个人记录回传并复验。[AN04 / F09 联调交接](<plans/0.9.0 发布功能计划.md#f09-build37>) · [草稿 PR #88](https://github.com/chending0418-ship-it/baseballMaster/pull/88)。 |
 | 0.9.0 首轮联调 | [Build 36 签名测试 APK](../../output/releases/android/0.9.0/build36/BaseballMaster-Android-0.9.0-build36.apk) 已从 0.8.8 覆盖升级，原库 156 场保留。391 项 JVM 测试通过。与 iOS 3.2.0 完成换岗、DH、同球失误及交接回传。[联调记录](<plans/0.9.0 发布功能计划.md#cross-320>) |
