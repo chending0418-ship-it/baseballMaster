@@ -4,7 +4,9 @@
 
 **Android 1.0.0（39）已撤下。** 2026-12-20 16:58（北京时间）[官网](https://baseballmaster.cc/scorekeeper#download)恢复 0.9.0（38）。两个入口、客户端识别来源及四个网页已复核，39 的 APK 和校验文件均返回 404。已安装用户保留现有数据，等待覆盖更新。
 
-**1.0.0（40）仅本地候选。** [修复与回归](../../contracts/statistics-c/installation-regression.md) · [签名与验证](releases/1.0.0-Build40-统计及练习.md)。使用相同包名与签名轮换链。尚未重新开放下载或更新。
+**1.0.0（41）本地候选。** [按参赛球队选择赛会](../../contracts/statistics-c/team-cups.md) · [版本计划](<plans/1.0.0 发布功能计划.md#team-cups>) · [草稿 PR #94](https://github.com/chending0418-ship-it/baseballMaster/pull/94)。统计页直接列出当前球队参加的赛会。切换球队后只保留有效选择，旧分组按已有比赛自动识别。手机、折叠屏模拟器和签名包 39 → 40 → 41 连续覆盖验证通过。未恢复官网分发。
+
+**1.0.0（40）上次本地候选。** [修复与回归](../../contracts/statistics-c/installation-regression.md) · [签名与验证](releases/1.0.0-Build40-统计及练习.md)。使用相同包名与签名轮换链。尚未重新开放下载或更新。
 
 **1.0.0 开发验证。** [最新赛会及身份关联交接](../../contracts/statistics-c/handoff.md) · [功能计划](<plans/1.0.0 发布功能计划.md>) · [双端宣传源稿](../../docs/design/marketing/ios-3.3.0-android-1.0.0/README.md)。两版视频均以产品与 BM 标志定格，未投放。Android 与 Apple 文件支持带入本机赛会分组和已确认的球队、球员关联，预览后手动合并，冲突保留本机。原有球场与页面布局保留。Room 升级到 7。核心、应用和本机服务 621 项通过。手机与折叠屏使用系统选择器，折叠屏双向跨屏强停重开通过。开发阶段沿用预览配置和调试签名。官网曾发布独立签名的 Build 39，现已撤下。
 
