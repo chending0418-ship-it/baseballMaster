@@ -36,8 +36,10 @@ export class TeamCups {
   }
 
   games(team) {
+    // The foreign-key index also starts with (team_id,id), but would fetch every large game row.
     return this.db.prepare(`SELECT g.id,g.responsible_member,m.cup_id
-      FROM shared_games g LEFT JOIN team_cup_games m ON m.team_id=g.team_id AND m.game_id=g.id
+      FROM shared_games g INDEXED BY cup_candidates
+      LEFT JOIN team_cup_games m ON m.team_id=g.team_id AND m.game_id=g.id
       WHERE g.team_id=? AND g.deleted=0 AND g.purged=0 AND g.scheduled=0 ORDER BY g.id`).all(team);
   }
 
@@ -47,12 +49,15 @@ export class TeamCups {
     if (receipt) {
       // A retry must not expose a former administrator's list, or succeed as a new
       // member of the same team after a handoff, role change or team restoration.
-      const pending = new Set(receipt.addedGameIDs);
-      for (const game of games) {
-        if (pending.has(game.id) && mayAdd(actor, game)) pending.delete(game.id);
+      this.check(receipt.memberID === actor.id, 403, 'forbidden', '球队身份已变化，请刷新赛会。');
+      if (!can(actor.role, 'manageCups')) {
+        this.check(receipt.addedGameIDs?.length, 403, 'forbidden', '管理权限已变化，请刷新赛会。');
+        const pending = new Set(receipt.addedGameIDs);
+        for (const game of games) {
+          if (pending.has(game.id) && mayAdd(actor, game)) pending.delete(game.id);
+        }
+        this.check(!pending.size, 403, 'forbidden', '记分权限已变化，请刷新赛会。');
       }
-      this.check(receipt.memberID === actor.id && (can(actor.role, 'manageCups') ||
-        (receipt.addedGameIDs && !pending.size)), 403, 'forbidden', '记分权限已变化，请刷新赛会。');
     }
     const cups = new Map();
     for (const { id, name, revision } of this.db.prepare(`SELECT id,name,revision FROM team_cups
