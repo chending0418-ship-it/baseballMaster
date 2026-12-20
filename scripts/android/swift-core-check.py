@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replay backups with original Swift GameStore/HistoryCorrection on macOS/Linux.
 
-Only platform imports/adapters change. No Xcode, Core Data, UI, networking or
+Uses the prior Swift rule reference for desktop parity. No Xcode, Core Data, UI, networking or
 real-device result is implied. Inputs must be local modern-journal backups.
 Run AFTER Kotlin/Room sample producers, never concurrently with them.
 """
@@ -92,7 +92,7 @@ canonical.write_text('import Foundation\n@MainActor final class OriginalCanonica
 metadata[-1]['wrapper'] = 'OriginalCanonical: store property and initializer only'
 metadata[-1]['extractedSha256'] = hashlib.sha256(canonical.read_bytes()).hexdigest()
 sources.append(canonical)
-drivers = ['swift-core/LinuxAdapters.swift']
+drivers = ['swift-core/LinuxAdapters.swift', 'swift-core/ReferenceScoring.swift']
 drivers += ['swift-wire/main.swift'] if a.wire_main else [
     'swift-core/HarnessMain.swift', 'swift-core/ScenarioHarness.swift', 'swift-core/InteractiveHarness.swift']
 for name in drivers:

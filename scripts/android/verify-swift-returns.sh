@@ -1,5 +1,5 @@
 #!/bin/bash
-# Fresh synthetic native producer -> independent original Swift host -> Android.
+# Fresh synthetic Android producer -> independent desktop Swift reference -> Android.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
@@ -14,6 +14,7 @@ results="$root/output/cache/android/build/core/test-results"
 mkdir -p "$out/tests"
 sources() {
     shasum -a 256 android/{,core/}build.gradle.kts scripts/android/{gradle.sh,swift-{core,wire}-check.py,verify-swift-returns.sh}
+    shasum -a 256 shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/rules/{LiveScoring,MatchEngine,PitchDecision,BattingDecision,PitcherInningUsage,RunAdjudication,HalfInningRuns}.kt
     find android/core/src/{main,test} contracts/fixtures/android-parity scripts/android/swift-{wire,core} -type f \
         \( -name '*.kt' -o -name '*.bmbackup' -o -name '*.json' -o -name '*.swift' \) -print0 |
         xargs -0 shasum -a 256 | LC_ALL=C sort
