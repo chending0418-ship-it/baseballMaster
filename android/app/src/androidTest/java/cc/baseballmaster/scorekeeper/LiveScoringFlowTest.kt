@@ -30,6 +30,21 @@ import org.junit.runner.RunWith
 class LiveScoringFlowTest : SamePlayFixture() {
     private fun artifact(name: String) = File(context.cacheDir, "live-$name")
 
+    // The host checks the emulator's hinge angle and device state before releasing each step.
+    private fun posture(game: Game, stage: String) {
+        if (InstrumentationRegistry.getArguments().getString("liveFold") != "yes") return
+        artifact("request").writeText(stage)
+        val ready = artifact("$stage-ok")
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        while (!ready.exists() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(200)
+        assertTrue("Waiting for verified posture $stage", ready.exists())
+        capture(game, stage)
+        val stored = room { db -> GameRepository.decode(requireNotNull(db.dao().game(game.id))) }
+        assertEquals(game.revision, stored.revision)
+        assertEquals(game.journal.map { it.id }, stored.journal.map { it.id })
+        assertEquals(game.situation(), stored.situation())
+    }
+
     @get:Rule val diagnostics = object : TestWatcher() {
         override fun failed(e: Throwable, description: Description) {
             device.takeScreenshot(artifact("failure.png"))
@@ -133,6 +148,8 @@ class LiveScoringFlowTest : SamePlayFixture() {
         assertEquals(0, game.awayRuns)
         assertTrue(game.bases.all { it != null })
         capture(game, "ready")
+        posture(game, "half-open")
+        posture(game, "folded")
 
         val walk = tracedWalk(game)
         assertEquals(game.totalPitches + 1, walk.totalPitches)
@@ -147,6 +164,7 @@ class LiveScoringFlowTest : SamePlayFixture() {
         assertEquals(walk.situation(), restored.situation())
         assertEquals(walk.totalPitches, restored.totalPitches)
         capture(restored, "redo")
+        posture(restored, "unfolded")
         val base = confirm(restored, "undo")
         click("record-special")
         click("special-fourth-ball")
@@ -165,6 +183,7 @@ class LiveScoringFlowTest : SamePlayFixture() {
         assertEquals(listOf(base.batter.id, base.bases[0], null), wild.bases)
         assertEquals(wild.journal.size, wild.cursor)
         capture(wild, "wild")
+        posture(wild, "folded-again")
         artifact("saved-id").writeText(wild.id)
     }
 
@@ -179,6 +198,7 @@ class LiveScoringFlowTest : SamePlayFixture() {
         assertEquals("BB WP", game.entries.last().notation)
         openScorebook(game)
         capture(game, "reopened")
+        posture(game, "unfolded-after-restart")
         var next = game
         repeat(3) { next = confirm(next, "pitch-calledStrike") }
         assertEquals(15, next.totalPitches)

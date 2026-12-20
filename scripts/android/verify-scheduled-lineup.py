@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--second-android", help="use a second Android emulator for scoring and transfer back to the first")
     parser.add_argument("--roundtrip", action="store_true", help="iOS writer hands off to Android, then receives the continued game")
     parser.add_argument("--same-play", action="store_true", help="iOS 3.2.0 and Android 0.9.0 DH, WP, E2 and pitch handoff")
+    parser.add_argument("--output-dir", type=Path, help="Use an isolated directory for this run")
     args = parser.parse_args()
     if args.same_play:
         if args.android_writer or args.second_android:
@@ -31,9 +32,13 @@ def main():
         args.roundtrip = True
     if args.second_android == args.android_serial:
         parser.error("two distinct Android devices are required")
-    results = ROOT / ("output/validation/android/0.9.0/cross-320" if args.same_play else "output/validation/0.8.6")
-    results.mkdir(parents=True, exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix="mixed-", dir=results))
+    if args.output_dir:
+        run = args.output_dir.resolve()
+        run.mkdir(parents=True, exist_ok=True)
+    else:
+        results = ROOT / ("output/validation/android/0.9.0/cross-320" if args.same_play else "output/validation/0.8.6")
+        results.mkdir(parents=True, exist_ok=True)
+        run = Path(tempfile.mkdtemp(prefix="mixed-", dir=results))
     adb = ["adb", "-s", args.android_serial]
     service = subprocess.Popen(["node", "scripts/android/an05-local-service.mjs"], cwd=ROOT,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

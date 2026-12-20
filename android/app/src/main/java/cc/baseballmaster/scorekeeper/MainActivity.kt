@@ -77,6 +77,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -142,11 +143,29 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
     internal var lineupReview by mutableStateOf<ScheduleLineupReview?>(null)
     internal var scheduleSyncIssue by mutableStateOf<String?>(null)
     internal suspend fun enterWriter(notice: TeamScheduleNotice) {
+        // Saving the writer removes the upcoming schedule card from composition.
+        // Its coroutine may disappear before the opening receipt or checkpoint arrives.
+        val caller = kotlinx.coroutines.currentCoroutineContext()
+        viewModelScope.async {
+            try {
+                finishEnteringWriter(notice)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                if (!caller.isActive && openedGameID == null) {
+                    error = failure.localizedMessage ?: "请联网刷新本场岗位"
+                }
+                throw failure
+            }
+        }.await()
+    }
+    private suspend fun finishEnteringWriter(notice: TeamScheduleNotice) {
         val game = withContext(Dispatchers.IO) { scheduleWriter.enter(notice) }
         val ready = withContext(Dispatchers.IO) { sharing.session.scoringDetail(notice,false) }
         if (!ready.access.openingConfirmed && (ready.access.lineup == null || ready.access.openingReady)) {
             withContext(Dispatchers.IO) { scheduleWriter.confirm(notice) }
         } else if (!ready.access.openingConfirmed) return
+        if (openedGameID != null && openedGameID != game.id) return
         lineupReview = null
         recordingSchedule = notice
         scheduleSyncIssue = null

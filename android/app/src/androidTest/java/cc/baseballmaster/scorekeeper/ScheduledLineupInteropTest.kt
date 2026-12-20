@@ -70,7 +70,13 @@ class ScheduledLineupInteropTest {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 NativeUi.find(device,By.res("team-schedule-${notice.id.lowercase()}")).click()
                 NativeUi.find(device,By.text("确认双方先发并记局面")).click()
-                NativeUi.find(device,By.res("pitch-ball")).click()
+                try {
+                    NativeUi.find(device,By.res("pitch-ball")).click()
+                } catch (error: IllegalStateException) {
+                    UiTreeCache.refresh()
+                    val labels = device.findObjects(By.pkg(context.packageName)).mapNotNull { it.text }
+                    throw AssertionError("Opening desk unavailable: " + labels.joinToString(" · ").take(500), error)
+                }
                 NativeUi.find(device,By.res("confirm-opening-pitch")).click()
                 assertEquals("1",NativeUi.find(device,By.res("count-坏球")).text)
                 device.pressHome()
