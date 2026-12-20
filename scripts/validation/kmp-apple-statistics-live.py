@@ -4,6 +4,7 @@
 python3 scripts/validation/kmp-apple-statistics-live.py
 python3 scripts/validation/kmp-apple-statistics-live.py --model iphone
 python3 scripts/validation/kmp-apple-statistics-live.py --model ipad --reuse-build
+python3 scripts/validation/kmp-apple-statistics-live.py --filter-only
 
 Only a successful run publishes original, unmodified XCTest attachments under screens/.
 The separate runs/ folders preserve all earlier results and build logs.
@@ -23,10 +24,12 @@ OUT = ROOT / "output/validation/3.3.0/statistics-live"
 DERIVED = OUT / "DerivedDataUI"
 MODELS = {"iphone": "iPhone-17-Pro-Max", "ipad": "iPad-Pro-11-inch-M5-12GB"}
 TEST = "-only-testing:BaseballMasterUITests/StatisticsScreens"
+LEGACY = "-only-testing:BaseballMasterUITests/BaseballMasterUITests/testV22TeamGameSelectionEmptyRestoreAndPlayerScope"
+FILTER_SCENES = {"home-list", "home-all", "home-choice"}
 SCENES = {
     "overview", "tournament", "teams", "cup", "analysis", "pdf", "player", "filter", "date",
     "empty", "all-games", "create", "transfer", "reopened", "delete", "retained",
-}
+} | FILTER_SCENES
 
 
 def run(command, log):
@@ -45,7 +48,7 @@ def build(out, reuse):
         run(["xcodebuild", "-project", ROOT / "BaseballMaster.xcodeproj", "-scheme", "BaseballMaster",
              "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
              "-derivedDataPath", DERIVED, "-parallel-testing-enabled", "NO", "-jobs", "2",
-             "ARCHS=arm64", "COMPILER_INDEX_STORE_ENABLE=NO", TEST, "build-for-testing"], out / "build.log")
+             "ARCHS=arm64", "COMPILER_INDEX_STORE_ENABLE=NO", TEST, LEGACY, "build-for-testing"], out / "build.log")
     manifest, = products.glob("BaseballMaster_iphonesimulator*-arm64.xctestrun")
     app = products / "Debug-iphonesimulator/BaseballMaster.app"
     binary = (app / "BaseballMaster.debug.dylib").read_bytes()
@@ -61,7 +64,7 @@ def build(out, reuse):
     }
 
 
-def export(bundle):
+def export(bundle, expected):
     dest = bundle.with_suffix(".attachments")
     subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", bundle, "--output-path", dest],
                    stdout=subprocess.DEVNULL, check=True)
@@ -81,12 +84,12 @@ def export(bundle):
                 "pixels": struct.unpack(">II", blob[16:24]),
                 "sha256": hashlib.sha256(blob).hexdigest(),
             }
-    if set(found) != SCENES:
-        raise RuntimeError(f"Missing/unexpected screenshots {set(found) ^ SCENES} in {bundle}")
+    if set(found) != expected:
+        raise RuntimeError(f"Missing/unexpected screenshots {set(found) ^ expected} in {bundle}")
     return found
 
 
-def simulate(model, manifest, digest, out, runtime):
+def simulate(model, manifest, digest, out, runtime, filter_only):
     name = f"BM-LiveStats-{model}-{uuid4().hex[:10]}"
     device = subprocess.check_output(["xcrun", "simctl", "create", name,
                                       "com.apple.CoreSimulator.SimDeviceType." + MODELS[model],
@@ -97,25 +100,28 @@ def simulate(model, manifest, digest, out, runtime):
         run(["xcrun", "simctl", "bootstatus", device, "-b"], out / f"{model}-boot.log")
         subprocess.run(["xcrun", "simctl", "status_bar", device, "override", "--time", "9:41",
                         "--batteryState", "charged", "--batteryLevel", "100"], check=True)
+        selection = TEST + "/testAllGamesSelectionAndAccessibility" if filter_only else TEST
         run(["xcodebuild", "test-without-building", "-xctestrun", manifest,
              "-destination", "platform=iOS Simulator,id=" + device, "-parallel-testing-enabled", "NO",
-             "-resultBundlePath", bundle, TEST], out / f"{model}.log")
+             "-resultBundlePath", bundle, selection, LEGACY], out / f"{model}.log")
     finally:
         subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
         subprocess.run(["xcrun", "simctl", "delete", device], check=True)
     result = json.loads(subprocess.check_output(
         ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", bundle]))
-    if result["result"] != "Passed" or result["passedTests"] != result["totalTestCount"] or not result["passedTests"]:
+    expected_tests = 2 if filter_only else 3
+    if result["result"] != "Passed" or result["passedTests"] != expected_tests or result["totalTestCount"] != expected_tests:
         raise RuntimeError("Incomplete UI test: " + str(bundle))
-    shots = export(bundle)
+    shots = export(bundle, FILTER_SCENES if filter_only else SCENES)
     summary = {**digest, "model": MODELS[model], "runtime": runtime, "result": result,
                "xcresult": str(bundle.relative_to(OUT)), "screens": shots}
     screens = OUT / "screens"
     screens.mkdir(exist_ok=True)
     for key, item in shots.items():
         shutil.copyfile(OUT / item["attachment"], screens / f"{model}-{key}.png")
+    report = model + ("-filter" if filter_only else "") + ".json"
     for directory in (out, OUT):
-        (directory / f"{model}.json").write_text(json.dumps(summary, indent=2) + "\n")
+        (directory / report).write_text(json.dumps(summary, indent=2) + "\n")
     print(f"{model} passed, {len(shots)} original screenshots in {screens}", flush=True)
 
 
@@ -123,6 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=MODELS)
     parser.add_argument("--runtime", default="26.2")
+    parser.add_argument("--filter-only", action="store_true", help="Only check the match list and existing team/player filter")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--build-only", action="store_true")
     mode.add_argument("--reuse-build", action="store_true", help="Reuse this script's last UI build")
@@ -132,7 +139,7 @@ def main():
     manifest, digest = build(out, args.reuse_build)
     if not args.build_only:
         for model in ([args.model] if args.model else MODELS):
-            simulate(model, manifest, digest, out, args.runtime)
+            simulate(model, manifest, digest, out, args.runtime, args.filter_only)
 
 
 if __name__ == "__main__":

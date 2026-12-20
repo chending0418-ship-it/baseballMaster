@@ -27,7 +27,13 @@ import XCTest
     private func tap(_ id: String, scroll: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
         let button = app.buttons[id].firstMatch
         if scroll {
-            for _ in 0..<5 where !button.isHittable { app.swipeUp() }
+            // A partially visible menu can be reported as hittable while its
+            // center is still inside the system gesture area.
+            let bottom = app.frame.maxY - 44
+            for _ in 0..<5 {
+                if button.isHittable && button.frame.maxY <= bottom { break }
+                app.swipeUp()
+            }
         }
         require(button, file: file, line: line)
         XCTAssertTrue(button.isEnabled || button.wait(for: \.isEnabled, toEqual: true, timeout: 5),
@@ -66,7 +72,10 @@ import XCTest
         require(app.staticTexts[average])
         if capture { shot("player") }
         tap("season-close")
-        for _ in 0..<4 where !app.buttons["stats-open-game-filter"].isHittable { app.swipeDown() }
+        for _ in 0..<4 {
+            if app.buttons["stats-open-game-filter"].isHittable { break }
+            app.swipeDown()
+        }
     }
 
     func testStatisticsAndTournamentManagement() throws {
@@ -103,9 +112,13 @@ import XCTest
     private func verifyFilter() {
         tap("stats-open-game-filter")
         require(app.staticTexts["已选 2 场"])
+        let row = matchRows.firstMatch
+        XCTAssertTrue(row.label.contains("普通比赛"))
+        XCTAssertEqual(row.value as? String, "已选择")
         shot("filter")
         tap("清空")
         require(app.staticTexts["已选 0 场"])
+        XCTAssertEqual(row.value as? String, "未选择")
         tap("season-cancel")
         record(1, 1)
         tap("stats-open-game-filter")
@@ -122,13 +135,14 @@ import XCTest
         require(app.staticTexts["已选 0 场"])
         tap("stats-apply-game-filter")
         record(0, 0)
-        require(app.buttons["全选当前范围"])
+        require(app.buttons["stats-reset-games"])
+        require(app.staticTexts["还没有勾选比赛"])
         for id in ["open-season-analysis", "export-team-season-pdf"] {
             let action = app.buttons[id]
             XCTAssertFalse(action.exists && action.isEnabled)
         }
         shot("empty")
-        tap("全选当前范围")
+        tap("stats-reset-games")
         record(1, 1) // Restoring the selection must keep the original tournament.
     }
 
@@ -151,15 +165,21 @@ import XCTest
 
     // Same synthetic identities as SeasonCFixture. The two December 30 games
     // intentionally have the same teams and date, so never select by date alone.
-    private func member(_ game: String) {
+    private func matchID(_ game: String) -> String {
         let bytes = SHA256.hash(data: Data(("season-c." + game).utf8)).prefix(16)
-        let key = NSUUID(uuidBytes: Array(bytes)).uuidString.lowercased()
-        tap("season-member-" + key, scroll: true)
+        return NSUUID(uuidBytes: Array(bytes)).uuidString.lowercased()
+    }
+
+    private func member(_ game: String) {
+        tap("season-member-" + matchID(game), scroll: true)
     }
 
     private func nameField() -> XCUIElement {
         let field = app.textFields["season-cup-name"]
-        for _ in 0..<3 where !field.isHittable { app.swipeDown() }
+        for _ in 0..<3 {
+            if field.isHittable { break }
+            app.swipeDown()
+        }
         require(field)
         return field
     }
@@ -226,10 +246,74 @@ import XCTest
         XCTAssertFalse(app.staticTexts["Coast U12"].exists)
         tap("season-all")
         record(2, 1)
+        openAllGames()
+        tap("全选")
+        require(app.staticTexts["已选 6 场"])
+        shot("retained")
+    }
+
+    private var matchRows: XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'stats-select-game-'"))
+    }
+
+    private func openAllGames() {
         tap("比赛")
         tap("season-all-games", scroll: true)
+        require(app.staticTexts["已选 0 场"])
+        XCTAssertEqual(matchRows.count, 6)
+        XCTAssertFalse(app.buttons["season-add-selected"].isEnabled)
+    }
+
+    func testAllGamesSelectionAndAccessibility() throws {
+        try launch()
+        openAllGames()
+        shot("home-list")
+        let row = matchRows.firstMatch
+        XCTAssertTrue(row.label.contains("普通比赛"))
+        XCTAssertEqual(row.value as? String, "未选择")
+        tap("全选")
         require(app.staticTexts["已选 6 场"])
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'stats-select-game-'")).count, 6)
-        shot("retained")
+        XCTAssertEqual(row.value as? String, "已选择")
+        shot("home-all")
+        tap("单日")
+        require(app.staticTexts["已选 2 场"])
+        XCTAssertEqual(matchRows.count, 2)
+        require(app.staticTexts["范围外的 4 场不加入赛会。"])
+        tap("season-reset")
+        require(app.staticTexts["已选 0 场"])
+        XCTAssertEqual(matchRows.count, 6)
+        tap("单日")
+        tap("全选")
+        require(app.staticTexts["已选 2 场"])
+        tap("全部")
+        require(app.staticTexts["已选 2 场"])
+        XCTAssertEqual(matchRows.count, 6)
+        tap("清空")
+        require(app.staticTexts["已选 0 场"])
+        tap("stats-select-game-" + matchID("g1"), scroll: true)
+        tap("stats-select-game-" + matchID("g2"), scroll: true)
+        require(app.staticTexts["已选 2 场"])
+        for _ in 0..<3 {
+            if app.buttons["season-add-selected"].isHittable { break }
+            app.swipeDown()
+        }
+        tap("season-add-selected")
+        require(app.buttons["新建赛会"])
+        require(app.buttons["加入「跨年杯」"])
+        shot("home-choice")
+        tap("新建赛会")
+        require(app.textFields["season-cup-name"])
+        tap("取消")
+        require(app.staticTexts["已选 2 场"])
+        tap("season-add-selected")
+        tap("加入「跨年杯」")
+        require(app.textFields["season-cup-name"])
+        XCTAssertEqual(app.textFields["season-cup-name"].value as? String, "跨年杯")
+        tap("取消")
+        require(app.staticTexts["已选 2 场"])
+        tap("清空")
+        require(app.staticTexts["已选 0 场"])
+        XCTAssertEqual(row.value as? String, "未选择")
+        app.terminate()
     }
 }
