@@ -9,6 +9,34 @@ dependencies {
 }
 tasks.test { systemProperty("parity.fixtures", rootProject.file("../contracts/fixtures/android-parity").absolutePath) }
 
+// LiveScoring is compiled verbatim in regular builds. Compile the surrounding
+// common reducers against Android's existing Room/wire types. Only their
+// package and imports differ. A lab APK also has an independent reference
+// jar, so place the entire live path in its own namespace in that case.
+val commonRules = rootProject.file("../shared/scoring-engine/src/commonMain/kotlin/cc/baseballmaster/scoring/rules")
+val referenceJar = listOf("seasonPlay", "pitchesD", "statisticsC", "scoringProbe").any {
+    providers.gradleProperty(it).orNull == "enabled"
+}
+val liveScoringSources = tasks.register<Sync>("liveScoringSources") {
+    if (!referenceJar) from(commonRules) { include("LiveScoring.kt") }
+    from(commonRules) {
+        if (referenceJar) include("LiveScoring.kt")
+        include(
+            "MatchEngine.kt", "PitchDecision.kt", "BattingDecision.kt",
+            "PitcherInningUsage.kt", "RunAdjudication.kt", "HalfInningRuns.kt",
+        )
+        val imports = if (referenceJar) "" else "\nimport cc.baseballmaster.scoring.rules.*"
+        filter { line: String ->
+            if (line == "package cc.baseballmaster.scoring.rules")
+                "package cc.baseballmaster.scoring.live\n\nimport cc.baseballmaster.core.*$imports"
+            else line
+        }
+    }
+    inputs.property("referenceJar", referenceJar)
+    into(layout.buildDirectory.dir("generated/liveScoring"))
+}
+kotlin.sourceSets.named("main") { kotlin.srcDir(liveScoringSources) }
+
 if (providers.gradleProperty("seasonPlay").orNull == "enabled") {
     val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
     dependencies { testImplementation(files(shared.resolve("output/kmp-season-play/libs/scoring-engine-jvm.jar"))) }

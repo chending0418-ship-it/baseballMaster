@@ -1,5 +1,7 @@
 package cc.baseballmaster.core
 
+import cc.baseballmaster.scoring.live.moundAppearance
+
 import java.io.File
 import java.util.UUID
 import kotlinx.serialization.json.*

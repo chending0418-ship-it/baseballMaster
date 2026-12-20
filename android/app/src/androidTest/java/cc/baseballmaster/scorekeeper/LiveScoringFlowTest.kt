@@ -1,0 +1,164 @@
+package cc.baseballmaster.scorekeeper
+
+import android.content.Intent
+import android.os.Debug
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.Until
+import cc.baseballmaster.core.Game
+import cc.baseballmaster.core.GameMode
+import cc.baseballmaster.core.Rules
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import org.junit.runner.RunWith
+
+/** Only seed an empty match. Every scoring action goes through the original MainActivity. */
+@RunWith(AndroidJUnit4::class)
+class LiveScoringFlowTest : SamePlayFixture() {
+    private fun artifact(name: String) = File(context.cacheDir, "live-$name")
+
+    @get:Rule val diagnostics = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) {
+            device.takeScreenshot(artifact("failure.png"))
+            device.dumpWindowHierarchy(artifact("failure.xml"))
+        }
+    }
+
+    @Before fun disposableEmulatorOnly() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedLiveAvd") == "yes")
+        assertEquals("cc.baseballmaster.scorekeeper.preview", context.packageName)
+        Configurator.getInstance().setWaitForIdleTimeout(350).setWaitForSelectorTimeout(2500)
+    }
+
+    private fun room(block: suspend (LocalDatabase) -> Game): Game = runBlocking {
+        val db = LocalDatabase.open(context)
+        try { block(db) } finally { db.close() }
+    }
+
+    private fun openScorebook(game: Game) {
+        val intent = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertTrue(device.wait(Until.hasObject(By.res("tab-0")), 20_000))
+        click("tab-0")
+        click("game-${game.id}")
+        find("pitch-ball")
+    }
+
+    private fun capture(game: Game, scene: String) {
+        find("record-play")
+        device.waitForIdle(800)
+        UiTreeCache.refresh()
+        val runners = game.bases.count { it != null }
+        assertTrue(device.wait(Until.hasObject(By.text("垒上 $runners 人")), 4000))
+        val players = game.fieldingPositions.values.map { id -> game.fieldingTeam.players.single { it.id == id } }
+        assertEquals(9, players.size)
+        for (player in players) assertTrue("Missing fielder ${player.name}", device.hasObject(By.text(player.name)))
+        for (button in listOf("pitch-ball", "pitch-calledStrike", "pitch-swingingStrike", "pitch-foul",
+            "record-play", "record-runner", "record-special", "undo", "redo", "finish-game")) {
+            assertTrue("Missing $button", device.hasObject(By.res(button)))
+        }
+        assertTrue(device.takeScreenshot(artifact("$scene.png")))
+        device.dumpWindowHierarchy(artifact("$scene.xml"))
+        Log.i("BMLive", "$scene pitches=${game.totalPitches} inning=${game.inning} away=${game.awayRuns} " +
+            "home=${game.homeRuns} balls=${game.balls} strikes=${game.strikes} outs=${game.outs} " +
+            "bases=${game.bases.map { it != null }} revision=${game.revision} cursor=${game.cursor}")
+    }
+
+    @Test fun scoreWalkUndoRedoAndWildPitch() {
+        var game = room { db ->
+            check(db.dao().allGames().isEmpty() && db.dao().allTeams().isEmpty())
+            val repo = GameRepository(db)
+            fun roster(names: String) = names.split(" ").mapIndexed { index, name -> "$name,${index + 1}" }.joinToString("\n")
+            val home = repo.createTeam("飞鹰", roster("赵一鸣 高博文 邵子谦 何俊熙 梁天佑 彭奕辰 罗凯 杜明泽 郑文轩"))
+            repo.createGame(home, "海浪", "陈昊,12 周子墨,7 林宇轩,18 王星野,23 许嘉树,5 韩一川,9 顾晨,3 沈亦航,16 唐乐天,21".replace(" ", "\n"),
+                GameMode.standard, true, Rules(recordingMethod = "situation"))
+        }
+        assertFalse(game.practice)
+        openScorebook(game)
+        click("pitch-ball")
+        game = confirm(game, "confirm-opening-pitch")
+        for (key in listOf("calledStrike", "swingingStrike", "foul", "ball", "ball", "ball")) {
+            game = confirm(game, "pitch-$key")
+        }
+        assertEquals(7, game.totalPitches)
+        assertEquals("BB", game.entries.last().notation)
+        repeat(2) {
+            click("record-special")
+            game = confirm(game, "special-intentionalWalk")
+        }
+        for (key in listOf("calledStrike", "ball", "ball", "ball")) game = confirm(game, "pitch-$key")
+        assertEquals(11, game.totalPitches)
+        assertEquals(3, game.balls)
+        assertEquals(1, game.strikes)
+        assertEquals(0, game.outs)
+        assertEquals(0, game.awayRuns)
+        assertTrue(game.bases.all { it != null })
+        capture(game, "ready")
+
+        // A short ART trace proves the actual button reaches KMP without production instrumentation.
+        Debug.startMethodTracing(artifact("walk.trace").absolutePath, 32 * 1024 * 1024)
+        val walk = try { confirm(game, "pitch-ball") } finally { Debug.stopMethodTracing() }
+        assertEquals(game.totalPitches + 1, walk.totalPitches)
+        assertEquals(1, walk.awayRuns)
+        assertEquals("BB", walk.entries.last().notation)
+        capture(walk, "walk")
+        val undone = confirm(walk, "undo")
+        assertEquals(game.situation(), undone.situation())
+        assertEquals(game.totalPitches, undone.totalPitches)
+        capture(undone, "undo")
+        val restored = confirm(undone, "redo")
+        assertEquals(walk.situation(), restored.situation())
+        assertEquals(walk.totalPitches, restored.totalPitches)
+        capture(restored, "redo")
+        val base = confirm(restored, "undo")
+        click("record-special")
+        click("special-fourth-ball")
+        click("choice-fourth-ball-fourthBallWP")
+        click("runner-card-2")
+        click("choice-最终位置-2-4")
+        find("save-fourth-ball")
+        device.waitForIdle(800)
+        assertTrue(device.takeScreenshot(artifact("decision.png")))
+        val wild = confirm(base, "save-fourth-ball")
+        assertEquals(12, wild.totalPitches)
+        assertEquals(2, wild.awayRuns)
+        assertEquals("BB WP", wild.entries.last().notation)
+        assertEquals(1, wild.pitching.getValue(base.pitcher.id).wildPitches)
+        assertEquals(1, wild.batting.getValue(base.batter.id).runsBattedIn)
+        assertEquals(listOf(base.batter.id, base.bases[0], null), wild.bases)
+        assertEquals(wild.journal.size, wild.cursor)
+        capture(wild, "wild")
+        artifact("saved-id").writeText(wild.id)
+    }
+
+    @Test fun continueAfterProcessRestart() {
+        val game = room { db ->
+            val row = requireNotNull(db.dao().game(artifact("saved-id").readText()))
+            assertEquals(row.revision, db.dao().operationCount(row.id).toLong())
+            GameRepository.decode(row)
+        }
+        assertEquals(12, game.totalPitches)
+        assertEquals(2, game.awayRuns)
+        assertEquals("BB WP", game.entries.last().notation)
+        openScorebook(game)
+        capture(game, "reopened")
+        var next = game
+        repeat(3) { next = confirm(next, "pitch-calledStrike") }
+        assertEquals(15, next.totalPitches)
+        assertEquals(1, next.outs)
+        assertEquals(2, next.awayRuns)
+        assertEquals(game.bases, next.bases)
+        capture(next, "next")
+    }
+}
