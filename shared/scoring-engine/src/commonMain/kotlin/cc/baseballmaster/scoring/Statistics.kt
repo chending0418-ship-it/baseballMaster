@@ -13,23 +13,6 @@ private data class GameFacts(
     val observation: Boolean, val batting: Map<PlayerKey, Batting>
 )
 
-internal fun localDate(value: String): String {
-    require(value.length == 10 && value[4] == '-' && value[7] == '-')
-    require(value.withIndex().all { (i, c) -> i == 4 || i == 7 || c in '0'..'9' })
-    val year = value.take(4).toInt()
-    val month = value.substring(5, 7).toInt()
-    val day = value.takeLast(2).toInt()
-    require(year > 0 && month in 1..12)
-    val leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-    val days = when (month) {
-        2 -> if (leap) 29 else 28
-        4, 6, 9, 11 -> 30
-        else -> 31
-    }
-    require(day in 1..days)
-    return value
-}
-
 private fun game(row: JsonObject): GameFacts {
     row.only("id", "date", "cup", "status", "away", "home", "awayRuns", "homeRuns", "observation", "batting")
     val away = row.id("away")
