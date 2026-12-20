@@ -267,6 +267,10 @@ class SeasonLiveFlowTest {
         text("确认转入比赛？")
         shot(if (fold) "fold-open-transfer" else "android-transfer")
         text("取消").click()
+        // Wait for the dialog to relinquish the window before refreshing the
+        // editor's accessibility tree. The cancel action must preserve the edit.
+        check(device.wait(Until.gone(By.text("确认转入比赛？")), 8_000))
+        device.waitForIdle(450)
         node("season-cup-save")
         assertEquals(created, store.load())
         scrollClick("season-cup-save")

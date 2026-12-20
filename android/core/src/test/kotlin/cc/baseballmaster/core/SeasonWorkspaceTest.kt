@@ -175,4 +175,66 @@ class SeasonWorkspaceTest {
         assertEquals(1, facts.summary(rival, book).batting.hits)
         assertEquals(setOf(archivedPlayer), projectSharedStatistics(listOf(doc)).games.single().batting.keys)
     }
+
+    @Test fun correctedPinchRunnerAndPitcherWithTheSameNumberRemainDistinctInTournamentReports() {
+        fun roster(label: String) = Team(label, label, (1..10).map { Player("$label-$it", "$label$it", "$it") })
+        val visitors = roster("东岸")
+        val hosts = roster("西岸").copy(isOpponent = true)
+        var g = MatchFactory.create("mixed", hosts, visitors, Rules(), ourTeamID = visitors.id)
+        fun play(c: Command) { g = MatchEngine.apply(g, c) }
+        val first = g.pitcher.id
+        val hitter = g.batter.id
+        val runner = visitors.players.last()
+        val relief = hosts.players.last()
+        assertEquals(runner.number, relief.number)
+        assertNotEquals(runner.id, relief.id)
+        val short = g.fieldingPositions.getValue(6)
+        play(Command("play", outcome = Outcome.single))
+        play(Command("pinchRunner", playerID = runner.id, position = 1))
+        val boundary = g.cursor
+        play(Command("pitch", pitch = PitchAction.ball))
+        val secondHitter = g.batter.id
+        val hit = g.cursor
+        play(Command("play", outcome = Outcome.single))
+        play(Command("play", outcome = Outcome.homeRun))
+        assertEquals(1, g.batting.getValue(secondHitter).hits)
+        val draft = History.draft(g)
+        val corrected = draft.records.toMutableList()
+        val record = corrected[hit]
+        assertEquals(Outcome.single, record.command.outcome)
+        corrected[hit] = record.copy(edited = true, command = record.command.copy(
+            outcome = Outcome.error, fielding = Fielding(errorPosition = 6)))
+        val edit = History.insert(g, draft.copy(records = corrected), boundary, Command("pitcher", playerID = relief.id))
+        g = History.commit(g, edit.copy(reason = "补记换投并把第二支安打改为游击手失误"))
+        play(Command("finish", text = "scorerDecision"))
+        val rows = LocalGameRows()
+        val saved = rows.encode(g)
+        assertEquals(GameJson.encodeToString(g), saved)
+        val read = rows.read(saved)
+        val replay = History.preview(read, History.draft(read))
+        assertTrue(replay.conflict, replay.canSave)
+        assertEquals(read.entries, replay.game!!.entries)
+        assertEquals(read.pitching, replay.game!!.pitching)
+        assertEquals(read.batting, replay.game!!.batting)
+        val book = SeasonBook(listOf(SeasonCup("mixedCup", "两岸杯", setOf(read.id))))
+        val facts = SeasonFacts.read(listOf(visitors), listOf(read))
+        fun summary(team: Team) = facts.summary(facts.overview(book, SeasonQuery(team.id, "mixedCup")), book)
+        val offense = summary(visitors)
+        val defense = summary(hosts)
+        assertEquals(3, offense.runs)
+        assertEquals(3, defense.runsAllowed)
+        assertEquals(1, offense.wins)
+        assertEquals(1, defense.losses)
+        assertEquals(1, offense.players.single { it.player.id == hitter }.batting.hits)
+        assertEquals(0, offense.players.single { it.player.id == secondHitter }.batting.hits)
+        assertEquals(2, offense.batting.hits)
+        assertEquals(1, offense.players.single { it.player.id == runner.id }.batting.runs)
+        assertEquals(1, defense.players.single { it.player.id == first }.pitching.runs)
+        assertEquals(2, defense.players.single { it.player.id == relief.id }.pitching.runs)
+        assertEquals(1, defense.players.single { it.player.id == short }.fielding.errors)
+        assertFalse(offense.players.any { it.player.id == relief.id })
+        assertFalse(defense.players.any { it.player.id == runner.id })
+        assertEquals(1, PlayerStatisticsProjection.calculate(visitors, runner, offense.games, year = null).statistics.batting.runs)
+        assertEquals(2, PlayerStatisticsProjection.calculate(hosts, relief, defense.games, year = null).statistics.pitching.runs)
+    }
 }
