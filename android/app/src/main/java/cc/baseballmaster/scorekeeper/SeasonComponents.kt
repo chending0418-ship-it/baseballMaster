@@ -1,7 +1,5 @@
 package cc.baseballmaster.scorekeeper
 
-import android.content.Context
-import android.util.AtomicFile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,33 +18,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cc.baseballmaster.core.*
-import java.io.File
 import kotlinx.coroutines.*
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
-
-/** Grouping and links belong to this device. Neither Room nor a shared match is edited. */
-internal class SeasonStore(context: Context) {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "statistics-c.json"))
-    companion object { private val lock = Any() }
-    fun load() = synchronized(lock) { read() }
-    private fun read() = try { Json.decodeFromString<SeasonBook>(String(file.readFully())) }
-        catch (error: java.io.FileNotFoundException) {
-            if (file.baseFile.exists()) throw error
-            SeasonBook()
-        }
-    fun save(book: SeasonBook, expected: SeasonBook? = null) = synchronized(lock) {
-        if (expected != null) check(read() == expected) { "赛会资料已更新，请重新打开核对。" }
-        val output = file.startWrite()
-        try {
-            output.write(Json.encodeToString(book).toByteArray())
-            file.finishWrite(output)
-        } catch (error: Exception) {
-            file.failWrite(output)
-            throw error
-        }
-    }
-}
 
 /** Clear the old result immediately on a change of access, match revision or query. */
 @Composable

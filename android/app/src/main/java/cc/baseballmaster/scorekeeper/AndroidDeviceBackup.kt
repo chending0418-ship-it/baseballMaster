@@ -6,6 +6,10 @@ import cc.baseballmaster.core.CorrectionDraft
 import cc.baseballmaster.core.GameJson
 import cc.baseballmaster.core.Roster
 import cc.baseballmaster.core.Team
+import cc.baseballmaster.core.SeasonBook
+import cc.baseballmaster.core.SeasonBackup
+import cc.baseballmaster.core.SeasonSubjects
+import cc.baseballmaster.core.hasRelations
 import java.security.MessageDigest
 import java.util.Base64
 import kotlinx.serialization.Serializable
@@ -21,7 +25,7 @@ import kotlinx.serialization.json.*
 @Serializable internal data class DeviceAppleBackup(val id: String, val name: String, val gameCount: Int, val original: String, val current: String)
 @Serializable internal data class DeviceAppleSource(val gameID: String, val backupID: String)
 @Serializable internal data class DeviceTeamArchive(val id: String, val original: String)
-@Serializable internal data class DeviceSnapshot(val currentTeamID: String?, val teams: List<DeviceTeam>, val games: List<DeviceGame>, val operations: List<DeviceOperation>, val drafts: List<DeviceDraft>, val appleBackups: List<DeviceAppleBackup> = emptyList(), val appleSources: List<DeviceAppleSource> = emptyList(), val teamArchives: List<DeviceTeamArchive> = emptyList())
+@Serializable internal data class DeviceSnapshot(val currentTeamID: String?, val teams: List<DeviceTeam>, val games: List<DeviceGame>, val operations: List<DeviceOperation>, val drafts: List<DeviceDraft>, val appleBackups: List<DeviceAppleBackup> = emptyList(), val appleSources: List<DeviceAppleSource> = emptyList(), val teamArchives: List<DeviceTeamArchive> = emptyList(), val seasonBook: SeasonBook? = null)
 @Serializable private data class DeviceEnvelope(val format: String, val version: Int, val payload: String, val checksum: String)
 
 internal object AndroidDeviceBackup {
@@ -31,9 +35,15 @@ internal object AndroidDeviceBackup {
     private fun hash(data: ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
     fun encode(snapshot: DeviceSnapshot): ByteArray {
         validate(snapshot)
-        val version = if (snapshot.teamArchives.isNotEmpty()) 3 else if (snapshot.appleBackups.isEmpty() && snapshot.appleSources.isEmpty()) 1 else 2
-        val value = json.encodeToJsonElement(snapshot).jsonObject
-        val payload = (if (version == 1) JsonObject(value - "appleBackups" - "appleSources" - "teamArchives") else if (version == 2) JsonObject(value - "teamArchives") else value).toString().toByteArray(Charsets.UTF_8)
+        val version = if (snapshot.seasonBook != null) 4 else if (snapshot.teamArchives.isNotEmpty()) 3 else if (snapshot.appleBackups.isEmpty() && snapshot.appleSources.isEmpty()) 1 else 2
+        val value = json.encodeToJsonElement(snapshot).jsonObject - "seasonBook"
+        val fields = when (version) {
+            1 -> value - "appleBackups" - "appleSources" - "teamArchives"
+            2 -> value - "teamArchives"
+            4 -> value + ("seasonBook" to SeasonBackup.encode(requireNotNull(snapshot.seasonBook)))
+            else -> value
+        }
+        val payload = JsonObject(fields).toString().toByteArray(Charsets.UTF_8)
         val data = json.encodeToString(DeviceEnvelope(FORMAT, version, Base64.getEncoder().encodeToString(payload), hash(payload))).toByteArray(Charsets.UTF_8)
         require(data.size <= LIMIT) { "备份超过 100 MB" }
         return data
@@ -41,16 +51,21 @@ internal object AndroidDeviceBackup {
     fun decode(bytes: ByteArray): DeviceSnapshot {
         require(bytes.size <= LIMIT) { "备份超过 100 MB" }
         val outer = json.decodeFromJsonElement<DeviceEnvelope>(AppleWireJson.parse(bytes))
-        require(outer.format == FORMAT && outer.version in 1..3) { "备份格式或版本不受支持" }
+        require(outer.format == FORMAT && outer.version in 1..4) { "备份格式或版本不受支持" }
         val payload = Base64.getDecoder().decode(outer.payload)
         require(hash(payload) == outer.checksum) { "备份校验失败" }
-        return json.decodeFromJsonElement<DeviceSnapshot>(AppleWireJson.parse(payload)).also {
+        val raw = AppleWireJson.parse(payload).jsonObject
+        require(("seasonBook" in raw) == (outer.version == 4)) { "赛会资料需要 Android 备份格式 4" }
+        val book = raw["seasonBook"]?.let(SeasonBackup::decode)
+        val decoded = json.decodeFromJsonElement<DeviceSnapshot>(JsonObject(raw - "seasonBook"))
+        return decoded.copy(seasonBook = book).let {
             require(outer.version >= 2 || it.appleBackups.isEmpty() && it.appleSources.isEmpty()) { "来源备份需要格式 2" }
             require(outer.version >= 3 || it.teamArchives.isEmpty()) { "球队档案需要格式 3" }
-            validate(it)
+            val bound = validate(it)
+            if (bound == book) it else it.copy(seasonBook = bound)
         }
     }
-    private fun validate(snapshot: DeviceSnapshot) {
+    private fun validate(snapshot: DeviceSnapshot): SeasonBook? {
         require(snapshot.teamArchives.size <= 100 && snapshot.teamArchives.map { it.id }.distinct().size == snapshot.teamArchives.size) { "档案过多或编号重复" }
         var archiveBytes = 0L
         snapshot.teamArchives.forEach {
@@ -125,6 +140,10 @@ internal object AndroidDeviceBackup {
             val game = games[draft.gameID] ?: error("纠错草稿比赛不存在")
             val parsed = GameJson.decodeFromString<CorrectionDraft>(draft.payload)
             require(parsed.gameID == draft.gameID && parsed.baseRevision <= game.revision) { "纠错草稿无效" }
+        }
+        return snapshot.seasonBook?.let {
+            require(it.hasRelations)
+            SeasonSubjects.native(teams, games.values.toList()).resolve(it)
         }
     }
 }

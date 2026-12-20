@@ -90,6 +90,9 @@ private suspend fun readPayload(part: suspend (Int) -> ByteArray): String {
 
 @Dao
 interface LocalDao {
+    @Query("SELECT substr(CAST(payload AS BLOB), :offset, 262144) FROM season_book WHERE id = 1")
+    fun seasonChunk(offset: Int): ByteArray?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun saveSeason(row: SeasonBookEntity)
     @Query("SELECT gameID FROM schedule_writers") suspend fun writerGameIDs(): List<String>
     @Query("SELECT * FROM schedule_writers WHERE gameID = :id") suspend fun writer(id: String): ScheduleWriterEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveWriter(row: ScheduleWriterEntity)
@@ -193,8 +196,9 @@ interface LocalDao {
             AppleOriginalOperationEntity::class,
             TeamArchiveEntity::class,
             ScheduleWriterEntity::class,
+            SeasonBookEntity::class,
         ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class LocalDatabase : RoomDatabase() {
@@ -213,8 +217,22 @@ abstract class LocalDatabase : RoomDatabase() {
         // Separate, caller-owned connections for recovery and isolated tests.
         fun open(context: Context, name: String = "baseballmaster.db") =
             Room.databaseBuilder(context, LocalDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .apply {
+                    if (name == "baseballmaster.db") {
+                        val legacy = java.io.File(context.noBackupFilesDir, "statistics-c.json")
+                        addCallback(object : RoomDatabase.Callback() {
+                            override fun onOpen(db: SupportSQLiteDatabase) = importLegacySeasonBook(db, legacy)
+                        })
+                    }
+                }
                 .build()
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS season_book (id INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(id))")
+            }
+        }
 
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -279,6 +297,12 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
                 return@withTransaction AppleImportReceipt(existing.id, existing.gameCount, true, plan.currentTeamID)
             }
             val savedGames = db.dao().allGames()
+            val book = plan.seasonBook?.let {
+                require(savedGames.isEmpty() && db.dao().allTeams().isEmpty() && !db.readSeasonBook().hasRelations) {
+                    "本机已有资料，请使用合并导入核对赛会和身份关联"
+                }
+                SeasonSubjects.native(teams, games).resolve(it)
+            }
             val newRecords = bytes.personalIDs()
             if (newRecords.isNotEmpty()) require(db.dao().allAppleBackups().none { prior ->
                 prior.current.personalIDs().any { it in newRecords }
@@ -287,13 +311,14 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             require(games.none { it.id in oldGameIDs }) { "本机已存在同编号比赛，整批未导入" }
             val oldOperations = (savedGames.flatMap { originalRecords(decode(it)) }.map { it.id } + db.dao().allOperations().map { it.id }).map { it.lowercase(java.util.Locale.ROOT) }.toSet()
             require(games.flatMap { originalRecords(it) }.none { it.id.lowercase(java.util.Locale.ROOT) in oldOperations }) { "本机已存在同编号比赛操作，整批未导入" }
-            insertRosters(teams, allowIdentical = true)
+            if (teams.isNotEmpty() || book == null) insertRosters(teams, allowIdentical = true)
             db.dao().insertAppleBackup(AppleBackupEntity(plan.digest, plan.name, games.size, bytes, bytes))
             games.forEach { game ->
                 db.dao().insertGame(GameEntity(game.id, GameJson.encodeToString(game), game.revision, game.updatedAt, 4))
                 db.dao().insertAppleGameSource(AppleGameSourceEntity(game.id, plan.digest))
                 originalRecords(game).map { it.id.lowercase(java.util.Locale.ROOT) }.distinct().forEach { db.dao().insertAppleOriginalOperation(AppleOriginalOperationEntity(it, game.id)) }
             }
+            book?.let { db.writeSeasonBook(it) }
             beforeCommit()
             AppleImportReceipt(plan.digest, games.size, false, plan.currentTeamID)
         }
@@ -306,7 +331,7 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             val plan = AppleSourceBackup.prepare(source.original)
             require(plan.digest == source.id) { "原始来源校验失败" }
             plan.export()
-        } else verifyAppleSource(source).export()
+        } else verifyAppleSource(source).export().withSeasonBook(db.readSeasonBook())
     }
 
     private fun originalRecords(game: Game): List<RecordedCommand> = game.journal + game.historyRevisions.flatMap { it.previousRecords }
@@ -364,8 +389,8 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
         AndroidDeviceBackup.encode(deviceSnapshot(currentTeamID))
     }
 
-    private suspend fun deviceSnapshot(currentTeamID: String?) =
-        DeviceSnapshot(
+    private suspend fun deviceSnapshot(currentTeamID: String?, book: SeasonBook = db.readSeasonBook()): DeviceSnapshot {
+        val snapshot = DeviceSnapshot(
             currentTeamID = currentTeamID,
             teams = db.dao().allTeams().map { DeviceTeam(it.id, it.name, it.payload, it.isOpponent) },
             games = db.dao().allGames().map { DeviceGame(it.id, it.payload, it.revision, it.updatedAt, it.payloadVersion) },
@@ -375,18 +400,27 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             appleSources = db.dao().allAppleGameSources().map { DeviceAppleSource(it.gameID, it.backupID) },
             teamArchives = db.dao().allTeamArchives().map { DeviceTeamArchive(it.id, Base64.getEncoder().encodeToString(it.original)) },
         )
+        if (!book.hasRelations) return snapshot
+        // Private shared documents, credentials and writer bindings are not portable.
+        val subjects = snapshot.seasonSubjects(db.dao().writerGameIDs().toSet())
+        val portable = subjects.resolve(book, strict = false)
+        return snapshot.copy(seasonBook = portable.takeIf { it.hasRelations })
+    }
 
     internal suspend fun previewDeviceMerge(
         bytes: ByteArray, currentTeamID: String?, activeGameID: String? = null,
         choices: Map<String, String> = emptyMap(),
     ): DeviceMergePreview {
-        val (local, writers) = db.withTransaction { deviceSnapshot(currentTeamID) to db.dao().writerGameIDs() }
+        val (local, writers, book) = db.withTransaction {
+            val book = db.readSeasonBook()
+            Triple(deviceSnapshot(currentTeamID, book), db.dao().writerGameIDs(), book)
+        }
         val apple = AppleMerge.open(bytes, local, choices)
         val sourceDigest = bytes.mergeDigest()
         val localDigest = AndroidDeviceBackup.encode(local).mergeDigest()
         val plan = apple?.preview(sourceDigest, localDigest)
             ?: DeviceMerge(local, AndroidDeviceBackup.decode(bytes), choices).preview(sourceDigest, localDigest)
-        return plan.protect(local, activeGameID, writers)
+        return plan.protect(local, activeGameID, writers, book)
     }
 
     internal suspend fun mergeDeviceBackup(
@@ -404,15 +438,17 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
         }
         return db.withTransaction {
             checkActivity()
-            val local = deviceSnapshot(currentTeamID)
+            val book = db.readSeasonBook()
+            val local = deviceSnapshot(currentTeamID, book)
             val backup = AndroidDeviceBackup.encode(local)
             val localDigest = backup.mergeDigest()
             if (localDigest != preview.localDigest) throw MergeBlocked("本机资料已变化，请重新预览。")
             val apple = AppleMerge.open(bytes, local, preview.choices)
             val native = if (apple == null) DeviceMerge(local, AndroidDeviceBackup.decode(bytes), preview.choices) else null
             val fresh = (apple?.preview(sourceDigest, localDigest) ?: requireNotNull(native).preview(sourceDigest, localDigest))
-                .protect(local, activeGameID(), db.dao().writerGameIDs())
-            if (fresh != preview || ids.isEmpty() || !(fresh.additions + fresh.confirmations).containsAll(ids) ||
+                .protect(local, activeGameID(), db.dao().writerGameIDs(), book)
+            val relations = fresh.relations(ids)
+            if (fresh != preview || (ids.isEmpty() && relations?.changed != true) || !(fresh.additions + fresh.confirmations).containsAll(ids) ||
                 confirmed != (ids intersect fresh.confirmations))
                 throw MergeBlocked("请重新预览并逐场确认接续或同日双赛。")
             val before = local.games.filter { it.id.lowercase() in keys }.map { it.readGame() }
@@ -422,12 +458,25 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             MergeRecovery.save(recoveryRoot, backup)
             currentCoroutineContext().ensureActive()
             checkActivity()
-            val relinked = apple?.commit(db, ids).orEmpty()
-            if (native != null) native.commit(db, ids)
+            val relinked = if (ids.isEmpty()) emptyMap() else apple?.commit(db, ids).orEmpty()
+            if (ids.isNotEmpty()) native?.commit(db, ids)
+            if (relations?.changed == true) db.writeSeasonBook(relations.book)
 
             // Verify the actual transaction result, including source links, before making it visible.
             val result = deviceSnapshot(currentTeamID)
             AndroidDeviceBackup.encode(result)
+            if (relations?.changed == true) {
+                val finalBook = result.seasonBook ?: SeasonBook()
+                val added = relations.book
+                check((added.teamLinks - book.teamLinks.keys).all { (k, v) -> finalBook.teamLinks[k] == v } &&
+                    finalBook.playerLinks.containsAll(added.playerLinks - book.playerLinks.toSet()))
+                val prior = book.cups.associateBy { it.id.seasonKey() }
+                val stored = finalBook.cups.associateBy { it.id.seasonKey() }
+                for (cup in added.cups) {
+                    val old = prior[cup.id.seasonKey()]
+                    if (old != cup) check(stored[cup.id.seasonKey()]?.members?.containsAll(cup.members - old?.members.orEmpty()) == true)
+                }
+            }
             val changed = result.games.filter { it.id.lowercase() in keys }
             check(changed.size == keys.size && changed.map { it.id.lowercase() }.toSet() == keys)
             val retained = local.games.filterNot { it.id.lowercase() in keys }.map { row ->
@@ -458,7 +507,7 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
     suspend fun restoreDeviceBackup(bytes: ByteArray): String? {
         val snapshot = AndroidDeviceBackup.decode(bytes)
         return db.withTransaction {
-            require(db.dao().allTeams().isEmpty() && db.dao().allGames().isEmpty() && db.dao().allOperations().isEmpty() && db.dao().allCorrectionDrafts().isEmpty() && db.dao().allAppleBackups().isEmpty() && db.dao().allAppleGameSources().isEmpty() && db.dao().allTeamArchives().isEmpty()) { "本机已有资料，未覆盖任何数据" }
+            require(!db.readSeasonBook().hasRelations && db.dao().allTeams().isEmpty() && db.dao().allGames().isEmpty() && db.dao().allOperations().isEmpty() && db.dao().allCorrectionDrafts().isEmpty() && db.dao().allAppleBackups().isEmpty() && db.dao().allAppleGameSources().isEmpty() && db.dao().allTeamArchives().isEmpty()) { "本机已有资料，未覆盖任何数据" }
             snapshot.teamArchives.forEach { db.dao().insertTeamArchive(TeamArchiveEntity(it.id, Base64.getDecoder().decode(it.original))) }
             insertLocalRows(snapshot)
             snapshot.appleBackups.forEach { db.dao().insertAppleBackup(AppleBackupEntity(it.id, it.name, it.gameCount, Base64.getDecoder().decode(it.original), Base64.getDecoder().decode(it.current))) }
@@ -468,6 +517,7 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
                     originalRecords(game).map { it.id.lowercase(java.util.Locale.ROOT) }.distinct().forEach { db.dao().insertAppleOriginalOperation(AppleOriginalOperationEntity(it, game.id)) }
                 }
             }
+            snapshot.seasonBook?.let { db.writeSeasonBook(it) }
             beforeCommit()
             snapshot.currentTeamID
         }

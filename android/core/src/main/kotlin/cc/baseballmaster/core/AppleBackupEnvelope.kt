@@ -12,6 +12,7 @@ data class AppleBackupInspection(
     val teamCount: Int,
     val opponentCount: Int,
     val gameCount: Int,
+    val seasonBook: SeasonBook? = null,
 )
 
 object AppleBackupEnvelope {
@@ -71,6 +72,10 @@ object AppleBackupEnvelope {
         val gameIDs = games.map { id(it.jsonObject) }
         require(gameIDs.distinct().size == gameIDs.size) { "比赛编号重复" }
         games.forEach { AppleStoredGameValidation.validate(it.jsonObject) }
-        return AppleBackupInspection(version, payload, snapshot, teams.size, opponents.size, games.size)
+        val book = snapshot["seasonBook"]?.let {
+            require(version == 7) { "赛会资料需要 iOS 备份版本 7" }
+            SeasonSubjects.apple(snapshot).resolve(SeasonBackup.decode(it))
+        }
+        return AppleBackupInspection(version, payload, snapshot, teams.size, opponents.size, games.size, book)
     }
 }

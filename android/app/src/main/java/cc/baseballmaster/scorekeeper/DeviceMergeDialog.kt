@@ -24,6 +24,7 @@ internal fun DeviceMergeDialog(
     // A changed identity may alter both the match and its history. Confirm it again after resolving.
     var selected by remember(preview) { mutableStateOf(preview.additions) }
     var pending by remember(preview) { mutableStateOf<MergeRow?>(null) }
+    val relations = remember(preview, selected) { preview.relations(selected) }
     val personal = preview.rows.count { it.personal }
     Dialog(onDismissRequest = { if (!busy) dismiss() }) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
@@ -41,7 +42,8 @@ internal fun DeviceMergeDialog(
                         }.joinToString(" · "), color = MaterialTheme.colorScheme.primary)
                     }
                     item {
-                        Text("默认只选新增资料。接续或同日双赛需逐场确认。重复和有冲突的场次保留本机版本。", style = MaterialTheme.typography.bodySmall)
+                        Text("默认只选新增资料。接续或同日双赛需逐场确认。重复和有冲突的场次保留本机版本。" +
+                            (relations?.let { "\n${it.summary}。" } ?: ""), style = MaterialTheme.typography.bodySmall)
                         Text("写入前会保存本机副本。不会切换比赛或导入共享、直播和上传授权。", style = MaterialTheme.typography.bodySmall)
                     }
                     if (preview.identities.isNotEmpty()) item {
@@ -87,8 +89,8 @@ internal fun DeviceMergeDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = dismiss, enabled = !busy) { Text("取消") }
                     Button(onClick = { confirm(selected, selected intersect preview.confirmations) },
-                        enabled = !busy && selected.isNotEmpty(), modifier = Modifier.testTag("device-merge-confirm")) {
-                        Text(preview.selectionLabel(selected))
+                        enabled = !busy && (selected.isNotEmpty() || relations?.changed == true), modifier = Modifier.testTag("device-merge-confirm")) {
+                        Text(preview.selectionLabel(selected, relations))
                     }
                 }
             }

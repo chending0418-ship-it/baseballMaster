@@ -4,6 +4,7 @@ import cc.baseballmaster.core.Game
 import cc.baseballmaster.core.GameJson
 import cc.baseballmaster.core.MatchDates
 import cc.baseballmaster.core.Team
+import cc.baseballmaster.core.SeasonBook
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -19,7 +20,7 @@ internal enum class MergeStatus(val label: String) {
 
 internal data class MergeRow(
     val id: String, val title: String, val detail: String, val status: MergeStatus, val reason: String,
-    val personal: Boolean = false,
+    val personal: Boolean = false, val identical: Boolean = false,
 )
 
 internal data class DeviceMergePreview(
@@ -28,12 +29,15 @@ internal data class DeviceMergePreview(
     val formatLabel: String = "Android 本机备份",
     val identities: List<MergeIdentity> = emptyList(),
     val choices: Map<String, String> = emptyMap(),
+    val season: SeasonMerge? = null,
 ) {
+    fun relations(selected: Set<String>) = season?.decide(rows, selected)
     val confirmations get() = rows.filter { it.status.needsConfirmation }.map { it.id }.toSet()
     val additions get() = rows.filter { it.status == MergeStatus.NEW }.map { it.id }.toSet()
     fun gameIDs(selected: Set<String>) = rows.filter { !it.personal && it.id in selected }.mapTo(hashSetOf()) { it.id }
 
-    fun selectionLabel(selected: Set<String>): String {
+    fun selectionLabel(selected: Set<String>, relations: SeasonDecision? = if (selected.isEmpty()) relations(selected) else null): String {
+        if (selected.isEmpty() && relations?.changed == true) return "合并赛会与关联"
         val updates = rows.count { it.status == MergeStatus.CONTINUATION && it.id in selected }
         val personal = rows.count { it.personal && it.id in selected }
         val games = selected.size - updates - personal
@@ -57,12 +61,15 @@ internal fun Game.sharedOrLinked() = appleSourceID != null || historySourceID !=
     postgameSharingChoice?.teamName != null || home.source != "local" || away.source != "local" || records().any { it.command.scheduleSnapshot != null }
 
 internal fun DeviceMergePreview.protect(
-    local: DeviceSnapshot, activeGameID: String?, writers: List<String>,
+    local: DeviceSnapshot, activeGameID: String?, writers: List<String>, book: SeasonBook = local.seasonBook ?: SeasonBook(),
 ): DeviceMergePreview {
     require(rows.distinctBy { it.id.lowercase() }.size == rows.size)
     val drafts = local.drafts.mapTo(hashSetOf()) { it.gameID.lowercase() }
     val bound = writers.mapTo(hashSetOf()) { it.lowercase() }
-    return copy(rows = rows.map { row ->
+    val protected = rows.filter { it.id.equals(activeGameID, true) || it.id.lowercase() in drafts || it.id.lowercase() in bound }
+        .mapTo(hashSetOf()) { it.id }
+    return copy(season = season?.copy(current = book, blocked = protected,
+        local = season.local.copy(games = season.local.games - writers.toSet())), rows = rows.map { row ->
         val reason = when {
             !row.status.selectable || row.personal -> null
             row.id.equals(activeGameID, true) -> "请先退出本机正在打开的比赛，再重新预览"
@@ -89,7 +96,7 @@ internal class DeviceMerge(
     private val original = source.games.associate { it.id to it.readGame() }
     private val requiredTeams = original.values.flatMap { listOf(it.home.id, it.away.id) }.toSet()
     private val teams = source.teams.filter { it.id in requiredTeams }.associate { it.id to GameJson.decodeFromString<Team>(it.payload) }
-    private val identities = MergeIdentities(local, teams.values.toList(), choices)
+    val identities = MergeIdentities(local, teams.values.toList(), choices)
     private val existingTeams = local.teams.map { GameJson.decodeFromString<Team>(it.payload) }
     private val existing = local.games.map { it.readGame() }
     private val incoming = original.values.map(identities::resolveGame)
@@ -143,7 +150,8 @@ internal class DeviceMerge(
         val hasDraft = source.drafts.any { it.gameID == game.id }
         if (hasDraft && (saved != null || raw != game))
             return row(MergeStatus.CONFLICT, "传入比赛有纠错草稿，请在原设备处理后再试")
-        if (saved == game) return row(MergeStatus.DUPLICATE, "本机已有相同比赛")
+        if (saved == game) return row(MergeStatus.DUPLICATE, "本机已有相同比赛").copy(
+            identical = teamConflict(raw.home) == null && teamConflict(raw.away) == null)
         if (existing.any { it.historySourceID.equals(game.id, true) })
             return row(MergeStatus.CONFLICT, "本机已有关联的历史比赛")
         for (side in listOf(raw.home, raw.away)) {
@@ -186,6 +194,7 @@ internal class DeviceMerge(
         sourceDigest, localDigest, rows, teams.size,
         teams.values.sumOf { it.players.size }, incoming.mapNotNull(MatchDates::year).distinct().sorted(),
         incoming.count { !it.isFinal && !it.isScheduled }, identities = identities.issues, choices = choices.toMap(),
+        season = source.seasonBook?.let { seasonMerge(local, it, source.seasonSubjects(), listOf(identities)) },
     )
 
     fun selectedGames(selected: Set<String>) = incoming.filter { it.id in selected }

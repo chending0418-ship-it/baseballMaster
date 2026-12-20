@@ -24,8 +24,9 @@ data class SeasonBook(
         val members = cups.flatMap { it.members }
         require(members.size == members.distinct().size)
         require(teamLinks.none { (from, to) -> from == to || to in teamLinks })
-        require(playerLinks.distinctBy { it.team to it.from }.size == playerLinks.size)
-        require(playerLinks.none { edge -> playerLinks.any { it.team == edge.team && it.from == edge.to } })
+        val sources = playerLinks.mapTo(hashSetOf()) { it.team to it.from }
+        require(sources.size == playerLinks.size)
+        require(playerLinks.none { it.team to it.to in sources })
     }
 
     fun conflicting(cup: SeasonCup) = cups.filter { it.id != cup.id && it.members.any(cup.members::contains) }
