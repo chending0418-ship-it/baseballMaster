@@ -72,6 +72,19 @@ class SeasonWorkspaceTest {
         assertEquals(2, facts.overview(linked, query).ids.size)
     }
 
+    @Test fun coachPitchContributesBattingButNoPitchingEvenWithHistoricalTotals() {
+        val dirty = game.copy(rules = Rules(GameMode.coachPitch),
+            pitching = mutableMapOf("B7" to PitchingLine(pitches = 77, outsRecorded = 11)))
+        val facts = SeasonFacts.read(listOf(away), listOf(dirty))
+        val stats = facts.summary(facts.overview(book, query), book)
+        assertEquals(2, stats.batting.hits)
+        assertEquals(PitchingLine(), stats.pitching)
+        val personal = PlayerStatisticsProjection.calculate(away, hitter, stats.games, year = null)
+        assertTrue(personal.scope.coachPitchOnly)
+        assertEquals(PitchingLine(), personal.statistics.pitching)
+        assertEquals(77, dirty.pitching.getValue("B7").pitches)
+    }
+
     private fun id() = UUID.randomUUID().toString()
     private val storage = RemoteTeam(id(), "存储球队", 1L, TeamRole.member, id(), 1L)
     private val directory = TeamDirectory(listOf(storage), id())
@@ -135,19 +148,26 @@ class SeasonWorkspaceTest {
         assertEquals(1, team(homeID).losses)
         assertEquals(homeBatter, team(homeID).players.single().player.id)
         assertEquals(1, team(homeID).batting.hits)
+        assertEquals(storage.id to doc.id, facts.archiveTarget(matchID))
         val same = projectSharedStatistics(listOf(doc), allTeams = true).games.single()
         assertNull(same.ourTeamID)
         val both = SeasonFacts.read(emptyList(), listOf(same), state)
         assertEquals(listOf(matchID), both.overview(book, SeasonQuery()).ids)
+        assertNull(both.archiveTarget(matchID))
         val revoked = SeasonFacts.read(emptyList(), emptyList(), state.copy(credentialExpired = true))
         assertTrue(revoked.teams.isEmpty())
+        assertNull(revoked.archiveTarget(matchID))
         assertThrows(IllegalArgumentException::class.java) { revoked.overview(book, SeasonQuery(homeID)) }
     }
 
     @Test fun confirmedTeamAndRivalEachReceiveOnlyTheirOwnPlayers() {
-        val doc = shared(false)
+        val originalID = id()
+        val stored = shared(false)
+        val distinctID = JsonObject(stored.payload!! + ("id" to JsonPrimitive(originalID)))
+        val doc = SharedMatchDocument(JsonObject(stored.raw + ("payload" to distinctID)))
         val book = SeasonBook()
         val facts = SeasonFacts.read(emptyList(), emptyList(), state(doc))
+        assertEquals(storage.id to doc.id, facts.archiveTarget(originalID))
         val owner = facts.overview(book, SeasonQuery(sharedStatisticsID(storage.id)))
         assertEquals(archivedPlayer, owner.players.single().seasonText("id"))
         val rival = facts.overview(book, SeasonQuery(homeID))

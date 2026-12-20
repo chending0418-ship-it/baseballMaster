@@ -106,8 +106,16 @@ class SeasonFacts private constructor(
     private val rows: JsonArray,
     val unavailable: Int,
 ) {
-    private data class Saved(val game: Game, val source: String, val confirmed: Boolean)
+    private data class Saved(val game: Game, val source: String, val archiveTeamID: String?)
     private val byID = games.asReversed().associateBy { it.game.id }
+    private val bySource = games.asReversed().associateBy { it.source }
+
+    /** Only a confirmed remote source opens the secured archive. A local original
+     * takes precedence, matching KMP's duplicate resolution. */
+    fun archiveTarget(source: String): Pair<String, String>? {
+        val saved = bySource[source] ?: return null
+        return saved.archiveTeamID?.let { it to saved.game.id }
+    }
 
     fun overview(book: SeasonBook, query: SeasonQuery) =
         query(book, query.copy(summaryOnly = true, detailPlayer = null))
@@ -238,16 +246,16 @@ class SeasonFacts private constructor(
             rosters.filter { it.source == "local" }.forEach { teams[it.id] = it }
             val saved = mutableListOf<Saved>()
             var unavailable = 0
-            fun include(game: Game, source: String, shared: Boolean) {
+            fun include(game: Game, source: String, archiveTeamID: String?) {
                 listOf(game.away, game.home).forEach { team ->
-                    val listed = if (shared && team.id != game.ourTeamID) team.copy(source = "sharedOpponent") else team
+                    val listed = if (archiveTeamID != null && team.id != game.ourTeamID) team.copy(source = "sharedOpponent") else team
                     teams.putIfAbsent(team.id, listed)
                 }
-                saved += Saved(game, source, shared)
+                saved += Saved(game, source, archiveTeamID)
             }
             for (game in local) {
                 if (game.practice || game.id in writerGameIDs || game.publishedScheduleTeamID != null) continue
-                include(game, game.id, false)
+                include(game, game.id, null)
             }
             val directory = state.directory?.takeIf { state.deviceID != null && !state.credentialExpired && !state.requiresRecoveryReview }
             if (directory != null) {
@@ -271,7 +279,7 @@ class SeasonFacts private constructor(
                         it.request.teamID == doc.teamID && it.request.memberID == member.memberID &&
                         it.request.accessEpoch == member.accessEpoch && it.request.recoveryEpoch == directory.recoveryEpoch }
                     val source = receipt?.request?.sourceID ?: doc.payload?.seasonText("id") ?: doc.id
-                    include(game, source, true)
+                    include(game, source, doc.teamID)
                 }
             }
             return SeasonFacts(teams, saved, JsonArray(saved.map { it.row() }), unavailable)
@@ -282,7 +290,7 @@ class SeasonFacts private constructor(
             put("id", g.id)
             put("source", source)
             put("revision", g.revision)
-            put("access", if (confirmed) "confirmed" else "local")
+            put("access", if (archiveTeamID != null) "confirmed" else "local")
             val status = when { g.isScheduled -> "scheduled"; g.isFinal -> "final"; else -> "inProgress" }
             put("status", status)
             put("mode", g.rules.mode.seasonCode)

@@ -590,7 +590,10 @@ internal fun StatisticsScreen(
         metricName = first.name; ascending = first.lowFirst
     }
     CardBlock(Modifier.testTag("stats-summary-${category.name}")) {
-        if (category == StatsCategory.PITCHING && mode == GameMode.coachPitch) Text("教练投手模式：投手数据不适用")
+        if (category == StatsCategory.PITCHING && (mode == GameMode.coachPitch ||
+            summary.games.isNotEmpty() && summary.games.all { it.rules.mode == GameMode.coachPitch })) {
+            Text("教练投手模式：投手数据不适用")
+        }
         else when (category) {
             StatsCategory.BATTING -> {
                 val b = summary.batting
@@ -707,7 +710,7 @@ internal fun StatisticsScreen(
         }
         if (detailGames != null) PlayerStatisticsDetail(team, player, model, year, modeKey, categoryName,
             selectedValid ?: eligibleIDs, statisticsGames = detailGames, sourceNote = sharedNote, sharing = sharing,
-            scopeLabel = scopeLabel) { playerID = null }
+            scopeLabel = scopeLabel, season = workspace?.facts) { playerID = null }
         else if (allYears?.isFailure == true) AlertDialog(onDismissRequest = { playerID = null },
             title = { Text("无法读取完整统计") }, text = { Text("请检查球员身份关联后重试。") },
             confirmButton = { TextButton({ playerID = null }) { Text("完成") } })
@@ -728,6 +731,7 @@ internal fun PlayerStatisticsDetail(
     sourceNote: String? = null,
     sharing: AndroidTeamSharing = model.sharing,
     scopeLabel: String? = null,
+    season: SeasonFacts? = null,
     onClose: () -> Unit,
 ) {
     val sharedTeamID = team.id.takeIf { team.source == "shared" }?.removePrefix("shared:")
@@ -839,14 +843,16 @@ internal fun PlayerStatisticsDetail(
                     } ?: Text("无守备记录", fontSize = 12.sp)
                 }
                 TextButton(onClick = {
-                    if (sharedTeamID == null) {
+                    val target = if (season != null) season.archiveTarget(game.id)
+                        else sharedTeamID?.let { it to game.id }
+                    if (target == null) {
                         onClose()
                         model.open(game.id)
                     } else {
                         openingArchive = true
                         coroutineScope.launch {
                             try {
-                                val document = sharing.match(sharedTeamID, game.id)
+                                val document = sharing.match(target.first, target.second)
                                 archive = requireNotNull(document.payload?.takeIf { !document.deleted })
                             } catch (cancel: CancellationException) {
                                 throw cancel
