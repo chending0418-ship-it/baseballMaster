@@ -33,7 +33,11 @@ class TournamentFlowTest {
         UiTreeCache.refresh()
         return device.wait(Until.findObject(By.res(tag)), 10_000) ?: error("missing $tag")
     }
-    private fun tap(tag: String) { find(tag).click(); device.waitForIdle(420) }
+    private fun tap(tag: String) {
+        // The first Compose layout can replace a tab between discovery and click on API 31.
+        StatisticsUi.use(device, By.res(tag), scroll = false) { it.click() }
+        device.waitForIdle(420)
+    }
     private fun scroll(tag: String) { NativeUi.find(device, By.res(tag)).click(); device.waitForIdle(420) }
     private fun text(label: String) = device.wait(Until.findObject(By.text(label)), 10_000) ?: error("missing $label")
     private fun absent(tag: String) { UiTreeCache.refresh(); assertFalse("unexpected $tag", device.hasObject(By.res(tag))) }
