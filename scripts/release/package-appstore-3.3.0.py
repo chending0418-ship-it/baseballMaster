@@ -1,10 +1,11 @@
-"""Validate the 3.3.0 (4) artwork, editorial placements, review text and synthetic sample."""
+"""Package archived Build 4, or prepare five-tab review materials without claiming a signed build."""
 from pathlib import Path
 import hashlib
 import json
 import plistlib
 import shutil
 import struct
+import argparse
 import tempfile
 import zipfile
 
@@ -28,7 +29,7 @@ def require(ok, detail):
         raise ValueError(detail)
 
 
-def package(stage):
+def package(stage, tournament=False):
     fields = {"keywords-zh-Hans": 100, "promotional-text-zh-Hans": 170, "whats-new-zh-Hans": 4000,
               "description-zh-Hans": 4000, "review-notes-zh-Hans": 4000, "review-notes-en": 4000}
     for key, limit in fields.items():
@@ -37,7 +38,14 @@ def package(stage):
         size = len(text.encode()) if key.startswith("keywords") else len(text)
         require(0 < size <= limit, key)
         shutil.copyfile(source, stage / source.name)
-    for name in ("APPSTORE-填写清单.md", "PRIVACY-REVIEW.md", "Build4-归档与分发.md", "截图索引.md"):
+    guides = ["APPSTORE-填写清单.md", "PRIVACY-REVIEW.md", "截图索引.md"]
+    if tournament:
+        guides += ["name-zh-Hans.txt", "subtitle-zh-Hans.txt", "编辑推荐.txt"]
+        for filename in guides[3:5]:
+            require(0 < len((DOCS / filename).read_text().strip()) <= 30, filename)
+    else:
+        guides.append("Build4-归档与分发.md")
+    for name in guides:
         shutil.copyfile(DOCS / name, stage / name)
     sample = UI / "apple.bmbackup"
     # Only the exact, reviewed synthetic SeasonBackupTests fixture may be attached.
@@ -76,16 +84,25 @@ def package(stage):
 
 
 if __name__ == "__main__":
-    app = OUT / "BaseballMaster-3.3.0-build4.xcarchive/Products/Applications/BaseballMaster.app"
-    info = plistlib.loads((app / "Info.plist").read_bytes())
-    require((info["CFBundleShortVersionString"], info["CFBundleVersion"]) == ("3.3.0", "4"), "Archive")
-    require(sha(app / "BaseballMaster") in (DOCS / "Build4-归档与分发.md").read_text(), "Wrong binary")
-    archive = OUT / "BaseballMaster-3.3.0-Build4-AppStore.zip"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tournament", action="store_true", help="Prepare assets for five tabs, independent of the old Build 4 archive")
+    tournament = parser.parse_args().tournament
+    if tournament:
+        DOCS = DOCS / "tournament"
+        OUT = RELEASE / "tournament"
+        ART = OUT / "proof/artwork"
+        archive = OUT / "BaseballMaster-3.3.0-赛会版-AppStore.zip"
+    else:
+        app = OUT / "BaseballMaster-3.3.0-build4.xcarchive/Products/Applications/BaseballMaster.app"
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        require((info["CFBundleShortVersionString"], info["CFBundleVersion"]) == ("3.3.0", "4"), "Archive")
+        require(sha(app / "BaseballMaster") in (DOCS / "Build4-归档与分发.md").read_text(), "Wrong binary")
+        archive = OUT / "BaseballMaster-3.3.0-Build4-AppStore.zip"
     require(not archive.exists() and not (OUT / "AppStore").exists(), "Existing delivery, choose a clean directory")
     with tempfile.TemporaryDirectory(dir=OUT) as t:
         stage = Path(t) / "AppStore"
         stage.mkdir()
-        package(stage)
+        package(stage, tournament)
         zipped = Path(t) / archive.name
         with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED) as bundle:
             for f in sorted(stage.rglob("*")):

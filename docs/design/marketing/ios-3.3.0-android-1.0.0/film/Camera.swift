@@ -23,6 +23,9 @@ struct Frame {
     var cover:Bool = false
     var versions:Bool = true
     var samples:Int = 4
+    var customShutter: [ClosedRange<Float>]?
+    var movieTitle: String?
+    var customBackdrop = false
 }
 final class Camera {
     let dev:MTLDevice, queue:MTLCommandQueue, workshop:Workshop
@@ -114,7 +117,7 @@ final class Camera {
         let command=queue.makeCommandBuffer()!
         let fast:[ClosedRange<Float>]=[0...0.59,3.21...3.98,11.46...12.31,12.73...13.93,16.03...16.87,18.47...19.18,
                                        20.58...21.89,23.55...24.31,27.49...28.51,29.49...30.24]
-        if config.cover || !fast.contains(where:{$0.contains(t)}) {
+        if config.cover || !(config.customShutter ?? fast).contains(where:{$0.contains(t)}) {
             expose(t,target,command)
         } else {
             for (k,tmp) in samples.enumerated() {
@@ -145,7 +148,9 @@ final class Camera {
         encoder.setCullMode(.none)
         flatMode(true)
         let impact = pow(max(0,cos(t*pi/4)),96)
-        draw(quad(width/2,height/2,width,height),workshop.quad(),0,white,V4(config.cover ? 0.15 : impact,0,0,0))
+        if !config.customBackdrop {
+            draw(quad(width/2,height/2,width,height),workshop.quad(),0,white,V4(config.cover ? 0.15 : impact,0,0,0))
+        }
         if config.cover { cover(t) } else { choreography(t) }
         encoder.endEncoding()
     }

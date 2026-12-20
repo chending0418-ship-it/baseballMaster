@@ -1,0 +1,20 @@
+Baseball Scorekeeper 3.3.0 · com.jasonchen.baseballmaster
+
+The app is in Simplified Chinese. No account, internet connection or second device is required for the local walkthrough below. Basic and Pro are both included scoring modes and require no additional purchase.
+
+1. Create a personal tournament without a sample file
+Open the 赛会 (Tournaments) tab and select 个人赛会 (Personal). Tap 新建个人赛会 (New personal tournament), enter a name and save. It may be empty. If games are already on this device, tap 添加已有比赛 to add them. Alternatively, start a new game in 比赛 (Games), select two teams, turn on 安排未来比赛 (Schedule for later), choose the personal tournament and save the schedule. Return to 赛会 to find the matchup. A scheduled game does not count toward the win-loss record.
+
+2. Optional sample for testing statistics
+On a clean test installation, unzip ReviewDemo.zip and save WinterCup.bmbackup in Files. In 我的 (Me), look under 本地数据 (Local data) for 备份与恢复 (Backup and restore). Choose 合并导入 (Merge import), select the file, review and merge all sample games. Avoid replacing existing data. The synthetic Winter Cup includes one completed game and one game in progress.
+
+Open 赛会 → 个人赛会 → 冬季杯 (Winter Cup). Tap 查看统计 (View stats) beside a participating team. In 统计 (Stats), switch teams to see the list of tournaments change with the selected team. The menu is hidden when there are no matching tournaments. 筛选比赛 (Filter games) shows which games count toward the record. 球队 → 合并统计 (Teams → Combine stats) is optional and intended for duplicate team or player records.
+
+3. Try scoring
+Open 我的 → 练习一局 (Practice an inning) → 基础版 (Basic) → 开始练习一局 (Start). Tap 坏球 (Ball) and confirm 确认开赛 if prompted. Record four balls to walk the batter to first, then try 撤销 (Undo) and 恢复 (Redo). Practice games are separate from official records.
+
+4. Online features
+Team tournaments require a network connection and shared team membership. Administrators manage the team's tournaments. Scorers can only append authorized games assigned to them. Other members can view them. Personal tournaments are private to the device. Users choose whether to start a live text feed or request postgame analysis. A valid live link provides access to game and player information. Online analysis sends game statistics, game situations and player codes for processing. Team services store the report and display names.
+
+Support https://baseballmaster.cc/scorekeeper/support.html
+Privacy https://baseballmaster.cc/scorekeeper/privacy.html
