@@ -19,7 +19,7 @@ class SeasonEngine {
         require(input.length <= 32 * 1024 * 1024 && input.hasBoundedDepth())
         val request = Json.parseToJsonElement(input).jsonObject
         if (request.integer("version") != 1) reject("UNSUPPORTED_VERSION")
-        request.only("version", "teams", "cups", "teamLinks", "playerLinks", "games", "query", "isolateSourceConflicts")
+        request.only("version", "teams", "cups", "sharedCups", "teamLinks", "playerLinks", "games", "query", "isolateSourceConflicts")
         return request
     }
 }

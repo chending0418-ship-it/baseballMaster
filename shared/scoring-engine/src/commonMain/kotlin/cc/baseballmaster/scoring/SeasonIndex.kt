@@ -87,6 +87,9 @@ internal class SeasonIndex(request: JsonObject) {
     private val playerIds: Map<String, Identities>
     private val names = linkedMapOf<String, String>()
     private val memberOf = mutableMapOf<String, String>()
+    // Team publications are a separate, read-only projection. A local group
+    // never moves a game out of a team's tournament or duplicates its totals.
+    private val published = mutableMapOf<String, Set<String>>()
     private val matches: List<SeasonMatch>
     private val archives = mutableMapOf<String, Map<String, SeasonMatch>>()
     val conflictingSources: Int
@@ -103,7 +106,7 @@ internal class SeasonIndex(request: JsonObject) {
 
     fun team(id: String) = teamIds[id]
     fun player(team: String, id: String) = playerIds[team]?.get(id) ?: id
-    fun cup(source: String) = memberOf[source]
+    fun includes(cup: String, source: String) = memberOf[source] == cup || published[cup]?.contains(source) == true
     fun teams() = JsonArray(names.map { (id, name) -> buildJsonObject { put("id", id); put("name", name) } })
 
     // Only accepted sources and their authorized per-game aliases can supply a
@@ -120,6 +123,9 @@ internal class SeasonIndex(request: JsonObject) {
     private val cupsByTeam by lazy {
         val ids = mutableMapOf<String, MutableSet<String>>()
         for ((source, cup) in memberOf) {
+            for (side in sidesBySource[source].orEmpty()) ids.getOrPut(side) { linkedSetOf() }.add(cup)
+        }
+        for ((cup, sources) in published) for (source in sources) {
             for (side in sidesBySource[source].orEmpty()) ids.getOrPut(side) { linkedSetOf() }.add(cup)
         }
         ids
@@ -160,6 +166,7 @@ internal class SeasonIndex(request: JsonObject) {
         val rows = request.field("games").jsonArray
         require(rows.size <= 10000)
         val visible = linkedMapOf<String, JsonObject>()
+        val confirmed = mutableSetOf<String>()
         val copies = mutableMapOf<String, MutableList<JsonObject>>()
         val conflicts = mutableSetOf<String>()
         val isolate = request.flag("isolateSourceConflicts")
@@ -174,6 +181,7 @@ internal class SeasonIndex(request: JsonObject) {
             }
             val id = row.id("id")
             val source = row.optionalId("source") ?: id
+            if (row.id("access") == "confirmed") confirmed += source
             val owner = byId.put(id, source)
             if (owner != null && owner != source) {
                 if (!isolate) reject("SOURCE_CONFLICT")
@@ -234,19 +242,29 @@ internal class SeasonIndex(request: JsonObject) {
         conflictingSources = conflicts.size
         val known = mutableSetOf<String>()
         cups = buildJsonArray {
-            for (item in request["cups"]?.jsonArray.orEmpty()) {
-                val cup = item.jsonObject
-                cup.only("id", "name", "members")
-                val id = cup.id("id")
-                require(known.add(id))
-                val members = requireNotNull(cup.ids("members")).filter { it in visible }
-                for (source in members) if (memberOf.put(source, id) != null) reject("CUP_CONFLICT")
-                addJsonObject {
-                    put("id", id)
-                    put("name", cup.id("name"))
-                    put("members", members.strings())
+            fun appendGroups(key: String, shared: Boolean) {
+                for (item in request[key]?.jsonArray.orEmpty()) {
+                    val cup = item.jsonObject
+                    cup.only("id", "name", "members")
+                    val id = cup.id("id")
+                    require(known.add(id))
+                    val members = requireNotNull(cup.ids("members")).filter {
+                        it in visible && it !in conflicts && (!shared || it in confirmed)
+                    }
+                    if (shared) {
+                        published[id] = members.toSet()
+                    } else {
+                        for (source in members) if (memberOf.put(source, id) != null) reject("CUP_CONFLICT")
+                    }
+                    addJsonObject {
+                        put("id", id)
+                        put("name", cup.id("name"))
+                        put("members", members.strings())
+                    }
                 }
             }
+            appendGroups("cups", false)
+            appendGroups("sharedCups", true)
         }
     }
 }
@@ -269,7 +287,7 @@ internal class SeasonFilter(query: JsonObject, private val index: SeasonIndex) {
 
     fun accepted(game: SeasonMatch): Boolean {
         if (team != null && team != game.away && team != game.home) return false
-        if (cup != null && cup != index.cup(game.source)) return false
+        if (cup != null && !index.includes(cup, game.source)) return false
         if (mode != null && mode != game.mode) return false
         if (from != null && (game.date == null || game.date < from)) return false
         if (to != null && (game.date == null || game.date > to)) return false

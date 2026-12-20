@@ -49,6 +49,33 @@ class SeasonEngineTest {
         assertEquals(JsonPrimitive(expected), response["error"])
     }
 
+    @Test fun privateAndSharedCupsOverlapWithoutCountingTwiceOrPublishingLocalGames() {
+        val official = first.set("access", "confirmed")
+        val published = cup.set("id", "team:A:event")
+        val input = season.withGames(official, games[2])
+            .change("sharedCups", JsonArray(listOf(published)))
+        assertEquals(listOf("cup", "team:A:event"), engine.prepare(input.toString()).cupIds("B"))
+        assertEquals(listOf("g1", "g3"), input.query("team" to "B").answer().ids())
+        assertEquals(listOf("g1", "g3"), input.query("cup" to "cup").answer().ids())
+        assertEquals(listOf("g1"), input.query("cup" to "team:A:event").answer().ids())
+        for (access in listOf("revoked", "draft", "local")) {
+            val denied = input.withGames(first, official.set("access", access))
+            assertEquals(listOf("cup"), engine.prepare(denied.toString()).cupIds("B"))
+            assertTrue(denied.query("cup" to "team:A:event").answer().ids().isEmpty())
+        }
+    }
+
+    @Test fun unfinishedTeamMatchesBelongToTheCupWithoutEnteringTheRecord() {
+        val live = first.set("access", "confirmed").set("status", "inProgress")
+        val input = season.withGames(live).withCups()
+            .change("sharedCups", JsonArray(listOf(cup.set("id", "team:A:event"))))
+        val result = input.query("team" to "B", "cup" to "team:A:event").answer()
+        assertEquals(listOf("g1"), result.ids("selectedIds"))
+        assertEquals("inProgress", result.rows("excluded").single().id("reason"))
+        assertTrue(result.ids().isEmpty())
+        assertEquals(0, result.field("losses").jsonPrimitive.int)
+    }
+
     @Test fun tournamentOptionsFollowEveryParticipantRegardlessOfTheCurrentFilter() {
         val second = cup.set("id", "other").change("members", listOf("g2", "g5").strings())
         val empty = cup.set("id", "empty").change("members", listOf("missing").strings())
