@@ -152,6 +152,12 @@ fragment half4 studioFragment(Vary i [[stage_in]], constant Params& b [[buffer(0
         return half4(half3(ink.rgb*b.tint.rgb),half(ink.a*b.tint.a));
     } else if(material==9) {
         return half4(half3(c),half(b.tint.a));
+    } else if(material==10) {
+        // Quiet pine-green studio lighting, completely static through the last frame.
+        float2 centered=(uv-float2(.5,.475))*float2(1.,1.778);
+        float wash=exp(-2.95*dot(centered,centered));
+        float3 green=mix(float3(.020,.105,.112),float3(.043,.251,.218),wash);
+        return half4(half3(green),half(b.tint.a));
     }
     return half4(half3(saturate(c)),1.h);
 }

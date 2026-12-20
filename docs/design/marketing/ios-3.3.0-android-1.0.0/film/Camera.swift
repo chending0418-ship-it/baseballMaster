@@ -113,7 +113,7 @@ final class Camera {
     func render(_ t:Float,_ target:MTLTexture) throws{
         let command=queue.makeCommandBuffer()!
         let fast:[ClosedRange<Float>]=[0...0.59,3.21...3.98,11.46...12.31,12.73...13.93,16.03...16.87,18.47...19.18,
-                                       20.58...21.89,23.55...24.31,27.49...28.51]
+                                       20.58...21.89,23.55...24.31,27.49...28.51,29.49...30.24]
         if config.cover || !fast.contains(where:{$0.contains(t)}) {
             expose(t,target,command)
         } else {

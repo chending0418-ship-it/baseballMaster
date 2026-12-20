@@ -54,7 +54,8 @@ def content():
         verify(digest(path) == sha, path)
         if name.endswith("mp4"):
             qa = json.loads((FILM / (path.stem + "-检查.json")).read_text())
-            verify(qa["decodedFrames"] == 960 and qa["allTimestampsInOrder"] and qa["duration"] == 32
+            verify(qa["sha256"] == sha and qa["decodedFrames"] == 960 and qa["allTimestampsInOrder"] and qa["duration"] == 32
+                   and qa["logoHoldFirstFrame"] == 908 and qa["logoHoldFrames"] == 52
                    and qa["decodedStereoSamples"] == 1536000 and qa["filename"] == name, name)
         yield path, "双版本演示" if "3D" in name else "小红书"
     verify(not movies, movies)

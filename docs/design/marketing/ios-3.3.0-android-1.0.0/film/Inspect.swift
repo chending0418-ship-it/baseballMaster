@@ -29,6 +29,10 @@ func inspect(_ name:String)throws{
     reader.add(pic);reader.add(pcm)
     try check(reader.startReading(),"Decoder unavailable")
     var n=0,styles=[Double](), levels=[Double](), peak:Float=0
+    // The last note arrives at 30.25 s. The next frame starts a clean,
+    // uninterrupted two-mark hold. Check the decoded film, not the renderer.
+    let holdStart = 908
+    var heldFrames = 0
     while let sample=pic.copyNextSampleBuffer() {
         let t=CMSampleBufferGetPresentationTimeStamp(sample).seconds
         try check(abs(t-Double(n)/30)<0.0002,"Missing frame \(n)")
@@ -42,6 +46,21 @@ func inspect(_ name:String)throws{
                 let v=Int(plane[y*row+x])
                 dark=min(v,dark);light=max(light,v);total+=v;count+=1
             }
+        }
+        if n >= holdStart {
+            var product = 0, parent = 0, extra = 0
+            for y in stride(from:0,to:1920,by:4) {
+                for x in stride(from:0,to:1080,by:4) where plane[y*row+x] > 155 {
+                    if (116...964).contains(x) && (752...902).contains(y) {
+                        product += 1
+                    } else if (284...796).contains(x) && (1022...1098).contains(y) {
+                        parent += 1
+                    } else {
+                        extra += 1
+                    }
+                }
+            }
+            if product > 400 && parent > 175 && extra == 0 { heldFrames += 1 }
         }
         CVPixelBufferUnlockBaseAddress(p,.readOnly)
         try check(light-dark>90,"Blank frame \(n)")
@@ -60,9 +79,10 @@ func inspect(_ name:String)throws{
         samples+=count
     }
     try check(reader.status == .completed && n==960,"Unexpected end",reader.error)
+    try check(heldFrames == n-holdStart,"Final brand hold failed: \(heldFrames) of \(n-holdStart)")
     try check(abs(Double(samples)/96000 - 32)<0.025 && peak<1 && peak>0.15,"Audio level or duration")
     let cuts:[Double]=[0.0,1.63,3.01,4.85,5.58,6.67,8.51,9.6,10.7,12.39,13.35,14.2,15.44,16.93,
-                       18.13,19.55,21.71,22.33,23.11,24.77,25.91,27.02,28.95,30.3,31.96]
+                       18.13,19.55,21.71,22.33,23.11,24.77,25.91,27.02,28.95,29.45,29.67,29.82,30,30.13,30.3,31.96,31.97]
     let actual=folder.appendingPathComponent(name+"-抽帧",isDirectory:true)
     try FileManager.default.createDirectory(at:actual,withIntermediateDirectories:true)
     let image=AVAssetImageGenerator(asset:movie)
@@ -77,6 +97,7 @@ func inspect(_ name:String)throws{
     let sha=SHA256.hash(data:try Data(contentsOf:url,options:.mappedIfSafe)).map{String(format:"%02x",$0)}.joined()
     let stats:[String:Any]=[
         "filename":url.lastPathComponent,"sha256":sha,"duration":movie.duration.seconds,
+        "logoHoldFirstFrame":holdStart,"logoHoldFrames":heldFrames,
         "video":"H.264","frameRate":video.nominalFrameRate,"width":1080,"height":1920,
         "videoMbps":Double(video.estimatedDataRate)/1_000_000,"decodedFrames":n,"allTimestampsInOrder":true,
         "rangeOfFrameMeans":[styles.min()!,styles.max()!],"audio":"AAC stereo 48 kHz","decodedStereoSamples":samples/2,

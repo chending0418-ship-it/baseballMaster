@@ -1,12 +1,17 @@
 import Foundation
+import simd
 // Time is in seconds. Actions match the areas selected in the native simulator images.
 // The scorekeeper screens are printed onto the device glass at their native aspect.
 extension Camera {
     func header(_ t:Float) {
         flatMode(true)
-        layer("product",540,115,0.667)
-        layer("parent",191,height-80,0.379)
-        layer("sample",873,height-80)
+        // Bring the two original brand marks into the closing frame once.
+        // The product settles on the bat hit, BM on the last note at 30.25 s.
+        let product = smooth(t,29.58,30.00)
+        let parent = smooth(t,29.71,30.25)
+        layer("product",540,mix(115,827,product),mix(0.667,1.128,product))
+        layer("parent",mix(191,540,parent),mix(height-80,1060,parent),mix(0.379,0.75,parent))
+        layer("sample",873,height-80,1,1-smooth(t,29.48,29.66))
     }
     func cover(_ t:Float){
         flatMode(false)
@@ -102,22 +107,29 @@ extension Camera {
         phone("android-player",q)
     }
     func close(_ t:Float) {
+        if t >= 29.94 { return }
+        let pull = smooth(t,29.44,30.03)
+        let camera = tr(0,-54*pull,-1250*pull)
         let arrive=smooth(t,27.57,28.51)
         let float=smooth(t,28.51,32)
         let z=1741-803*arrive-16*float
         let m=pose(575-39*float,z,577+33*float,0.073-0.06*float,-0.244+0.21*float,-0.062+0.045*float,-391)
-        phone("ipad-player",m)
+        phone("ipad-player",camera*m)
         let n=pose(243+19*float,2171-916*arrive-20*float,332+30*float,-0.06,0.39-0.15*float,0.153-0.047*float,200)
-        phone("iphone-tournament",n)
+        phone("iphone-tournament",camera*n)
         let r=pose(825-22*float,2436-1165*arrive-30*float,342+23*float,-0.071,-0.30-0.1*float,-0.042-0.029*float,385)
-        phone("android-tournament",r)
+        phone("android-tournament",camera*r)
     }
     func captions(_ t:Float) {
         let upper=smooth(t,3.65,4.36)-smooth(t,23.57,24.27)
         let under=smooth(t,11.6,12.3)-smooth(t,14.48,15.12)
         let fade=V4(0.139+0.047*upper,0.272+0.022*upper,0.774+0.045*under,0.893+0.015*under)
         draw(quad(540,960,1080,1920),workshop.quad(),7,V4(0.023,0.121,0.122,0.997),fade)
+        if t > 29.49 {
+            draw(quad(540,960,1080,1920),workshop.quad(),10,V4(0,0,0,smooth(t,29.49,29.94)))
+        }
         header(t)
+        if t >= 29.94 { return }
         label("intro",281,t,-0.31,3.97,1.08)
         label("question",403,t,0.18,3.97,0.96,563)
         label("menu",294,t,3.97,5.93)
@@ -131,9 +143,9 @@ extension Camera {
         label("locations",294,t,20.96,23.98,1,555)
         label("transfer",266,t,23.98,27.94)
         label("backup",381,t,24.15,27.94)
-        label("final",256,t,27.94,32.3)
-        label("final2",370,t,28.1,32.3)
-        if config.versions {label("versions",1680,t,28.58,32.3,1.116)}
+        label("final",256,t,27.94,29.63)
+        label("final2",370,t,28.1,29.68)
+        if config.versions {label("versions",1680,t,28.26,29.70,1.116)}
         let cut:[Float]=[4,8,11.9,16.4,23.94,27.96]
         if t>=4,t<27.96 {
             let alpha=smooth(t,4,4.27)*(1-smooth(t,27.48,27.96))
