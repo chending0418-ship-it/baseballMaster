@@ -2,7 +2,9 @@
 
 [共用库与构建方法](../../shared/scoring-engine/README.md) · [验收记录](validation.md) · [旧赛季基线](legacy.md)
 
-Swift 通过 ScoringKit 调用 `SeasonEngine().evaluate(input:)`，Android 调用 `cc.baseballmaster.scoring.SeasonEngine().evaluate(input)`。每次传入一份只读 JSON，返回当前查询结果。库不保存会话、令牌或统计缓存。宿主在查询前判定权限，决定哪些本地比赛和已确认共享版本可用。
+正式应用已接入[球队统计、赛会管理与历史重放优化](live.md)。下述接口保留一次性查询。连续筛选时可使用 `SeasonEngine.prepare` 创建限定到一份授权输入的 `PreparedSeason`，每次仅交付新查询。资料、来源、权限或分组变化即丢弃旧实例。
+
+Swift 通过 ScoringKit 调用 `SeasonEngine().evaluate(input:)`，Android 调用 `cc.baseballmaster.scoring.SeasonEngine().evaluate(input)`。每次传入一份只读 JSON，返回当前查询结果。库不持久化会话、令牌或结果。宿主在查询前判定权限，决定哪些本地比赛和已确认共享版本可用。
 
 ## 版本 1 的输入
 

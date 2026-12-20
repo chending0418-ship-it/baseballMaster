@@ -7,13 +7,17 @@
 - Apple Silicon 上产出静态 ScoringKit，含 iosArm64 和 iosSimulatorArm64 两个切片。Swift 只接收字符串和结构化结果。设备构建用 generic iOS、不签名。Android 的 `-PscoringProbe=enabled` 与 `-PstatisticsC=enabled` 分别用于 A＋B 和 C，使用独立输出目录。应用标识与发布签名没有改动。
 - 初次构建会获取工具与依赖。默认使用 Android Studio JBR，或提供 JAVA_HOME。默认 Gradle 和 Native 缓存位于本工作树 output/cache 下。若预装了对应版本的 Kotlin/Native，可通过 KOTLIN_NATIVE_HOME 指定目录。日常记分开发无须手动准备实验 JAR 或运行整场测试。
 
+## 正式统计与赛会管理
+
+[普通构建说明及验收](../../contracts/statistics-c/live.md) · [统计输入契约](../../contracts/statistics-c/README.md)。iOS 静态框架和 Android 常规 `:core` 均包含 `SeasonEngine`、`PreparedSeason`。无需打开独立统计构建。相同授权范围内切换查询复用只读索引，宿主负责任何来源、权限和关联变化后的失效。旧 C 验证步骤记录当时的实验版本，普通应用的现行回归命令见正式接入说明。
+
 ## 正式现场记分
 
 [接入和复验说明](../../contracts/season-play/live-desk.md) · [Swift 适配器](../../BaseballMaster/LiveScoring.swift) · [Android 入口](../../android/core/src/main/kotlin/cc/baseballmaster/core/MatchEngine.kt)
 
 - 打开原有 Xcode 工程即可构建。编译 Swift 前由 [Build ScoringKit](../../scripts/kmp/build-live-ios.sh) 运行 Gradle 的 `-PliveScoring=enabled`，为当前配置生成 arm64 模拟器或设备静态框架。首次构建需安装 JDK、Xcode 及对应平台工具链，缓存可用后支持离线编译。默认构建不依赖手工复制的制品。
 - Android 的常规 Gradle 任务从相同源码构建。保持既有命令、UUID、系统时钟、日期、赛程和 Room 数据模型。正式入口直接调用共用判定。试验构建另有独立命名空间，与参考 JAR 同时编译。
-- 两端均在既有操作中调用，不更换记分页面、比赛标识或文件格式。独立统计、练习与私有整场试用保留原验证入口。
+- 两端均在既有操作中调用，不更换记分页面、比赛标识或文件格式。独立练习和私有整场试用无需在普通构建中启用。
 
 ## D 至 H · 逐球、责任与整场恢复
 
