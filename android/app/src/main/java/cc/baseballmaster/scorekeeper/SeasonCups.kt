@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import kotlinx.serialization.encodeToString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +32,9 @@ internal typealias SaveBook = (SeasonBook, () -> Unit) -> Unit
 internal fun SeasonCups(facts: SeasonFacts, book: SeasonBook, view: SeasonResult, busy: Boolean, save: SaveBook,
     back: () -> Unit, select: (SeasonQuery) -> Unit) {
     var active by rememberSaveable { mutableStateOf(view.query.cup) }
-    var editing by remember { mutableStateOf<SeasonCup?>(null) }
+    var editing by rememberSaveable(stateSaver = Saver<SeasonCup?, String>(
+        save = { Json.encodeToString(it) }, restore = { Json.decodeFromString(it) }
+    )) { mutableStateOf<SeasonCup?>(null) }
     val edit = editing
     val cup = book.cups.find { it.id == active }
     val all = seasonValue(facts, book) { facts.overview(book, SeasonQuery()) }?.getOrNull()
@@ -72,7 +76,7 @@ internal fun SeasonCups(facts: SeasonFacts, book: SeasonBook, view: SeasonResult
                             SeasonRow(team.label, "${team.ids.size} 场  ·  ${team.record()}", "season-standings-${team.query.team}",
                                 team.label.take(1), { select(team.query) }) {
                                 SeasonHint("得 ${team.raw.display("runs")}   失 ${team.raw.display("allowed")}")
-                                Icon(Icons.Default.KeyboardArrowRight, null, Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
                             }
                         }
                     }
@@ -110,16 +114,16 @@ internal fun SeasonCups(facts: SeasonFacts, book: SeasonBook, view: SeasonResult
 @Composable
 private fun SeasonCupEditor(cup: SeasonCup, all: SeasonResult, book: SeasonBook, busy: Boolean, cancel: () -> Unit,
     submit: (SeasonBook) -> Unit) {
-    var name by remember(cup) { mutableStateOf(cup.name) }
-    var selected by remember(cup) { mutableStateOf(cup.members) }
-    var confirm by remember { mutableStateOf("") }
+    var name by rememberSaveable(cup.id) { mutableStateOf(cup.name) }
+    var selected by rememberSaveable(cup.id) { mutableStateOf(cup.members) }
+    var confirm by rememberSaveable(cup.id) { mutableStateOf("") }
     val proposal = cup.copy(name = name.trim(), members = selected)
     val conflict = book.conflicting(proposal)
     val exists = book.cups.any { it.id == cup.id }
     val visible = all.matches.mapTo(mutableSetOf()) { it.display("source") }
     ProductPage(if (exists) "编辑赛会" else "新建赛会", busy = busy, onBack = cancel, backLabel = "取消",
         actionLabel = "保存赛会", actionTag = "season-cup-save",
-        actionEnabled = name.isNotBlank() && name.trim().length <= 80, onAction = {
+        actionEnabled = name.isNotBlank() && name.trim().length <= 80 && (exists || selected.any(visible::contains)), onAction = {
             if (conflict.isNotEmpty()) confirm = "transfer" else submit(book.save(proposal))
         }) {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("season-edit-name"),
@@ -150,7 +154,7 @@ private fun SeasonCupEditor(cup: SeasonCup, all: SeasonResult, book: SeasonBook,
                     confirm = ""
                     submit(if (remove) book.delete(cup.id) else book.save(proposal, confirmed = true))
                 }, Modifier.testTag("season-confirm")) { Text(if (remove) "删除赛会" else "确认转入") } },
-                dismissButton = { TextButton({ confirm = "" }) { Text("取消") } })
+                dismissButton = { TextButton({ confirm = "" }, Modifier.testTag("season-confirm-cancel")) { Text("取消") } })
         }
     }
 }

@@ -75,9 +75,9 @@ for variant in ['debug', 'release']:
     apk = build / 'app/outputs/apk' / variant / ('app-' + variant + '.apk')
     with ZipFile(apk) as z:
         dex = b''.join(z.read(n) for n in z.namelist() if n.endswith('.dex'))
-    for cls in ['scorekeeper/MainActivity', 'core/MatchEngine', 'scoring/live/MatchEngine', 'scoring/live/Session', 'scoring/rules/LiveScoring']:
+    for cls in ['scorekeeper/MainActivity', 'core/MatchEngine', 'scoring/live/MatchEngine', 'scoring/live/Session', 'scoring/rules/LiveScoring', 'scoring/live/statistics/SeasonEngine', 'scoring/live/statistics/PreparedSeason']:
         assert ('Lcc/baseballmaster/' + cls + ';').encode() in dex, (variant, cls)
-    for cls in ['scorekeeper/PitchDeskActivity', 'scoring/PitchEngine', 'scoring/SeasonEngine', 'scoring/OfflineMatch']:
+    for cls in ['scorekeeper/PitchDeskActivity', 'scoring/PitchEngine', 'scoring/ScoringProbe', 'scoring/SeasonEngine', 'scoring/OfflineMatch']:
         assert ('Lcc/baseballmaster/' + cls + ';').encode() not in dex, (variant, cls)
     print(variant, sha256(apk.read_bytes()).hexdigest())
 PY

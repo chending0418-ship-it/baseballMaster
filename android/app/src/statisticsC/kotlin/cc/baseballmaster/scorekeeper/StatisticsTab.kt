@@ -31,39 +31,6 @@ import java.io.File
 
 internal const val useReducedCorners = true
 
-/** Grouping and links belong to this device. Neither Room nor a shared match is edited. */
-internal class SeasonStore(context: Context) {
-    private val file = AtomicFile(File(context.noBackupFilesDir, "statistics-c.json"))
-    fun load() = try { Json.decodeFromString<SeasonBook>(String(file.readFully())) }
-        catch (error: java.io.FileNotFoundException) {
-            if (file.baseFile.exists()) throw error
-            SeasonBook()
-        }
-    fun save(book: SeasonBook) {
-        val output = file.startWrite()
-        try {
-            output.write(Json.encodeToString(book).toByteArray())
-            file.finishWrite(output)
-        } catch (error: Exception) {
-            file.failWrite(output)
-            throw error
-        }
-    }
-}
-
-/** Clear the old result immediately on a change of access, match revision or query. */
-@Composable
-internal fun <T> seasonValue(vararg keys: Any?, read: suspend () -> T): Result<T>? {
-    val value by key(keys.toList()) {
-        produceState<Result<T>?>(null) {
-            value = try { Result.success(withContext(Dispatchers.Default) { read() }) }
-            catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { Result.failure(error) }
-        }
-    }
-    return value
-}
-
 @Composable
 internal fun StatisticsTab(model: ScorekeeperViewModel) {
     val context = LocalContext.current

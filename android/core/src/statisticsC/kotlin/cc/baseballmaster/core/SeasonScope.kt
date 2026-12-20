@@ -1,6 +1,8 @@
 package cc.baseballmaster.core
 
-import cc.baseballmaster.scoring.SeasonEngine
+import cc.baseballmaster.scoring.live.statistics.SeasonEngine
+import cc.baseballmaster.scoring.live.statistics.PreparedSeason
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
@@ -52,6 +54,9 @@ data class SeasonQuery(
     val detailPlayer: String? = null,
 ) {
     fun forCup(id: String?) = SeasonQuery(team = team, cup = id)
+    val calendarYear: Int? get() = from?.take(4)?.toIntOrNull()?.takeIf {
+        from == "$it-01-01" && to == "$it-12-31"
+    }
 }
 
 fun JsonObject.seasonText(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
@@ -115,29 +120,41 @@ class SeasonFacts private constructor(
         return full
     }
 
-    fun analysis(view: SeasonResult, book: SeasonBook): AnalysisSource {
-        require(view.missing == 0) { "个人记录有缺项，暂不能生成完整分析" }
+    /** The original team, player and PDF screens consume one common selection. */
+    fun summary(view: SeasonResult, book: SeasonBook): SeasonStatistics {
         val chosen = selectedGames(view, book)
         val roster = teams.getValue(requireNotNull(view.query.team))
-        val players = view.players.map { row ->
+        val current = roster.players.filter { book.player(roster.id, it.id) == it.id }.associateBy { it.id }
+        val players = current.mapValues { SeasonPlayerStatistics(it.value, currentRoster = true) }.toMutableMap()
+        for (row in view.players) {
             val id = requireNotNull(row.seasonText("id"))
-            SeasonPlayerStatistics(
-                Player(id, row.seasonText("name").orEmpty(), row.seasonText("number").orEmpty()),
-                roster.players.any { it.id == id }, row.seasonInt("games"),
+            val player = current[id] ?: chosen.firstNotNullOfOrNull { game ->
+                (if (game.home.id == roster.id) game.home else game.away).players.firstOrNull { it.id == id }
+            } ?: Player(id, row.seasonText("name").orEmpty(), row.seasonText("number").orEmpty())
+            players[id] = SeasonPlayerStatistics(
+                player, id in current, row.seasonInt("games"),
                 Json.decodeFromJsonElement(row.seasonLine("batting")),
                 Json.decodeFromJsonElement(row.seasonLine("pitching")),
                 Json.decodeFromJsonElement(row.seasonLine("fielding"))
             )
         }
-        val summary = with(view.raw) {
-            SeasonStatistics(chosen, players, seasonInt("wins"), seasonInt("losses"), seasonInt("ties"),
+        return with(view.raw) {
+            SeasonStatistics(chosen, players.values.toList(), seasonInt("wins"), seasonInt("losses"), seasonInt("ties"),
                 seasonInt("runs"), seasonInt("allowed"), view.pending, view.missing)
         }
-        return AnalysisSource.season(roster, 0, summary, true, view.title)
     }
 
-    fun query(book: SeasonBook, query: SeasonQuery): SeasonResult {
-        require(query.team == null || query.team in teams) { "已无法查看这支球队" }
+    fun analysis(view: SeasonResult, book: SeasonBook): AnalysisSource {
+        require(view.missing == 0) { "个人记录有缺项，暂不能生成完整分析" }
+        val roster = teams.getValue(requireNotNull(view.query.team))
+        return AnalysisSource.season(roster, 0, summary(view, book), true, view.title)
+    }
+
+    // Cache only within this already-authorized, immutable roster and match snapshot.
+    private var prepared: Pair<SeasonBook, PreparedSeason>? = null
+
+    @Synchronized private fun index(book: SeasonBook): PreparedSeason {
+        prepared?.takeIf { it.first == book }?.let { return it.second }
         val visible = games.mapTo(mutableSetOf()) { it.source }
         val links = book.teamLinks.filter { (a,b) -> a in teams && b in teams }
         val request = buildJsonObject {
@@ -146,13 +163,21 @@ class SeasonFacts private constructor(
                 for (team in teams.values) addJsonObject { put("id", team.id); put("name", team.name) }
             }
             put("games", rows)
-            put("query", Json.encodeToJsonElement(query))
             put("cups", Json.encodeToJsonElement(book.cups.map { it.copy(members = it.members.intersect(visible)) }))
             put("teamLinks", Json.encodeToJsonElement(links))
             put("playerLinks", Json.encodeToJsonElement(book.playerLinks.filter { it.team in teams }))
         }
-        return SeasonResult.evaluate(request)
+        return SeasonEngine().prepare(request.toString()).also { prepared = book to it }
     }
+
+    fun query(book: SeasonBook, query: SeasonQuery): SeasonResult {
+        require(query.team == null || query.team in teams) { "已无法查看这支球队" }
+        val answer = Json.parseToJsonElement(index(book).evaluate(Json.encodeToString(query))).jsonObject
+        require(answer.getValue("ok").jsonPrimitive.boolean) { answer.seasonText("error") ?: "统计资料待核对" }
+        return SeasonResult(answer.getValue("result").jsonObject, query)
+    }
+
+    fun dateLabel(row: JsonObject): String? = byID[row.seasonText("id")]?.game?.let(MatchDates::label)
 
     /** Resolve only the exact versions selected by KMP. Never mutate Room game instances. */
     fun selectedGames(view: SeasonResult, book: SeasonBook, player: JsonObject? = null): List<Game> {
@@ -165,14 +190,41 @@ class SeasonFacts private constructor(
             val home = book.team(game.home.id) == teamID
             val side = if (home) game.home else game.away
             require(book.team(side.id) == teamID)
-            val playerIDs = side.players.associate { it.id to book.player(teamID, it.id) }
-            val normalized = side.copy(id = teamID, players = side.players.map { it.copy(id = playerIDs.getValue(it.id)) })
-            game.copy(
+            val aliases = side.players.mapNotNull { member ->
+                val mapped = book.player(teamID, member.id)
+                if (mapped != member.id) member.id to mapped else null
+            }.toMap()
+            if (aliases.isEmpty() && teamID == side.id) {
+                return@map if (game.id == saved.source && game.ourTeamID == teamID) game
+                else game.copy(id = saved.source, ourTeamID = teamID)
+            }
+            fun mapped(id: String) = aliases[id] ?: id
+            val normalized = side.copy(id = teamID, players = side.players.map {
+                if (it.id in aliases) it.copy(id = mapped(it.id)) else it
+            }.distinctBy { it.id })
+            val linked = game.copy(
                 id = saved.source, ourTeamID = teamID, home = if (home) normalized else game.home,
-                away = if (home) game.away else normalized,
+                away = if (home) game.away else normalized
+            )
+            if (aliases.isEmpty()) return@map linked
+            linked.copy(
+                homeOrder = game.homeOrder?.map(::mapped), awayOrder = game.awayOrder?.map(::mapped),
+                homePositions = game.homePositions?.mapValues { mapped(it.value) },
+                awayPositions = game.awayPositions?.mapValues { mapped(it.value) },
+                exitedPlayers = game.exitedPlayers.mapTo(mutableSetOf(), ::mapped),
+                batting = game.batting.mapKeys { mapped(it.key) }.toMutableMap(),
+                pitching = game.pitching.mapKeys { mapped(it.key) }.toMutableMap(),
+                fielding = game.fielding.mapKeys { mapped(it.key) }.toMutableMap(),
                 entries = game.entries.map { entry ->
-                    val alias = playerIDs[entry.batterID]
-                    if (alias != null) entry.copy(batterID = alias) else entry
+                    entry.copy(batterID = entry.batterID?.let(::mapped), decisions = entry.decisions.map { decision ->
+                        val credit = when (val defense = decision.runnerDefense) {
+                            is RunnerDefenseCredit.CaughtStealing -> defense.copy(
+                                catcherID = mapped(defense.catcherID), receiverID = mapped(defense.receiverID))
+                            is RunnerDefenseCredit.PassedBall -> defense.copy(catcherID = mapped(defense.catcherID))
+                            else -> defense
+                        }
+                        decision.copy(runnerDefense = credit)
+                    })
                 }
             )
         }.also { require(it.map { g -> g.id }.toSet() == ids) }
@@ -182,6 +234,7 @@ class SeasonFacts private constructor(
         fun read(rosters: List<Team>, local: List<Game>, state: TeamDirectoryState = TeamDirectoryState(),
                  writerGameIDs: Set<String> = emptySet()): SeasonFacts {
             val teams = linkedMapOf<String,Team>()
+            LocalMatchSource.statisticsTeams(rosters, local).forEach { teams[it.id] = it }
             rosters.filter { it.source == "local" }.forEach { teams[it.id] = it }
             val saved = mutableListOf<Saved>()
             var unavailable = 0

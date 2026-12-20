@@ -339,18 +339,19 @@ internal object ReportExport {
         return directory.resolve("BaseballMaster-$label.pdf").toFile()
     }
     fun team(context: Context, team: Team, year: Int, mode: GameMode?, summary: SeasonStatistics,
-        isFiltered: Boolean = false, sourceNote: String? = null): File {
-        val file = file(context, "球队年度报告-$year")
+        isFiltered: Boolean = false, sourceNote: String? = null, range: String? = null): File {
+        val file = file(context, if (range == null) "球队年度报告-$year" else "球队统计报告")
+        val period = if (range == null) "年度" else "所选范围"
         val scope = ReportStatisticsProjection.scope(summary.games)
-        Writer("ANNUAL REPORT / 球队年度报告", team.name,
-            subtitle = "$year · ${if (isFiltered) "所选比赛统计" else if (sourceNote == null) "完整球队年度数据" else "球队年度统计"} · ${summary.games.size} 场已结束比赛").use { w ->
+        Writer(if (range == null) "ANNUAL REPORT / 球队年度报告" else "TEAM REPORT / 球队统计报告", team.name,
+            subtitle = "${range ?: year} · ${if (isFiltered) "所选比赛统计" else if (sourceNote == null) "完整球队年度数据" else "球队年度统计"} · ${summary.games.size} 场已结束比赛").use { w ->
             sourceNote?.let { w.line("共享球队 · $it", 9f, muted = true) }
             if (summary.incomplete > 0) w.line("统计范围包含过程或责任待确认的比赛，统计可能不完整。", bold = true)
             w.metrics(listOf("比赛" to "${summary.games.size}", "胜 / 负 / 平" to "${summary.wins} / ${summary.losses} / ${summary.ties}",
                 "得分" to "${summary.runs}", "失分" to "${summary.runsAllowed}",
                 "打率 AVG" to number(if (summary.batting.atBats > 0) summary.batting.average else null),
                 "防御率 ERA" to eraText(summary.pitching)))
-            w.line("范围：本球队、本年度${if (isFiltered) "所选" else "全部"}已结束比赛与全部球员；不受页面搜索和排序影响。观赛、练习、未来安排及进行中比赛不计入。历史参赛球员仍保留贡献；旧版独立个人记录不计入球队汇总。", 9f, muted = true)
+            w.line("按所选球队和比赛当地日期汇总已结束的比赛，包含已保存的观赛记录。练习和未结束比赛不计入。球员搜索和排序不影响报告，历史参赛球员保留贡献。", 9f, muted = true)
             mode?.let { w.line("比赛模式：${it.title}", 9f, muted = true) }
             if (summary.pending > 0) w.line("数据待复核：当前范围内有 ${summary.pending} 条待确认记录，数据可能在复核后变化。", bold = true)
             w.table("比赛结果 · GAME LOG", listOf("日期", "对手", "主客", "结果", "比分（本队:对手）", "H", "E"), summary.games.map { g ->
@@ -361,10 +362,10 @@ internal object ReportExport {
             }, listOf(1.8f, 4f, 1f, 1f, 2.8f, 1f, 1f))
             val players = summary.players.sortedWith(compareByDescending<SeasonPlayerStatistics> { it.batting.plateAppearances }.thenBy { it.player.number.toIntOrNull() ?: 0 }.thenBy { it.player.name }.thenBy { it.player.id })
             w.pageBreak()
-            tables(w, players, summary.games.size, scope.coachPitchOnly, titlePrefix = "年度打击", categories = setOf("batting"))
+            tables(w, players, summary.games.size, scope.coachPitchOnly, titlePrefix = "${period}打击", categories = setOf("batting"))
             w.pageBreak()
-            tables(w, players, summary.games.size, scope.coachPitchOnly, titlePrefix = "年度投手", categories = setOf("pitching"))
-            tables(w, players, summary.games.size, scope.coachPitchOnly, titlePrefix = "年度守备", categories = setOf("fielding"))
+            tables(w, players, summary.games.size, scope.coachPitchOnly, titlePrefix = "${period}投手", categories = setOf("pitching"))
+            tables(w, players, summary.games.size, scope.coachPitchOnly, titlePrefix = "${period}守备", categories = setOf("fielding"))
             legend(w); w.save(file)
         }
         return file
@@ -372,12 +373,12 @@ internal object ReportExport {
     private fun eraText(p: PitchingLine) = if (p.outsRecorded > 0) String.format(Locale.US, "%.2f", p.earnedRuns * 21.0 / p.outsRecorded) else "-"
     private fun innings(p: PitchingLine) = "${p.outsRecorded / 3}.${p.outsRecorded % 3}"
     fun player(context: Context, team: Team, year: Int, row: SeasonPlayerStatistics, games: List<Game> = emptyList(),
-        eligibleGameCount: Int = row.games, sourceNote: String? = null): File {
-        val file = file(context, "球员个人报告-$year")
+        eligibleGameCount: Int = row.games, sourceNote: String? = null, range: String? = null): File {
+        val file = file(context, if (range == null) "球员个人报告-$year" else "球员个人报告")
         val scope = ReportStatisticsProjection.scope(games)
         val p = row.player
         Writer("PLAYER REPORT / 球员个人报告", p.name,
-            subtitle = "${p.englishName} · ${playerNumbers(p)} · ${team.name} · $year\n范围：已选 ${row.games} / $eligibleGameCount 场比赛").use { w ->
+            subtitle = "${p.englishName} · ${playerNumbers(p)} · ${team.name} · ${range ?: year}\n范围：已选 ${row.games} / $eligibleGameCount 场比赛").use { w ->
             sourceNote?.let { w.line("共享球队 · $it", 9f, muted = true) }
             if (scope.incompleteGames > 0) w.line("统计范围包含过程或责任待确认的比赛，统计可能不完整。", bold = true)
             w.metrics(listOf("已选比赛" to "${row.games}", "打率 AVG" to number(if (row.batting.atBats > 0) row.batting.average else null),

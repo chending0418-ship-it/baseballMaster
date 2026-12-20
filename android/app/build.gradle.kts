@@ -64,7 +64,7 @@ android {
     if (providers.gradleProperty("statisticsC").orNull == "enabled") {
         val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
         val fixtures = tasks.register<Sync>("prepareSeasonFixtures") {
-            from(shared.resolve("contracts/statistics-c")) { include("season.json", "legacy.json") }
+            from(shared.resolve("contracts/statistics-c")) { include("legacy.json") }
             from(shared.resolve("contracts/scoring-ab")) { include("pilot.json") }
             into(layout.buildDirectory.dir("seasonFixtures"))
         }
@@ -77,6 +77,12 @@ android {
     } else {
         sourceSets.getByName("main").kotlin.directories.add("src/classicStatistics/kotlin")
     }
+    val statsSample = tasks.register<Sync>("prepareStatisticsSample") {
+        from(rootProject.file("../contracts/statistics-c")) { include("season.json") }
+        into(layout.buildDirectory.dir("statisticsSample"))
+    }
+    tasks.matching { it.name.endsWith("AndroidTestAssets") }.configureEach { dependsOn(statsSample) }
+    sourceSets.getByName("androidTest").assets.directories.add(layout.buildDirectory.dir("statisticsSample").get().asFile.absolutePath)
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../contracts/fixtures/android-parity/backup"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../contracts/fixtures/android-parity/team-archive"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("../BaseballMaster/Assets.xcassets/AppIcon.appiconset"))

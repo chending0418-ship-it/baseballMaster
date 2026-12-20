@@ -205,8 +205,8 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
         AnalysisSource.single(game, sharing.session.snapshot().postgameTarget(game))
     }
 
-    internal fun openSeasonAnalysis(team: Team, year: Int, statistics: SeasonStatistics, filtered: Boolean) =
-        prepareAnalysis { AnalysisSource.season(team, year, statistics, filtered) }
+    internal fun openSeasonAnalysis(team: Team, year: Int, statistics: SeasonStatistics, filtered: Boolean, range: String? = null) =
+        prepareAnalysis { AnalysisSource.season(team, year, statistics, filtered, range) }
 
     private fun prepareAnalysis(build: () -> AnalysisSource) {
         if (analysisPreparation == null) {

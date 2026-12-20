@@ -37,10 +37,47 @@ val liveScoringSources = tasks.register<Sync>("liveScoringSources") {
 }
 kotlin.sourceSets.named("main") { kotlin.srcDir(liveScoringSources) }
 
+// Compile the production statistics API directly from KMP. An isolated
+// namespace keeps optional reference JARs independent in parity builds.
+val seasonSources = tasks.register<Sync>("seasonSources") {
+    val shared = rootProject.file("../shared/scoring-engine/src")
+    val pkg = "kotlin/cc/baseballmaster/scoring"
+    from(shared.resolve("commonMain/$pkg")) {
+        include("Season*.kt", "ScoringInput.kt")
+        var expectDeclaration = false
+        filter { line: String ->
+            if (line.startsWith("internal expect class VenueCalendar")) expectDeclaration = true
+            if (expectDeclaration) {
+                if (line == "}") expectDeclaration = false
+                null
+            } else line
+        }
+    }
+    from(shared.resolve("jvmMain/$pkg")) {
+        include("VenueCalendar.kt")
+        filter { line: String -> line.replace("actual ", "") }
+    }
+    filter { line: String ->
+        if (line == "package cc.baseballmaster.scoring") "package cc.baseballmaster.scoring.live.statistics" else line
+    }
+    into(layout.buildDirectory.dir("generated/liveStatistics"))
+}
+kotlin.sourceSets.named("main") {
+    kotlin.srcDir(seasonSources)
+    kotlin.srcDir("src/statisticsC/kotlin")
+}
+
+kotlin.sourceSets.named("test") { kotlin.srcDir("src/statisticsCTest/kotlin") }
+tasks.test {
+    val fixtures = rootProject.file("../contracts/statistics-c")
+    inputs.dir(fixtures)
+    systemProperty("statisticsC.fixtures", fixtures.absolutePath)
+}
+
 if (providers.gradleProperty("seasonPlay").orNull == "enabled") {
     val shared = rootProject.file(providers.environmentVariable("BM_KMP_ROOT").getOrElse(".."))
     dependencies { testImplementation(files(shared.resolve("output/kmp-season-play/libs/scoring-engine-jvm.jar"))) }
-    kotlin.sourceSets.named("test") { kotlin.srcDirs("src/statisticsC/kotlin", "src/seasonPlayTest/kotlin") }
+    kotlin.sourceSets.named("test") { kotlin.srcDir("src/seasonPlayTest/kotlin") }
     tasks.test {
         val fixtures = shared.resolve("contracts/statistics-c")
         inputs.dir(fixtures)
@@ -69,8 +106,6 @@ if (providers.gradleProperty("statisticsC").orNull == "enabled") {
     val jar = shared.resolve("output/kmp-c/libs/scoring-engine-jvm.jar")
     check(jar.isFile) { "Run scripts/kmp/build.sh stats-jvm in $shared first" }
     dependencies { implementation(files(jar)) }
-    kotlin.sourceSets.named("main") { kotlin.srcDir("src/statisticsC/kotlin") }
-    kotlin.sourceSets.named("test") { kotlin.srcDir("src/statisticsCTest/kotlin") }
     tasks.test {
         val cases = shared.resolve("contracts/statistics-c")
         inputs.dir(cases)
