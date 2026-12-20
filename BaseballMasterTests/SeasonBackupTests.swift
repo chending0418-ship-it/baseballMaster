@@ -14,6 +14,38 @@ final class SeasonBackupTests: XCTestCase {
         return dir.appendingPathComponent("BaseballMaster.sqlite")
     }
 
+    func testRestartWithoutSeasonBookLeavesOfficialRecordAndNoSidecar() throws {
+        let url = path()
+        let original = GameStore(persistenceURL: url)
+        let team = try XCTUnwrap(original.currentTeam)
+        original.startNewGame(opponent: original.opponentTeams[0], isHome: false, innings: 6,
+                              lineup: Array(team.players.prefix(9)))
+        original.recordPitch(.ball)
+        original.finishGame()
+        let completed = try XCTUnwrap(original.activeStoredGame)
+        XCTAssertNil(try original.persistenceStore.storedSeasonBook())
+        try original.persistenceStore.close()
+
+        let reopened = GameStore(persistenceURL: url)
+        defer { try? reopened.persistenceStore.close() }
+        var query = SeasonQuery(team: team.id.uuidString.lowercased())
+        query.chooseYear(completed.yearID)
+        let book = try reopened.loadSeasonBook()
+        XCTAssertEqual(book, SeasonBook())
+        let scope = try SeasonScope(snapshot: SeasonSnapshot(reopened), book: book, query: query)
+        XCTAssertEqual(scope.summary.games.map(\.id), [completed.id])
+        XCTAssertTrue(scope.catalog.cups.isEmpty)
+        XCTAssertNil(try reopened.persistenceStore.storedSeasonBook())
+        let practice = GameStore(persistenceURL: nil)
+        defer { try? practice.persistenceStore.close() }
+        practice.resetPracticeInning()
+        practice.recordPitch(.ball)
+        practice.finishGame()
+        XCTAssertNil(practice.activeStoredGame)
+        XCTAssertTrue(practice.officialStatisticsGames.isEmpty)
+        XCTAssertEqual(reopened.games, [completed])
+    }
+
     private func sample() throws -> LocalBackup {
         let store = GameStore(persistenceURL: nil)
         defer { try? store.persistenceStore.close() }

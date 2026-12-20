@@ -60,7 +60,7 @@ struct BaseballMasterApp: App {
         if AppLaunchArguments.values.contains("--season-c-preview"),
            let sample = ProcessInfo.processInfo.environment["BM_SEASON_FIXTURE"] {
             try! SeasonCFixture.load(initialStore, data: Data(sample.utf8))
-            if !FileManager.default.fileExists(atPath: SeasonBook.file.path) {
+            if !SeasonCFixture.book.cups.isEmpty, !FileManager.default.fileExists(atPath: SeasonBook.file.path) {
                 try! SeasonCFixture.book.persist(to: SeasonBook.file)
             }
         }

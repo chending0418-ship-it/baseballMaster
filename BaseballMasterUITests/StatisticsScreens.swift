@@ -317,3 +317,55 @@ import XCTest
         app.terminate()
     }
 }
+
+/// Separate disposable store. No tournament sidecar or seeded membership is created.
+@MainActor final class NoCupStatisticsScreens: XCTestCase {
+    func testFreshAndPublishedHistoryWithoutCups() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]?.hasPrefix("BM-NoCup-") == true)
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let tab = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'chart.bar.fill' OR label == '统计'")).firstMatch
+        guard tab.waitForExistence(timeout: 15) else { return XCTFail(app.debugDescription) }
+        tab.tap()
+        let empty = app.staticTexts["还没有球队"].firstMatch
+        let fresh = empty.waitForExistence(timeout: 4) || app.buttons["stats-team-picker"].exists ||
+            app.descendants(matching: .any)["stats-no-teams"].exists
+        func shot(_ name: String) {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+        shot("new-install")
+        XCTAssertTrue(fresh)
+        app.terminate()
+
+        let fixture = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "season", withExtension: "json"))
+        typealias Row = [String: Any]
+        var input = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? Row)
+        let list = try XCTUnwrap(input["games"] as? [Row])
+        var published = list[0]
+        published["access"] = "confirmed"
+        published["id"] = "archive"
+        published["away"] = "F"
+        published["players"] = (published["players"] as? [Row])?.map { player -> Row in
+            var row = player
+            if player["team"] as? String == "A" { row["team"] = "F" }
+            return row
+        }
+        input["games"] = [list[0], list[1], published]
+        input["cups"] = []
+        app.launchEnvironment["BM_SEASON_FIXTURE"] = String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
+        app.launchArguments += ["--season-c-preview"]
+        app.launch()
+        let ready = app.buttons["stats-team-picker"].waitForExistence(timeout: 10)
+        shot("history-without-cups")
+        guard ready else { return XCTFail("Local game plus its published copy blocked statistics") }
+        app.buttons["stats-season-picker"].tap()
+        app.buttons["2026 年"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'stats-team-record' AND label BEGINSWITH '2 场比赛'")).firstMatch.waitForExistence(timeout: 5))
+        shot("two-games")
+    }
+}

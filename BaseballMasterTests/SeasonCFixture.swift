@@ -95,7 +95,8 @@ import CryptoKit
                     writerEpoch: 0, writerDeviceID: uuid("writer"), responsibleMemberID: uuid("member"), updatedAt: 0,
                     deleted: false, digest: "", accessMode: .closed, accessVersion: 0, viewCode: "", liveEnabled: false,
                     liveCode: nil, liveExpiresAt: nil, canWrite: false, writerActive: false, canManageAccess: false,
-                    handoff: nil, payload: item, title: nil, status: nil))
+                    handoff: nil, payload: item, title: nil, status: nil,
+                    historySourceID: game.id == game.source ? nil : uuid(game.source)))
             } else { games.append(item) }
         }
         store.games = games

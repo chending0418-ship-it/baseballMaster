@@ -163,7 +163,7 @@ extension PitchRulingUITests {
         let device = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
         try XCTSkipUnless(device.hasPrefix("BM-LiveDesk-"), "Run scripts/validation/kmp-apple-live.py on a fresh simulator")
         let arguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
-                         "-appAppearance", "light", "--verify-live-scoring"]
+                         "-appAppearance", device.hasPrefix("BM-LiveDesk-dark-") ? "dark" : "light", "--verify-live-scoring"]
         app.launchArguments = arguments + ["--v30-match-fixture", "--v30-match-unstarted"]
         app.launch()
         let game = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "continue-game-")).firstMatch

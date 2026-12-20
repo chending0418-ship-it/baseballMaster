@@ -97,13 +97,14 @@ struct SeasonRequest: Codable {
     var games: [SeasonGame] { didSet { index = nil } }
     var teamLinks: [String: String]? { didSet { index = nil } }
     var playerLinks: [SeasonPlayerLink]? { didSet { index = nil } }
+    var isolateSourceConflicts: Bool? { didSet { index = nil } }
     var query: SeasonQuery
 
     // Only changes to the filter are safe to reuse. The projected records and
     // permissions belong to one visible snapshot, never to a global singleton.
     private(set) var index: PreparedSeason?
     enum CodingKeys: String, CodingKey {
-        case version, teams, cups, games, teamLinks, playerLinks, query
+        case version, teams, cups, games, teamLinks, playerLinks, isolateSourceConflicts, query
     }
 
     func prepared() throws -> Self {
@@ -177,6 +178,7 @@ struct SeasonResult: Decodable, Equatable {
     let matches: [SeasonMatch]
     let selectedIds, ids: [String]
     let excluded: [Exclusion]
+    let conflictingSources: Int?
     let wins, losses, ties, runs, allowed, pending, incomplete: Int
     let totals: SeasonFigures
     let players: [SeasonFigures]

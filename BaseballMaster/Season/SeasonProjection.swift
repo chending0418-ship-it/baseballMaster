@@ -66,7 +66,8 @@ struct SeasonSnapshot: Equatable {
         let cups = book.cups.map { SeasonCup(id: $0.id, name: $0.name, members: $0.members.filter(sources.contains)) }
         let links = book.teamLinks.filter { visible.contains($0.key) && visible.contains($0.value) }
         let people = book.playerLinks.filter { visible.contains($0.team) }
-        return SeasonRequest(teams: directory, cups: cups, games: facts, teamLinks: links, playerLinks: people, query: query)
+        return SeasonRequest(teams: directory, cups: cups, games: facts, teamLinks: links, playerLinks: people,
+                             isolateSourceConflicts: true, query: query)
     }
 }
 

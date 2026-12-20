@@ -53,6 +53,10 @@ struct StatsOverviewView: View {
                         next.mode = mode == .standard ? "baseball" : mode?.rawValue
                         save(scope.book, next)
                     }))
+                    if let count = scope.result.conflictingSources, count > 0 {
+                        Text("比赛库中有 \(count) 场的本机与共享记录不一致，暂未计入。其他比赛照常统计。")
+                            .font(.footnote).foregroundStyle(BMTheme.secondaryText)
+                    }
                     teamSummary(summary)
                     if !summary.games.isEmpty {
                         let filtered = !scope.annual || selectedGameIDs != nil || modeFilter != nil
