@@ -715,9 +715,10 @@ internal class Session(
     }
 
     private fun pitch(action: PitchAction, thrown: Boolean) {
+        val coach = g.rules.mode == GameMode.coachPitch
         val result = LiveScoring.pitch(
             LivePitch.valueOf(action.name), g.balls, g.strikes, g.appearancePitches, thrown,
-            if (g.rules.mode == GameMode.coachPitch) g.rules.coachPitchLimit else 0,
+            if (coach) g.rules.coachPitchLimit else 0,
             g.rules.mode == GameMode.slowPitch, g.rules.oneExtraFoul, g.extraFoulUsed,
         )
         g.totalPitches += result.pitchDelta
@@ -728,7 +729,9 @@ internal class Session(
         }
         title = "${g.batter.name} · ${action.title}"
         notation = result.pitchNotation
-        g.balls = result.balls
+        // Coach-pitch journals can contain a manually entered count. In this
+        // format only an explicit correction or a new batter resets that count.
+        if (!coach) g.balls = result.balls
         g.strikes = result.strikes
         g.extraFoulUsed = result.extraFoul
         when (result.finish) {
