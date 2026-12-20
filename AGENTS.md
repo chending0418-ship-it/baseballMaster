@@ -7,7 +7,7 @@
 - iOS／服务入口保持 `apps/baseball-scorekeeper/`，Android 保持 `apps/baseball-scorekeeper-android/`；分别在所属工作树修改。隔离的迁移评审 worktree 只承担本次跨目录整理。
 - 新任务从最新 `main` 建立分支；平台、服务及契约改动通过 PR 合回共同 `main`。可使用 `codex/ios/`、`codex/android/`、`codex/services/`、`codex/contracts/`、`codex/repo/` 前缀。只有用户明确授权才合并，不直接推 main、不强推、不改写历史。
 - 本阶段 iOS 工程、Swift／Kotlin 业务源码、包名、版本与签名保持原状；服务仍由 iOS／服务入口维护 `live/` 和 `collaboration/`，不移动、不部署。
-- `contracts/fixtures/` 保存既有合成样例及原 manifest。Swift／Kotlin 实现分别维护，不宣称已有共用原生核心，也不把迁移或样例测试当作完整互导验收。
+- `contracts/fixtures/` 保存既有合成样例及原 manifest。跨平台记分判定和统计口径先改 [KMP 共用源码与回归用例](shared/scoring-engine/README.md#change-scoring)，再核对 iOS 和 Android 正式路径。两端分别维护适配、原生交互、存储、权限、文件兼容和未迁移的历史重放。不要编辑生成代码或在两端复制新规则。样例测试不替代实际互导验收。
 - 功能、验证与交付变化后同步所属版本计划和平台 CURRENT。发布状态以用户确认或实际回执为准，实施、打包、分发、服务部署、上传、审核与上架分别记录。
 - 每个工作树的产物保留在其真实 `output/`；归档、签名、私有原件及测试证据继续被忽略。可编辑源稿纳入 Git，不建立旧路径软链接或目录替身，不覆盖其他聊天的改动。
 - 旧 CURRENT 的新增状态必须按平台／服务内容分流到新入口；归位清单中的快照路径不能作为更新目标。合入旧 PR 前用 `verify-docs-contracts.py --archive-tree <候选树>` 核对 94 份受保护归档；恢复原有业务工作后用 `--layout-only` 检查，步骤见 `docs/maintenance/2026-11-05-stage1-adoption.md`。

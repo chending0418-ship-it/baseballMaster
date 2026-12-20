@@ -3,6 +3,7 @@
 当前状态分别只维护在 [iOS CURRENT](../ios/docs/CURRENT.md)与 [Android CURRENT](../android/docs/CURRENT.md)，两份入口可以同时存在于同一个 `main`。
 
 - [iOS 文档](../ios/docs/README.md)、[Android 文档](../android/docs/README.md)：平台计划、发布与验收。
+- [修改记分的入口与复验](../shared/scoring-engine/README.md#change-scoring)、[现场记分](../contracts/season-play/live-desk.md)、[正式统计](../contracts/statistics-c/live.md)、[赛会与身份交接](../contracts/statistics-c/handoff.md)。
 - [契约与样例](../contracts/README.md)：共享规则、互导及协议验证依据。
 - [共用设计](design/)、[共享需求](plans/)、[研究](research/)、[维护记录](maintenance/)。
 - 服务实现与运维资料继续跟随 [live](../live/README.md)、[collaboration](../collaboration/PROTOCOL.md)。

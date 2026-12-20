@@ -2,6 +2,7 @@
 
 同一 Git 仓库维护 iOS、Android、文字直播与球队服务，共用 `main`，各平台独立开发和发布。
 
+- **改记分先看 [KMP 共用规则与两端接入](shared/scoring-engine/README.md#change-scoring)**。逐球判定、得分和统计口径先在共用层改，Swift 与 Android 适配并验证。纯界面、存储和权限问题按平台处理。
 - [iOS 当前状态](ios/docs/CURRENT.md)与[平台文档](ios/docs/README.md)。Xcode 工程仍在根目录 `BaseballMaster.xcodeproj`。
 - [Android 当前状态](android/docs/CURRENT.md)与[平台文档](android/docs/README.md)。Android Studio 打开 `android/`。
 - [共享契约与对照样例](contracts/README.md)、[共享文档](docs/README.md)。

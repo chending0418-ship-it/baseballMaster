@@ -1,10 +1,51 @@
 # KMP 共用记分库
 
+<a id="change-scoring"></a>
+
+## 日常改记分从这里开始
+
+**规则和统计口径先改 KMP，再对接两端。** 先写清一次操作的起始局面、操作、预期结果和撤销后的状态。沿正式入口找到实际负责判断的函数，补一个能复现差异的测试，修改共用规则，再用 iPhone、iPad 和 Android 的原有界面复验。涉及布局或恢复时加测折叠屏开合。
+
+| 需求 | 首先检查 | 两端要验证什么 |
+| --- | --- | --- |
+| 坏球、好球、强迫进垒、第三出局得分、打点和再见分 | [LiveScoring](src/commonMain/kotlin/cc/baseballmaster/scoring/rules/LiveScoring.kt) 及 [rules](src/commonMain/kotlin/cc/baseballmaster/scoring/rules/) 下对应判定 | [Swift 适配](../../BaseballMaster/LiveScoring.swift)传入相同事件和跑者顺序，Android 的 [MatchEngine](../../android/core/src/main/kotlin/cc/baseballmaster/core/MatchEngine.kt) 使用共用归算。核对预览、提交、撤销和重放。 |
+| 哪些场次计入战绩、球员归属、日期或赛会筛选 | [SeasonEngine](src/commonMain/kotlin/cc/baseballmaster/scoring/SeasonEngine.kt)、[SeasonIndex](src/commonMain/kotlin/cc/baseballmaster/scoring/SeasonIndex.kt)、[SeasonMetrics](src/commonMain/kotlin/cc/baseballmaster/scoring/SeasonMetrics.kt) | 先核对可见比赛和身份映射，再比对场次集合、统计、球员详情和导出。来源、权限和关联变化后刷新索引。 |
+| 控件布局、焦点、点击反馈、页面导航 | 原 SwiftUI 或 Compose 页面 | 沿用已有结果。仅界面变化可以直接改相应平台。 |
+| 旧档解码、事务、备份合并、共享角色、直播 | 对应平台的适配和持久化、[交接契约](../../contracts/statistics-c/handoff.md)与服务协议 | 保留旧数据，验证导入、续记、退出重开和反向回传。涉及规则时先抽出纯判定，再由平台负责写入。 |
+
+例如，调整满垒第四坏球，先在 [共用规则测试](src/commonTest/kotlin/cc/baseballmaster/scoring/rules/) 固定三名跑者和三坏球。核对保送得分、三个垒位、下一棒和投球数。随后两端各记这一球、撤销、恢复、重开，再把同场文件交给另一端。若 KMP 返回正确而界面错位，只修对应适配或显示。
+
+### 避免修改无效的副本
+
+- 两个工作树各有一份 Git 检出。共用改动只写一遍，提交并同步同一版本后再编译两端。核对 `git rev-parse HEAD:shared/scoring-engine` 和未提交差异。不要手改 `output/`、Gradle 生成的源文件、JAR 或框架。
+- 正式 Apple 工程通过静态 ScoringKit 调用共用判定，Swift 仍负责原生事件编排和部分旧档重放。Android 由 [core 构建配置](../../android/core/build.gradle.kts)选择共用源码。增加文件或接口时要核对两端的源集、映射和产物。实验宿主中通过的规则还要确认正式调用点。
+- 新旧数据走不同路径时，用同一组输入复现。把可共用的判定放入共用层，并保留有依据的旧版本兼容逻辑。不得靠逐端改期望值消除差异。
+
+### 常用验证
+
+在各自工作树的 Git 根执行。先跑对应规则的 [JVM 和 Kotlin/Native 测试](../../contracts/season-play/live-desk.md)，再检查正式构建。下列 `--exchange` 需要本机既有合成档案，缺少时应记录跳过范围。
+
+```sh
+# iOS / 服务工作树
+scripts/kmp/build.sh season-play
+scripts/kmp/run-native-tests.sh season-play
+python3 -B scripts/validation/kmp-live-regression.py --exchange
+python3 -B scripts/validation/kmp-apple-live.py
+
+# Android 工作树
+scripts/android/verify-live-scoring.sh --exchange
+python3 -B scripts/android/verify-live-statistics.py --device both
+```
+
+统计变动另按[正式统计复验](../../contracts/statistics-c/live.md)核对两端及折叠屏。改变历史重放或索引时，用相同数据、设备和构建配置比较修改前后的耗时。更新两端当版计划和 CURRENT，标明实际通过、跳过与待验范围。
+
+## 模块与构建
+
 `ScoringProbe` 保留 [A＋B 的四场跨年杯与满垒第四坏球试算](../../contracts/scoring-ab/README.md)。`SeasonEngine` 提供 [C 阶段的球队与赛会统计](../../contracts/statistics-c/README.md)。KMP 也为独立测试宿主提供逐球判定、阵容、责任、历史和整场恢复。平台负责访问控制、写入、来源核验、本机关系、页面与文件。正式记分使用 [LiveScoring](src/commonMain/kotlin/cc/baseballmaster/scoring/rules/LiveScoring.kt)。普通构建不含独立练习台和试用文件写入器。
 
 - `commonMain` 是共享规则源集。整场模式额外从 `src/seasonPlayMain` 引入场次记录、路由和历史接口。JVM 和 Kotlin/Native 共用规则。测试期望仅由 `embedPilot` 送进 `commonTest`。Android App 和 Apple App 的正式目标均不包含测试夹具。
 - 项目使用现有 Gradle 9.6.0 Wrapper 独立构建，KMP 插件 2.5.0、序列化 JSON 1.9.0。语言和 API 级别固定 2.2，使旧版 Android Kotlin 2.2.10 直接读取 JVM 17 产物。2.5.0 编译器已提示 2.2 将淘汰。后续升级先验证消费方，不启用跳过元数据检查的选项。
-- Apple Silicon 上产出静态 ScoringKit，含 iosArm64 和 iosSimulatorArm64 两个切片。Swift 只接收字符串和结构化结果。设备构建用 generic iOS、不签名。Android 的 `-PscoringProbe=enabled` 与 `-PstatisticsC=enabled` 分别用于 A＋B 和 C，使用独立输出目录。应用标识与发布签名没有改动。
+- Apple Silicon 上产出静态 ScoringKit，含 iosArm64 和 iosSimulatorArm64 两个切片。Swift 只接收字符串和结构化结果。独立测试使用未签名的 generic iOS 设备目标，正常归档沿用 Xcode 签名流程。Android 的 `-PscoringProbe=enabled` 与 `-PstatisticsC=enabled` 分别用于 A＋B 和 C，使用独立输出目录。正式发行按各端 CURRENT 选择构建和签名。
 - 初次构建会获取工具与依赖。默认使用 Android Studio JBR，或提供 JAVA_HOME。默认 Gradle 和 Native 缓存位于本工作树 output/cache 下。若预装了对应版本的 Kotlin/Native，可通过 KOTLIN_NATIVE_HOME 指定目录。日常记分开发无须手动准备实验 JAR 或运行整场测试。
 
 ## 正式统计与赛会管理
