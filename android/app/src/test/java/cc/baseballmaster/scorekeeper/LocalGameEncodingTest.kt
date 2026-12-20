@@ -13,13 +13,15 @@ class LocalGameEncodingTest {
         return MatchEngine.undo(game)
     }
 
-    @Test fun oldReaderAndRepositoryRecoverBothEncodingsIncludingRedoAndModeDependentDefaults() {
+    @Test fun savedRowsAreByteIdenticalWithRedoAndModeDependentDefaults() {
         for (mode in GameMode.entries) {
             val game = game(mode)
             val full = GameJson.encodeToString(game)
-            val compact = GameRepository.localGameJson.encodeToString(game)
-            assertTrue(compact.length < full.length)
-            for (json in listOf(full, compact)) {
+            val rows = LocalGameRows()
+            val saved = rows.encode(game)
+            assertEquals(full, saved)
+            assertEquals(game, rows.read(saved))
+            for (json in listOf(full, saved)) {
                 assertEquals(full, GameJson.encodeToString(GameJson.decodeFromString<Game>(json)))
                 val row = GameEntity(game.id, json, game.revision, game.updatedAt, 4)
                 val read = GameRepository.decode(row)
@@ -36,7 +38,7 @@ class LocalGameEncodingTest {
         val a = game(GameMode.standard)
         val b = game(GameMode.slowPitch).copy(id = "second")
         val old = DeviceGame(a.id, GameJson.encodeToString(a), a.revision, a.updatedAt, 4)
-        val current = DeviceGame(b.id, GameRepository.localGameJson.encodeToString(b), b.revision, b.updatedAt, 4)
+        val current = DeviceGame(b.id, LocalGameRows().encode(b), b.revision, b.updatedAt, 4)
         val snapshot = DeviceSnapshot(null, emptyList(), listOf(old, current), emptyList(), emptyList())
         val restored = AndroidDeviceBackup.decode(AndroidDeviceBackup.encode(snapshot))
         assertEquals(snapshot, restored)

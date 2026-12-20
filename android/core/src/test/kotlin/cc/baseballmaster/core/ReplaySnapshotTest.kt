@@ -97,4 +97,43 @@ class ReplaySnapshotTest {
             addedAwayPlayers = listOf(addition))).canSave)
         assertEquals(3, g.entries.size)
     }
+
+    @Test fun reuseRequiresExactCheckpointAndReturnsIndependentSnapshots() {
+        val seed = game().also {
+            it.home.players[0].jerseyNumbers = listOf("1", "11")
+            it.pitching["home-1"] = PitchingLine(pitches = 3)
+            it.pitcherInnings["home-1"] = setOf(1, 2)
+        }
+        val start = GameJson.encodeToString(seed)
+        val one = ReplayStart.read(start)
+        one.home.players[0].name = "修改"
+        (one.home.players[0].jerseyNumbers as MutableList)[0] = "10"
+        (one.homeOrder as MutableList)[0] = "err"
+        (one.homePositions as MutableMap)[1] = "err"
+        one.pitching.getValue("home-1").pitches = 8
+        one.pitcherInnings.clear()
+        val two = ReplayStart.read(start)
+        assertEquals(seed, two)
+        assertNotSame(one.home.players[0], two.home.players[0])
+        seed.home.players[0].name = "更正1"
+        val changed = GameJson.encodeToString(seed)
+        assertEquals(start.length, changed.length)
+        assertEquals(seed, ReplayStart.read(changed))
+        assertEquals(two, ReplayStart.read(start))
+        assertThrows(IllegalArgumentException::class.java) { ReplayStart.read(start.dropLast(1)) }
+    }
+
+    @Test fun editsWithUnchangedMatchAndRevisionUseTheNewStartingRoster() {
+        var g = game()
+        repeat(6) { g = MatchEngine.apply(g, Command("pitch", pitch = PitchAction.foul)) }
+        val first = History.draft(g)
+        val a = History.preview(g, first).game!!
+        val other = first.checkpoint.replace("球员1", "新名1")
+        assertNotEquals(first.checkpoint, other)
+        assertEquals(first.checkpoint.length, other.length)
+        val b = History.preview(g, first.copy(checkpoint = other)).game!!
+        assertEquals("新名1", b.entries.first().participants.single { it.position == 1 }.name)
+        assertEquals("球员1", a.entries.first().participants.single { it.position == 1 }.name)
+        assertEquals(a, History.preview(g, first).game)
+    }
 }
