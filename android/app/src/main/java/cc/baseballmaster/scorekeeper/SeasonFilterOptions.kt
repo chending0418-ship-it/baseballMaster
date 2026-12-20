@@ -45,10 +45,13 @@ internal fun SeasonOption(label: String, value: String, tag: String, items: Map<
 
 @Composable
 internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonResult, back: () -> Unit,
-    originalControls: Boolean = false, apply: (SeasonQuery) -> Unit) {
+    originalControls: Boolean = false, allGames: Boolean = false, apply: (SeasonQuery) -> Unit) {
+    // A statistics filter starts with the full range. Adding to a tournament
+    // always starts with an explicit empty selection to prevent accidental moves.
+    fun initial() = if (allGames) SeasonQuery(selected = emptySet()) else SeasonQuery(team = view.query.team)
     var draft by rememberSaveable(stateSaver = Saver<SeasonQuery, String>(
         save = { Json.encodeToString(it) }, restore = { Json.decodeFromString(it) }
-    )) { mutableStateOf(view.query) }
+    )) { mutableStateOf(if (allGames) initial() else view.query) }
     var period by rememberSaveable { mutableStateOf(when {
         draft.from == null -> "all"
         draft.from == draft.to -> "day"
@@ -79,16 +82,19 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
     val available = remember(result) { result?.selected.orEmpty().toSet() }
     val selected = draft.selected?.intersect(available) ?: available
     val count = result?.ids.orEmpty().count { it in selected }
-    ProductPage("筛选比赛", onBack = back, backLabel = "取消", backTag = "season-cancel",
-        headerTrailing = { TextButton({ draft = SeasonQuery(team = view.query.team); period = "all" },
+    ProductPage(if (allGames) "全部比赛" else "筛选比赛", onBack = back, backLabel = "取消", backTag = "season-cancel",
+        headerTrailing = { TextButton({ draft = initial(); period = "all" },
             Modifier.testTag("season-reset")) { Text("重置") } },
-        actionLabel = "应用筛选  ·  计入 $count 场", actionTag = if (originalControls) "stats-save-filter" else "season-apply",
-        actionEnabled = result != null, onAction = { apply(draft) }) {
-        SeasonHeading(view.label, "按比赛当地日期")
+        actionLabel = if (allGames) "加入赛会  ·  已选 ${selected.size} 场" else "应用筛选  ·  计入 $count 场",
+        actionTag = if (allGames) "all-games-add" else if (originalControls) "stats-save-filter" else "season-apply",
+        actionEnabled = result != null && (!allGames || selected.isNotEmpty()),
+        onAction = { apply(if (allGames) draft.copy(selected = selected) else draft) }) {
+        SeasonHeading(if (allGames) "勾选比赛加入赛会" else view.label, "按比赛当地日期")
         CardBlock {
             SeasonOption("赛会", cups[draft.cup.orEmpty()].orEmpty(), "season-cup-select", cups) {
                 if (it != draft.cup.orEmpty()) {
-                    draft = draft.forCup(it.ifBlank { null })
+                    val next = draft.forCup(it.ifBlank { null })
+                    draft = if (allGames) next.copy(selected = emptySet()) else next
                     period = "all"
                 }
             }
@@ -97,7 +103,7 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
                 draft = draft.copy(mode = it.ifBlank { null })
             }
             if (book.cups.isNotEmpty() && (draft.selected != null || draft.mode != null || draft.from != null))
-                SeasonHint("切换赛会会选中整届比赛，并重置日期和模式。")
+                SeasonHint(if (allGames) "切换赛会将清空勾选，并重置日期和模式。" else "切换赛会会选中整届比赛，并重置日期和模式。")
         }
         StatisticsSegmented("period", choices, period) { new ->
             period = new
@@ -125,11 +131,11 @@ internal fun SeasonFilters(facts: SeasonFacts, book: SeasonBook, view: SeasonRes
         if (result != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("已选 ${selected.size} / ${result.matches.size} 场", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                TextButton({ draft = draft.copy(selected = null) }, Modifier.testTag("season-all")) { Text("全选") }
+                TextButton({ draft = draft.copy(selected = if (allGames) available else null) }, Modifier.testTag("season-all")) { Text("全选") }
                 TextButton({ draft = draft.copy(selected = emptySet()) }, Modifier.testTag("season-none")) { Text("清空") }
             }
             val hidden = draft.selected.orEmpty().size - selected.size
-            if (hidden > 0) SeasonHint("另有 $hidden 场手选比赛不在当前范围内，已保留选择。")
+            if (hidden > 0) SeasonHint(if (allGames) "范围外的 $hidden 场不加入赛会。" else "另有 $hidden 场手选比赛不在当前范围内，已保留选择。")
             CardBlock {
                 if (result.matches.isEmpty()) SeasonHint("没有符合条件的比赛，可点右上角「重置」查看全部。")
                 for ((index, row) in result.matches.withIndex()) {

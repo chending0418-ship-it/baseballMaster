@@ -1177,6 +1177,7 @@ private fun ProductBottomNavigation(selected: Int, onSelected: (Int) -> Unit) {
 
 @Composable
 private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame: () -> Unit, rules: () -> Unit) {
+    var allGames by rememberSaveable { mutableStateOf(false) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(model, lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -1300,7 +1301,12 @@ private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame
         }
         else items(ongoing, key = { "match-${it.id}" }) { HomeGameRow(it, model) }
         item(key = "recent-header") {
-            Box(Modifier.padding(top = UiSpacing.rowGap)) { SectionTitle("最近比赛", "按比赛日期排序") }
+            Row(Modifier.fillMaxWidth().padding(top = UiSpacing.rowGap),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(UiSpacing.rowGap)) {
+                Box(Modifier.weight(1f)) { SectionTitle("最近比赛", "按比赛日期排序") }
+                TextButton({ allGames = true }, Modifier.testTag("home-all-games"),
+                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text("全部比赛") }
+            }
         }
         if (completed.isEmpty()) item(key = "completed-empty") {
             EmptyCard("还没有已完成的比赛", Icons.Outlined.DateRange)
@@ -1308,6 +1314,7 @@ private fun HomeScreen(model: ScorekeeperViewModel, addTeam: () -> Unit, newGame
         else items(completed, key = { "match-${it.id}" }) { HomeGameRow(it, model) }
     }
     if (viewedSchedule != null) RemoteTeamScheduleScreen(viewedSchedule, model) { managedScheduleKey = null }
+    if (allGames) AllSeasonGames(model) { allGames = false }
 }
 
 @Composable
