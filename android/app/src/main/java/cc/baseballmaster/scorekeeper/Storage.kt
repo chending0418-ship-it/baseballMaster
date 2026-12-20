@@ -633,13 +633,18 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
         return game
     }
 
-    suspend fun createPreparedGame(prepared: Game): Game = createPreparedGameTransaction(prepared, false)
+    suspend fun createPreparedGame(prepared: Game, cupID: String? = null): Game =
+        createPreparedGameTransaction(prepared, false, cupID = cupID)
 
-    suspend fun createSharedRosterGame(prepared: Game): Game = createPreparedGameTransaction(prepared, true)
+    suspend fun createSharedRosterGame(prepared: Game, cupID: String? = null): Game =
+        createPreparedGameTransaction(prepared, true, cupID = cupID)
 
-    suspend fun createObservationGame(prepared: Game): Game = createPreparedGameTransaction(prepared, false, observation = true)
+    suspend fun createObservationGame(prepared: Game, cupID: String? = null): Game =
+        createPreparedGameTransaction(prepared, false, observation = true, cupID = cupID)
 
-    private suspend fun createPreparedGameTransaction(prepared: Game, sharedSnapshot: Boolean, observation: Boolean = false): Game = db.withTransaction {
+    private suspend fun createPreparedGameTransaction(
+        prepared: Game, sharedSnapshot: Boolean, observation: Boolean = false, cupID: String? = null,
+    ): Game = db.withTransaction {
         require(prepared.appleSourceID == null) { "带来源标记的比赛必须通过来源导入事务保存" }
         val g = GameJson.decodeFromString<Game>(GameJson.encodeToString(prepared))
         g.validate()
@@ -695,6 +700,14 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
             .insertGame(
                 GameEntity(g.id, GameJson.encodeToString(g), 0, System.currentTimeMillis(), if(g.scheduledSetupPending) 5 else 4)
             )
+        // The selected personal cup and the new game commit together. Never recreate
+        // a deleted group or overwrite another change made during lineup review.
+        if (cupID != null) {
+            require(!g.practice && g.publishedScheduleTeamID == null)
+            val book = db.readSeasonBook()
+            val cup = book.cups.singleOrNull { it.id == cupID } ?: error("个人赛会已变化，请返回重新选择。")
+            db.writeSeasonBook(book.save(cup.copy(members = cup.members + g.id)))
+        }
         beforeCommit()
         g
     }

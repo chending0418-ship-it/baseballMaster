@@ -23,7 +23,15 @@ private struct MainTabContent: View {
                 .tabItem { Label("球队", systemImage: "person.3.fill") }
                 .tag(1)
 
-            NavigationStack { StatsOverviewView() }
+            SeasonTournamentHome()
+                .tabItem { Label("赛会", systemImage: "trophy.fill") }
+                .tag(4)
+
+            NavigationStack {
+                StatsOverviewView(initialTeamID: selection.statisticsRoute?.team,
+                                  initialCupID: selection.statisticsRoute?.cup)
+            }
+                .id(selection.statisticsRoute?.id)
                 .tabItem { Label("统计", systemImage: "chart.bar.fill") }
                 .tag(2)
 

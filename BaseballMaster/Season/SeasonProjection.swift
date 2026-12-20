@@ -11,6 +11,7 @@ struct SeasonSnapshot: Equatable {
     }
 
     let games: [StoredGame]
+    private(set) var sharedCups: [SeasonCup]
     let directory: [SeasonClub]
     let rosters: [UUID: Team]
     let origins: [String: String]
@@ -21,6 +22,7 @@ struct SeasonSnapshot: Equatable {
         // Practice innings live only in store.game. Edits and revoked documents are
         // excluded by the same access gate as the legacy official statistics.
         let shared = store.teamSharing
+        sharedCups = store.sharedSeasonCups
         let coordinator = store.sharedMatches
         let verified = !shared.credentialExpired && !shared.state.requiresRecoveryReview
             && !coordinator.state.requiresRecoveryReview
@@ -57,6 +59,18 @@ struct SeasonSnapshot: Equatable {
         origins = roles
     }
 
+    // The first list of shared cups arrives asynchronously. It can only add
+    // menu choices to an ungrouped snapshot. Keep the current controls mounted
+    // during that evaluation, but never reuse data after a removal or access change.
+    func canKeepShowing(_ previous: Self) -> Bool {
+        if previous.sharedCups.isEmpty && !sharedCups.isEmpty {
+            var base = self
+            base.sharedCups = []
+            return base == previous
+        }
+        return self == previous
+    }
+
     func project(_ book: SeasonBook, query: SeasonQuery) -> SeasonRequest {
         let visible = Set(directory.map(\.id))
         let facts = games.map { game in
@@ -66,7 +80,8 @@ struct SeasonSnapshot: Equatable {
         let cups = book.cups.map { SeasonCup(id: $0.id, name: $0.name, members: $0.members.filter(sources.contains)) }
         let links = book.teamLinks.filter { visible.contains($0.key) && visible.contains($0.value) }
         let people = book.playerLinks.filter { visible.contains($0.team) }
-        return SeasonRequest(teams: directory, cups: cups, games: facts, teamLinks: links, playerLinks: people,
+        return SeasonRequest(teams: directory, cups: cups, sharedCups: sharedCups.isEmpty ? nil : sharedCups,
+                             games: facts, teamLinks: links, playerLinks: people,
                              isolateSourceConflicts: true, query: query)
     }
 }

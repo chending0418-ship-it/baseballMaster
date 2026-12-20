@@ -15,6 +15,7 @@ struct SeasonScope {
     let book: SeasonBook
     let input: SeasonRequest
     let catalog: SeasonResult
+    let teamCups: [SeasonCup]
     let result: SeasonResult
     let team: Team?
     let summary: TeamSeasonStatistics
@@ -48,6 +49,18 @@ struct SeasonScope {
             }
         }
         if scope.team == nil { scope.team = catalog.teams.first?.id }
+        if let previous, previous.input.index === request.index, previous.query.team == scope.team {
+            teamCups = previous.teamCups
+        } else {
+            let ids = Set(scope.team.flatMap { request.index?.cupIds(team: $0) } ?? [])
+            teamCups = catalog.cups.filter { ids.contains($0.id) }
+        }
+        // The team owns the statistical scope. Editing a group, revoking a
+        // source or switching clubs must not strand the view on an invalid pair.
+        if let cup = scope.cup, !teamCups.contains(where: { $0.id == cup }) {
+            scope.cup = nil
+            scope.selected = nil
+        }
         request.query = scope
         input = request
         scope.summaryOnly = true
@@ -76,15 +89,19 @@ struct SeasonHub<Content: View>: View {
     @State private var stale = false
     @State private var retry = 0
     let invalidate: () -> Void
+    let didSave: (SeasonBook, SeasonBook) -> Void
     let content: (SeasonScope, @escaping (SeasonBook, SeasonQuery) -> Void) -> Content
 
-    init(initialTeamID: UUID?, access: TeamSharingStore, invalidate: @escaping () -> Void,
+    init(initialTeamID: UUID?, initialCupID: String? = nil, access: TeamSharingStore, invalidate: @escaping () -> Void,
+         didSave: @escaping (SeasonBook, SeasonBook) -> Void = { _, _ in },
          @ViewBuilder content: @escaping (SeasonScope, @escaping (SeasonBook, SeasonQuery) -> Void) -> Content) {
         var initial = SeasonQuery(team: initialTeamID?.uuidString.lowercased())
-        initial.chooseYear(MatchYear.current)
+        if let initialCupID { initial.chooseCup(initialCupID) }
+        else { initial.chooseYear(MatchYear.current) }
         _query = State(initialValue: initial)
         self.access = access
         self.invalidate = invalidate
+        self.didSave = didSave
         self.content = content
     }
 
@@ -104,7 +121,7 @@ struct SeasonHub<Content: View>: View {
                     Text("请核对比赛来源或赛会关联。原比赛和逐球记录已保留。")
                     Button("重试") { retry += 1; load() }.buttonStyle(SecondaryButtonStyle())
                 }.padding()
-            } else if let output, output.snapshot == work.snapshot, output.book == work.book {
+            } else if let output, output.book == work.book, work.snapshot.canKeepShowing(output.snapshot) {
                 content(output) { next, filter in commit(next, filter, replacing: output) }
             } else {
                 ProgressView("正在统计比赛")
@@ -125,6 +142,7 @@ struct SeasonHub<Content: View>: View {
                     onCancel: { operation.cancel() })
                 guard !Task.isCancelled else { return }
                 output = value
+                if query != value.query { query = value.query }
                 failed = false
             } catch {
                 guard !Task.isCancelled else { return }
@@ -140,7 +158,8 @@ struct SeasonHub<Content: View>: View {
         do {
             let value = try store.loadSeasonBook()
             if book == nil, query.team == nil { query.team = store.currentTeam?.id.uuidString.lowercased() }
-            if let active = query.cup, !value.cups.contains(where: { $0.id == active }) { query.chooseCup(nil) }
+            if let active = query.cup, !value.cups.contains(where: { $0.id == active }),
+               !store.sharedSeasonCups.contains(where: { $0.id == active }) { query.chooseCup(nil) }
             book = value
             failed = false
         } catch { failed = true }
@@ -153,6 +172,7 @@ struct SeasonHub<Content: View>: View {
                 try store.saveSeasonBook(next, replacing: expected.book, snapshot: expected.snapshot)
                 book = next
                 revision &+= 1
+                didSave(expected.book, next)
             }
             query = filter
         } catch SeasonBook.Problem.stale {

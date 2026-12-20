@@ -183,7 +183,16 @@ struct SharedMatchFile: SharedMatchStorage {
         return SharedMatchCoordinator(store: store, service: try! TeamServiceClient(baseURL: configuration.baseURL, vault: configuration.vault),
             storage: SharedMatchFile(url: configuration.url.deletingLastPathComponent().appendingPathComponent(configuration.url.lastPathComponent + ".matches"), vault: configuration.vault))
     }
-    private func persist(_ next: SharedMatchLocalState) throws { try storage.save(next); state = next; store?.objectWillChange.send() }
+    private func persist(_ next: SharedMatchLocalState) throws {
+        try storage.save(next)
+        if state.requiresRecoveryReview != next.requiresRecoveryReview
+            || (state.recoveryEpoch != nil && state.recoveryEpoch != next.recoveryEpoch)
+            || (state.teamAccessEpochs ?? [:]).contains(where: { next.teamAccessEpochs?[$0.key] != $0.value }) {
+            store?.teamSharing.sharedCups.invalidate()
+        }
+        state = next
+        store?.objectWillChange.send()
+    }
     /// Old continuous-scorekeeping mutations are evidence to review, never upload consent.
     private func holdLegacyWrites() throws {
         let legacy = state.pending.filter {

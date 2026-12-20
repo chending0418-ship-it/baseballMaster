@@ -32,7 +32,7 @@ import java.io.File
 internal const val useReducedCorners = true
 
 @Composable
-internal fun StatisticsTab(model: ScorekeeperViewModel) {
+internal fun StatisticsTab(model: ScorekeeperViewModel, target: SeasonQuery? = null) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("statistics-c", Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", true)) }
@@ -42,7 +42,7 @@ internal fun StatisticsTab(model: ScorekeeperViewModel) {
     }
     if (!enabled) {
         TextButton({ switch(true) }, Modifier.testTag("season-enable")) { Text("启用跨赛季统计") }
-        StatisticsScreen(model)
+        StatisticsScreen(model, target = target)
         return
     }
 

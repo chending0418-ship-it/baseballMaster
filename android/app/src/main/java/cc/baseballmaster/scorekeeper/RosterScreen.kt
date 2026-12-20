@@ -30,6 +30,7 @@ internal fun RosterScreen(
     initialTeamID: String = "",
     quickAdd: (Boolean) -> Unit,
 ) {
+    var merging by rememberSaveable { mutableStateOf(false) }
     var showSharing by rememberSaveable { mutableStateOf(false) }
     var teamID by rememberSaveable(initialTeamID) { mutableStateOf(initialTeamID) }
     var filter by rememberSaveable { mutableStateOf(initialFilter) }
@@ -53,6 +54,10 @@ internal fun RosterScreen(
     }
     if (showTabHeader) ProductTabHeader("球队", trailing = addTeam)
     if (filter == "own") ProductActionRow("球队共享", "创建共享球队，或通过邀请加入", NavigationSymbols.roster, "open-team-sharing") { showSharing = true }
+    if (showTabHeader) {
+        ProductActionRow("合并统计", "关联同一球队或球员的多份记录", NavigationSymbols.statistics, "stats-links") { merging = true }
+        if (merging) TeamStatisticsLinks(model) { merging = false }
+    }
     val visibleTeams = model.rosters.filter {
         if (filter == "archived") it.archived
         else !it.archived && it.isOpponent == (filter == "opponent")

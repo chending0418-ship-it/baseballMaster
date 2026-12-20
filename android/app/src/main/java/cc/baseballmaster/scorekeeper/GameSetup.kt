@@ -49,7 +49,7 @@ internal fun NewGameDialog(
     manageScheduledRoster: (Team) -> Unit = { manageOpponents() },
     scheduleFeed: TeamScheduleFeed = TeamScheduleFeed(),
     publish: ((Game) -> Unit)? = null,
-    save: (Game) -> Unit,
+    save: (Game, String?) -> Unit,
 ) {
     var recordType by rememberSaveable { mutableStateOf(if(initialSchedule?.isObservation == true) "spectator" else "team") }
     var recordingMethod by rememberSaveable { mutableStateOf(initialSchedule?.rules?.recordingMethod ?: defaultRecordingMethod) }
@@ -98,6 +98,11 @@ internal fun NewGameDialog(
     val basicSchedule = scheduled && !configureScheduleNow
     var venue by rememberSaveable { mutableStateOf(initialSchedule?.scheduleVenue.orEmpty()) }
     val publishTarget = if (publish != null && scheduled && recordType == "team") scheduleFeed.teamFor(own?.id) else null
+    var selectedCup by rememberSaveable { mutableStateOf<String?>(null) }
+    val cups = if (initialSchedule == null) seasonValue(sharing.local.db) {
+        SeasonStore(sharing.local.db).load().cups
+    }?.getOrNull().orEmpty() else emptyList()
+    val personalCupID = selectedCup.takeIf { publishTarget == null && initialSchedule == null }
     var publishAfterLineup by rememberSaveable(publishTarget?.id) { mutableStateOf(false) }
     var date by rememberSaveable {
         mutableStateOf(formatMatchDate(System.currentTimeMillis() + 86_400_000, zoneID))
@@ -129,7 +134,7 @@ internal fun NewGameDialog(
         }
     if (prepared != null) {
         PregameLineupConfirmation(prepared, games, busy, { preparedJSON = "" }) {
-            if (publishAfterLineup && publishTarget != null && publish != null) publish(it) else save(it)
+            if (publishAfterLineup && publishTarget != null && publish != null) publish(it) else save(it, personalCupID)
         }
         return
     }
@@ -214,7 +219,7 @@ internal fun NewGameDialog(
             }
                 .onSuccess {
                     if (basicSchedule) {
-                        if (publishNow && publish != null) publish(it) else save(it)
+                        if (publishNow && publish != null) publish(it) else save(it, personalCupID)
                     } else preparedJSON = GameJson.encodeToString(it)
                     issue = null
                 }
@@ -437,6 +442,11 @@ internal fun NewGameDialog(
                     }
                 }
             }
+            if (initialSchedule == null && publishTarget == null && (cups.isNotEmpty() || personalCupID != null)) CardBlock {
+                val items = mapOf("" to "不加入") + cups.associate { it.id to it.name }
+                SeasonOption("个人赛会", items[personalCupID.orEmpty()] ?: "请重新选择", "setup-personal-cup",
+                    items, personalCupID.orEmpty()) { selectedCup = it.ifBlank { null } }
+            }
             if (!knownScheduledRosters) rulesSection()
             if (recordType == "team" && previous == null && !basicSchedule) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -640,7 +650,7 @@ internal fun PendingScheduleScreen(game: Game, model: ScorekeeperViewModel, quic
         dismiss = { configuring = false }, manageOpponents = { managingOpponent = true; managingTeamID = ""; managing = true },
         initialSchedule = game, games = model.games,
         manageScheduledRoster = { team -> managingOpponent = team.isOpponent; managingTeamID = team.id; managing = true },
-        save = { prepared -> model.configureScheduledGame(prepared, game.revision) { configuring = false } })
+        save = { prepared, _ -> model.configureScheduledGame(prepared, game.revision) { configuring = false } })
     else ProductPage(
         title = "比赛安排",
         busy = model.busy || model.scheduleSubmitting,

@@ -72,3 +72,35 @@ test('restoration does not extend deletion retention; expiry removes payload and
  const restored=new CollaborationStore({database:destination,now:()=>Date.now()+31*86400000});
  maintain(restored);assert.equal(restored.db.prepare('SELECT payload FROM shared_games WHERE id=?').get(a.completed.id).payload,'{}');restored.close();
 });
+
+test('team cup restore keeps active assignments and cannot revive cups deleted after the snapshot', async t => {
+  const a = await setup(t);
+  const save = body => a.s.cups.save(a.team, a.admin, body);
+  const create = (name, gameIDs) => op({ id: randomUUID(), name, gameIDs, expectedRevision: 0, deleted: false });
+  const remove = body => save({ ...body, operationID: randomUUID(), expectedRevision: 1, deleted: true, gameIDs: [] });
+  const retained = create('保留的赛会', [a.completed.id]);
+  const removed = create('删除的赛会', [a.ongoing.id]);
+  const baseline = save(retained);
+  save(removed);
+  const archive = join(a.folder, 'with-cups.sealed');
+  await createEncryptedBackup({ database: a.database, destination: archive, key: a.key });
+  remove(removed);
+  const later = create('快照后新增又删除的赛会', [a.ongoing.id]);
+  save(later);
+  remove(later);
+  const records = a.journal.records().filter(r => r.kind === 'cup');
+  assert.equal(records.length, 2);
+  for (const record of records) assert.deepEqual(Object.keys(record).sort(), ['id', 'kind', 'revision', 'teamID']);
+  const destination = join(a.folder, 'restored-cups.sqlite');
+  await restoreEncryptedBackup({ archive, destination, key: a.key, journalDirectory: a.journalDirectory });
+  const restored = new CollaborationStore({ database: destination });
+  try {
+    assert.deepEqual(restored.cups.list(a.team, a.admin), baseline);
+    for (const body of [removed, later]) {
+      assert.throws(() => restored.cups.save(a.team, a.admin, { ...body, operationID: randomUUID() }),
+        error => error.code === 'cup_changed');
+    }
+    assert.equal(restored.games.document(a.team, a.ongoing.id, a.admin).deleted, false);
+    assert.deepEqual(restored.db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally { restored.close(); }
+});

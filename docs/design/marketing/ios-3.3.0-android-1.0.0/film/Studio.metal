@@ -105,6 +105,42 @@ fragment half4 studioFragment(Vary i [[stage_in]], constant Params& b [[buffer(0
     float3 r=reflect(-v,n);
     float3 c=b.tint.rgb;
     if(material==0) return half4(half3(background(uv,b.frame.yz,t,b.motion.x)),1.h);
+    if(material==11) { // Gold in the stadium, with narrow softboxes and a green field reflection.
+        float3 d=r;
+        d.xz=rot(d.xz,.35*sin(t*1.85));
+        float az=atan2(d.x,d.z);
+        float key=pow(saturate(.5+.5*cos(az*4.+d.y*.8)),9.);
+        float rim=pow(saturate(.5+.5*cos(az*9.+d.y*1.3)),28.);
+        float floorLight=.62+.25*sin(d.y*9.)+.11*sin(d.y*27.);
+        float sheen=pow(1.-abs(dot(n,v)),2.);
+        float shine=key+rim*.71+1.2*line(d.y-.35,.057)+.72*line(d.y+.57,.11);
+        c=c*(.18+floorLight*.41+.24*d.y+shine*.87)+sheen*float3(.35,.31,.19);
+        c+=float3(.24,.34,.31)*smoothstep(.77,1.41,shine);
+        c+=.024*(noise(float2(uv.x*331.,uv.y*645.))-.5);
+        c*=b.motion.x;
+        return half4(half3(saturate(c)),1.h);
+    }
+    if(material==12) { // Aurora on a laminated score ticket.
+        float3 mark=tx.sample(tex,uv).rgb;
+        float spec=line(uv.x+.38*uv.y-b.motion.x,.24);
+        float h=pow(1.-abs(dot(n,v)),2.);
+        return half4(half3(mark+.13*spec+.17*h),1.h);
+    }
+    if(material==13) { // Elliptical pool of light with a spreading wave.
+        float rad=length(2.*uv-1.);
+        float amp=(exp(-rad*rad*6.)+b.motion.y*line(rad-b.motion.x,.012))*(1.-smoothstep(.83,.999,rad));
+        return half4(half3(c),half(saturate(amp*b.tint.a)));
+    }
+    if(material==14) { // Tapered ribbon segment and soft halo, oriented along u.
+        float y=abs(uv.y-.5)*2.;
+        return half4(half3(c),half((exp(-y*y*6.)*.33+.67*line(y,.12))*b.tint.a));
+    }
+    if(material==15) {
+        float3 sky=tx.sample(tex,uv).rgb;
+        float3 wash=mix(sky,sky*float3(.43,.54,.61)+float3(.012,.076,.089),b.motion.x);
+        wash*=1.-.36*smoothstep(.84,.999,uv.y);
+        return half4(half3(wash),1.h);
+    }
     if(material==1) { // brushed, polished rail
         float3 key=studio(r,t);
         float gloss=pow(1.-abs(dot(n,v)),3.);

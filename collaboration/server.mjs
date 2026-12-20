@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { can, ROLES } from './permissions.mjs';
 import { ScheduleScoring } from './schedule-scoring.mjs';
 import { TeamSchedules } from './schedules.mjs';
+import { TeamCups } from './cups.mjs';
 import { GameService } from './games.mjs';
 import { TeamBroadcasts } from './broadcasts.mjs';
 import { TeamSecurity } from './security.mjs';
@@ -103,6 +104,7 @@ export class CollaborationStore {
     this.schedules = new TeamSchedules(this, requireValue);
     this.scheduleScoring = new ScheduleScoring(this, requireValue);
     this.games = new GameService(this, requireValue);
+    this.cups = new TeamCups(this, requireValue, uuid, label);
     installPostgameReports(this.db);
     this.security = new TeamSecurity(this, requireValue);
     this.roster = new RosterService(this, requireValue);
@@ -385,7 +387,7 @@ export function createCollaborationServer(options = {}) {
       }
       if(path===BASE+'/capabilities' && req.method==='GET') return reply(200,{protocol:PROTOCOL,matchFormat:2,minimumAppVersion:'3.0',
         capabilities:['schedule-scoring','team-schedules','bulkRosterImport','batted-ball-observation','writer-format-guard','team-roles','match-revisions','writer-handoff','historical-access','device-pairing','management-recovery','roster-years','history-import','player-links','conflict-review','team-lifecycle','portable-archive','credential-rotation','recovery-review',
-          'postgame-reports', ...(gameAnalysis.available ? ['game-analysis'] : [])]});
+          'postgame-reports', 'team-cups', ...(gameAnalysis.available ? ['game-analysis'] : [])]});
       requireValue(store.db.prepare("SELECT value FROM metadata WHERE key='restoreQuarantine'").get()?.value !== '1',503,'recovery_review','服务正在核对恢复资料，请稍后重试；本机记录会保留。');
       const now = store.now();
       // Only a configured local reverse proxy may supply the client address.
@@ -467,6 +469,12 @@ export function createCollaborationServer(options = {}) {
       if(path===BASE+'/devices/credential-prepare' && req.method==='POST') return reply(200,store.credentials.prepare(deviceID,body));
       if(path===BASE+'/dissolved-teams' && req.method==='GET') return reply(200,store.lifecycle.list(deviceID));
       if (path === BASE + '/team-schedules' && req.method === 'GET') return reply(200,store.schedules.list(deviceID));
+      const cups = /^\/api\/v3\/teams\/([a-f0-9-]+)\/cups$/i.exec(path);
+      if (cups && uuid(cups[1])) {
+        const team = cups[1].toLowerCase();
+        if (req.method === 'GET') return reply(200, store.cups.list(team, deviceID));
+        if (req.method === 'POST') return reply(200, store.cups.save(team, deviceID, body));
+      }
       const scoring = /^\/api\/v3\/teams\/([a-f0-9-]+)\/schedules\/([a-f0-9-]+)\/scoring(?:\/(assign|prepare|start|joinLineup|resumeLegacy|confirmLineup|confirmOpening|propose|reserve|frame|release|received|checkpoint))?$/i.exec(path);
       if (scoring && uuid(scoring[1]) && uuid(scoring[2])) {
         const [,team,source,action] = scoring;

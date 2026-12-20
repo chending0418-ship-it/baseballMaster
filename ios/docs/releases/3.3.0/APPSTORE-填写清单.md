@@ -2,13 +2,13 @@
 
 [打开 App Store Connect](https://appstoreconnect.apple.com/apps/6802063886/distribution/ios/version/inflight) · [中国区商店](https://apps.apple.com/cn/app/id6802063886)
 
-本机已归档 3.3.0（2），没有上传或提交审核。2026 年 12 月 20 日查到中国区公开版本为 3.1.5。沿用原应用，App ID 为 6802063886，Bundle ID 为 `com.jasonchen.baseballmaster`。若后台已有待处理版本或构建，以实际状态为准，先核对再操作。
+本机已归档 3.3.0（4），没有上传或提交审核。2026 年 12 月 20 日查到中国区公开版本为 3.1.5。沿用原应用，App ID 为 6802063886，Bundle ID 为 `com.jasonchen.baseballmaster`。若后台已有待处理版本或构建，以实际状态为准，先核对再操作。
 
 ## 1. 在 Xcode 中选择归档
 
-打开 Window → Organizer → Archives，选 2026 年 12 月 20 日的 BaseballMaster **3.3.0（2）**。核对[归档记录](Build2-归档与分发.md)后，通过 Distribute App → App Store Connect 上传。等待 Apple 处理完成，再在 3.3.0 的版本页选对应构建。若上传时 Xcode 调整了构建号，请核对上传回执。
+打开 Window → Organizer → Archives，选 2026 年 12 月 20 日的 BaseballMaster **3.3.0（4）**。核对[归档记录](Build4-归档与分发.md)后，通过 Distribute App → App Store Connect 上传。等待 Apple 处理完成，再在 3.3.0 的版本页选对应构建。若上传时 Xcode 调整了构建号，请核对上传回执。
 
-请跳过最初的 3.3.0（1）归档。该包可在特定历史数据下出现统计页报错，且练习结果可能打开正式比赛。用户自行上传修复版并提交审核。
+请跳过 3.3.0（1）至（3）归档。（4）包含历史比赛统计和练习结果修复，支持在下拉菜单中选择本队赛会，并说明何时使用「合并统计」。用户自行上传并提交审核。
 
 ## 2. 填写简体中文版本资料
 

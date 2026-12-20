@@ -11,7 +11,7 @@ func check(_ success:Bool,_ step:String,_ err:Error?=nil)throws{
 }
 extension Camera {
     func export()throws {
-        let video=folder.appendingPathComponent(config.versions ? "跨年杯-3D操作.mp4" : "跨年杯-小红书.mp4")
+        let video=folder.appendingPathComponent(config.movieTitle.map { $0 + ".mp4" } ?? (config.versions ? "跨年杯-3D操作.mp4" : "跨年杯-小红书.mp4"))
         let temp=folder.appendingPathComponent("work/encoding-\(UUID().uuidString).mp4")
         let writer=try AVAssetWriter(outputURL:temp,fileType:.mp4)
         writer.shouldOptimizeForNetworkUse=true

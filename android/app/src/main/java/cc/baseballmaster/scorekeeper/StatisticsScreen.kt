@@ -330,18 +330,24 @@ internal fun StatisticsScreen(
     localRosters: List<Team> = model.rosters,
     localGames: List<Game> = model.games,
     scopedSharedTeamID: String? = null,
+    target: SeasonQuery? = null,
 ) {
     val scoped = scopedSharedTeamID != null
     val localTeams = remember(localRosters, localGames, scoped) {
         if (scoped) emptyList() else LocalMatchSource.statisticsTeams(localRosters, localGames)
     }
-    var teamID by rememberSaveable { mutableStateOf<String?>(null) }
+    var teamID by rememberSaveable { mutableStateOf(target?.team) }
     var refreshCount by remember { mutableIntStateOf(0) }
     var shared by remember { mutableStateOf(SharedStatisticsResult()) }
     var syncing by remember { mutableStateOf(true) }
     val preferShared = !scoped && localTeams.isEmpty()
     val selectedSharedID = scopedSharedTeamID ?: teamID?.takeIf { it.startsWith("shared:") }?.removePrefix("shared:")
-    LaunchedEffect(sharing, selectedSharedID, preferShared, refreshCount) {
+    val changes by sharing.scheduleChanges.collectAsState()
+    androidx.lifecycle.compose.LifecycleResumeEffect(sharing) {
+        refreshCount++
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(sharing, selectedSharedID, preferShared, refreshCount, changes) {
         syncing = true
         if (scoped) shared = SharedStatisticsResult()
         try {
@@ -354,11 +360,13 @@ internal fun StatisticsScreen(
             syncing = false
         }
     }
-    val access = if (!scoped) rememberSeasonWorkspace(sharing, localGames, localRosters, shared, refreshCount) else null
+    val access = rememberSeasonWorkspace(sharing, localGames, localRosters, shared, refreshCount)
     val workspace = access?.getOrNull()
     val teams = if (scopedSharedTeamID != null) {
         // The dedicated shared-team view never falls back to local identities.
-        listOfNotNull(shared.team?.takeIf { !syncing && it.id == sharedStatisticsID(scopedSharedTeamID) })
+        listOfNotNull(shared.team?.takeIf { !syncing && it.id == sharedStatisticsID(scopedSharedTeamID) }?.let {
+            workspace?.facts?.teams?.get(workspace.book.team(it.id))
+        })
     } else workspace?.facts?.teams.orEmpty().values.filter { team ->
         val canonical = workspace?.book?.team(team.id)
         canonical == team.id || canonical !in workspace?.facts?.teams.orEmpty()
@@ -366,10 +374,9 @@ internal fun StatisticsScreen(
     LaunchedEffect(syncing, shared.memberships, scoped) {
         if (!scoped && !syncing && selectedSharedID != null && shared.memberships.none { it.id == selectedSharedID }) teamID = null
     }
-    var from by rememberSaveable { mutableStateOf<String?>("${Year.now().value}-01-01") }
-    var to by rememberSaveable { mutableStateOf<String?>("${Year.now().value}-12-31") }
-    var cupID by rememberSaveable { mutableStateOf<String?>(null) }
-    var page by rememberSaveable { mutableStateOf("") }
+    var from by rememberSaveable { mutableStateOf(if (target?.cup == null) "${Year.now().value}-01-01" else null) }
+    var to by rememberSaveable { mutableStateOf(if (target?.cup == null) "${Year.now().value}-12-31" else null) }
+    var cupID by rememberSaveable { mutableStateOf(target?.cup) }
     val overlays = rememberSaveableStateHolder()
     var scopeOwnerTeamID by rememberSaveable { mutableStateOf<String?>(null) }
     var modeKey by rememberSaveable { mutableStateOf("all") }
@@ -381,10 +388,9 @@ internal fun StatisticsScreen(
     var ascending by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<Set<String>?>(null) }
     var filterOpen by rememberSaveable { mutableStateOf(false) }
-    var filterDraft by rememberSaveable { mutableStateOf<Set<String>?>(null) }
     var playerID by rememberSaveable { mutableStateOf<String?>(null) }
-    if (!scoped && workspace == null) {
-        ProductTabHeader("统计")
+    if (workspace == null) {
+        if (!scoped) ProductTabHeader("统计")
         if (access == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else CardBlock {
             Text("无法读取统计或赛会资料，原记录已保留。")
@@ -409,29 +415,39 @@ internal fun StatisticsScreen(
         }
         return
     }
+    val published = cupID?.startsWith("team:") == true
+    if (published && (syncing || workspace.facts.publishedCups.none { it.id == cupID })) {
+        if (!scoped) ProductTabHeader("统计")
+        if (syncing) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else CardBlock {
+            Text("球队赛会已变更或暂时无法读取。")
+            Row {
+                TextButton({ refreshCount++ }) { Text("刷新") }
+                TextButton({ cupID = null; selected = null; playerID = null; filterOpen = false }) { Text("不限赛会") }
+            }
+        }
+        return
+    }
     val team = teams.firstOrNull { it.id == teamID }
-        ?: teams.firstOrNull { it.id == workspace?.book?.team(model.currentTeamID.orEmpty()) }
+        ?: teams.firstOrNull { it.id == workspace.book.team(model.currentTeamID.orEmpty()) }
         ?: teams.firstOrNull { it.id == model.currentTeamID } ?: teams.first()
     val sharedTeam = team.source == "shared"
     val matchingShared = shared.team?.id == team.id
-    val games = if (sharedTeam) shared.games.takeIf { matchingShared }.orEmpty() else localGames
     val sharedNote = if (!sharedTeam) null else when {
         syncing || !matchingShared -> "正在刷新共享球队统计。"
         shared.message != null -> shared.message
-        shared.unavailableCount > 0 -> "有 ${shared.unavailableCount} 场已结束比赛暂无法计入。"
+        shared.cupIssue != null -> shared.cupIssue
         else -> "按最近同步的已结束比赛汇总。"
     }
     // The Tab's SaveableStateHolder can restore these slots after the current
     // team has changed elsewhere. Save the owner, not only remember inputs, so
     // the first frame never applies another team's IDs or opens its old detail.
     val ownsScope = scopeOwnerTeamID == null || scopeOwnerTeamID == team.id
-    val teamSelection = if (ownsScope) selected else null
     SideEffect {
         if (scopeOwnerTeamID == null) scopeOwnerTeamID = team.id
         if (!ownsScope) {
             selected = null
             filterOpen = false
-            filterDraft = null
             playerID = null
             scopeOwnerTeamID = team.id
         }
@@ -439,9 +455,7 @@ internal fun StatisticsScreen(
     val mode = GameMode.entries.firstOrNull { it.name == modeKey }
     val category = StatsCategory.valueOf(categoryName)
     val metric = StatsMetric.valueOf(metricName)
-    val cup = workspace?.book?.cups?.firstOrNull { it.id == cupID }
-    val request = SeasonQuery(team.id, cup?.id, from, to, mode?.seasonCode, teamSelection)
-    val year = request.calendarYear ?: Year.now().value
+    val requested = SeasonQuery(team.id, cupID, from, to, mode?.seasonCode, if (ownsScope) selected else null)
     fun applyScope(next: SeasonQuery) {
         next.team?.let { if (it != team.id) teamID = it; scopeOwnerTeamID = it }
         cupID = next.cup
@@ -450,40 +464,34 @@ internal fun StatisticsScreen(
         selected = next.selected
         modeKey = GameMode.entries.firstOrNull { it.seasonCode == next.mode }?.name ?: "all"
         filterOpen = false
-        filterDraft = null
         playerID = null
-        page = ""
     }
-    val response = if (workspace == null) null else seasonValue(workspace.facts, workspace.book, request) {
-        val view = workspace.facts.overview(workspace.book, request)
-        view to workspace.facts.summary(view, workspace.book)
+    val response = seasonValue(workspace.facts, workspace.book, requested) {
+        val (view, choices) = workspace.facts.teamOverview(workspace.book, requested)
+        Triple(view, workspace.facts.summary(view, workspace.book), choices)
     }
-    val view = response?.getOrNull()?.first
-    val eligible = if (scoped) remember(team, games, year, mode) {
-        SeasonStatisticsCalculator.calculate(team, games, year, mode)
-    } else null
-    val eligibleIDs = remember(eligible, view) {
-        view?.matches?.mapTo(linkedSetOf()) { it.display("source") } ?: eligible?.games.orEmpty().map { it.id }.toSet()
-    }
-    val selectedValid = teamSelection?.intersect(eligibleIDs)
-    val summary = if (scoped) remember(eligible, selectedValid) {
-        if (selectedValid == null) requireNotNull(eligible) else SeasonStatisticsCalculator.calculate(team, games, year, mode, selectedValid)
-    } else response?.getOrNull()?.second
-    if (workspace != null && page == "links") {
-        ProductPage("身份关联", onBack = { page = "" }, busy = workspace.saving) {
-            SeasonLinks(workspace.facts, workspace.book, team.id, workspace.saving, workspace.save)
-        }
-    }
-    if (summary == null) {
-        ProductTabHeader("统计")
+    val answer = response?.getOrNull()
+    if (answer == null) {
+        if (!scoped) ProductTabHeader("统计")
         if (response == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         else CardBlock {
-            Text("当前统计资料存在冲突，请核对比赛来源和身份关联。")
-            TextButton({ page = "links" }) { Text("核对身份关联") }
+            Text("请在「球队」里的「合并统计」核对球队和球员记录。")
+            TextButton({ refreshCount++ }) { Text("重新读取") }
         }
         return
     }
-    val scopeLabel = view?.title?.takeIf { cup != null || request.calendarYear == null }
+    val (view, summary, choices) = answer
+    val request = view.query
+    val teamSelection = request.selected
+    val year = request.calendarYear ?: Year.now().value
+    if (request.cup != cupID) SideEffect {
+        cupID = request.cup
+        selected = null
+        playerID = null
+    }
+    val eligibleIDs = remember(view) { view.matches.mapTo(linkedSetOf()) { it.display("source") } }
+    val selectedValid = teamSelection?.intersect(eligibleIDs)
+    val scopeLabel = view.title.takeIf { request.cup != null || request.calendarYear == null }
     val export: @Composable () -> Unit = {
         if (!sharedTeam || matchingShared && !syncing) {
             ReportShareButton("导出 PDF", "export-team-season-pdf", iconOnly = true, previewTitle = if (scopeLabel == null) "球队年度报告" else "球队统计报告") { context ->
@@ -500,7 +508,7 @@ internal fun StatisticsScreen(
             export()
         }
     } else {
-        ProductTabHeader("统计", leading = { StatisticsHelp { page = "links" } }, trailing = export)
+        ProductTabHeader("统计", leading = { StatisticsHelp() }, trailing = export)
     }
     Surface(shape = if (useReducedCorners) ProductCorners.card else RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
@@ -514,39 +522,30 @@ internal fun StatisticsScreen(
                 else -> " · 本机"
             }) }
             val periodKey = request.calendarYear?.toString() ?: if (from == null && to == null) "all" else "dates"
-            val yearLabels = remember(games, year, from, to, scoped) {
+            val yearLabels = remember(workspace.facts, workspace.book, team.id, year, from, to) {
                 buildMap {
-                    if (!scoped) put("all", "全部时间")
-                    for (value in (SeasonStatisticsCalculator.years(games) + year).distinct().sortedDescending()) {
+                    put("all", "全部时间")
+                    for (value in (workspace.facts.years(team.id, workspace.book) + year + Year.now().value).distinct().sortedDescending()) {
                         put(value.toString(), "$value 年")
                     }
                     if (periodKey == "dates") put("dates", if (from == to) from.orEmpty() else "$from 至 $to")
                 }
             }
             if (!scoped) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    StatsPicker("球队", team.id, teamLabels, "stats-team-picker", Modifier.weight(1f)) {
-                        teamID = it
-                        applyScope(request.copy(team = it, selected = null))
-                    }
-                    TextButton({ overlays.removeState("cups"); page = "cups" }, Modifier.testTag("stats-open-cups")) { Text("赛会管理") }
+                StatsPicker("球队", team.id, teamLabels, "stats-team-picker") {
+                    if (it != team.id) applyScope(request.copy(team = it, selected = null))
                 }
                 HorizontalDivider()
             }
             StatsPicker("年度", periodKey, yearLabels, "stats-season-picker") { key ->
-                if (key != "dates") {
-                    from = key.toIntOrNull()?.let { "$it-01-01" }
-                    to = key.toIntOrNull()?.let { "$it-12-31" }
+                if (key != "dates" && key != periodKey) {
+                    val value = key.toIntOrNull()
+                    applyScope(request.forPeriod(value?.let { "$it-01-01" }, value?.let { "$it-12-31" }))
                 }
             }
-            if (cup != null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("赛会 · ${cup.name}", Modifier.weight(1f).testTag("stats-current-cup"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    TextButton({ applyScope(request.forCup(null)) }, Modifier.testTag("stats-clear-cup")) { Text("不限赛会") }
-                }
-            } else Text(if (scoped) "按比赛日期自动归入年度，无需创建或划分赛季。" else "按比赛当地日期统计，可在筛选比赛中选赛会或日期。",
-                modifier = Modifier.padding(vertical = 5.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (choices.isNotEmpty()) {
+                SeasonCupMenu(choices, request.cup, "stats-cup") { applyScope(request.forCup(it)) }
+            }
             if(team.source=="sharedSnapshot") Text("本机统计 · 未计入球队正式档案", Modifier.testTag("stats-shared-snapshot-note"), fontSize=12.sp)
             if (sharedTeam) {
                 Text(requireNotNull(sharedNote), Modifier.testTag("stats-shared-source-note"), fontSize = 12.sp)
@@ -555,27 +554,27 @@ internal fun StatisticsScreen(
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("stats-open-game-filter").clickable(role = Role.Button) {
                 overlays.removeState("filter")
-                filterDraft = selectedValid ?: eligibleIDs
                 filterOpen = true
             }, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Outlined.List, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Text("筛选比赛", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
-                Text("已选 ${selectedValid?.size ?: eligibleIDs.size} / ${eligibleIDs.size} 场", Modifier.testTag("stats-game-scope"),
+                Text("已选 ${view.selected.size} · 计入 ${view.ids.size}", Modifier.testTag("stats-game-scope"),
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (teamSelection != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (view.excluded.isNotEmpty()) {
+                SeasonHint("${view.excluded.size} 场未计入，点「筛选比赛」可查看原因。", Modifier.testTag("stats-excluded"))
+            }
+            if (teamSelection != null) {
                 TextButton({ selected = null }, Modifier.testTag("stats-reset-games")) { Text("恢复当前范围全选") }
-                if (!scoped && !selectedValid.isNullOrEmpty()) {
-                    TextButton({ overlays.removeState("destination"); page = "destination" },
-                        Modifier.testTag("stats-add-cup")) { Text("加入赛会") }
-                }
             }
         }
     }
     if (sharedTeam && !matchingShared) return
-    StatisticsSegmented("比赛模式", mapOf("all" to "全部模式", *GameMode.entries.map { it.name to it.title }.toTypedArray()), modeKey) { modeKey = it }
+    StatisticsSegmented("比赛模式", mapOf("all" to "全部模式", *GameMode.entries.map { it.name to it.title }.toTypedArray()), modeKey) { key ->
+        applyScope(request.forMode(GameMode.entries.firstOrNull { it.name == key }?.seasonCode))
+    }
     CardBlock {
-        if (view != null && view.conflictingSources > 0) {
+        if (view.conflictingSources > 0) {
             Text("比赛库中有 ${view.conflictingSources} 场的本机与共享记录不一致，暂未计入。其他比赛照常统计。",
                 style = MaterialTheme.typography.bodySmall)
         }
@@ -619,7 +618,7 @@ internal fun StatisticsScreen(
     }
     if (summary.games.isEmpty()) CardBlock {
         Text(if (eligibleIDs.isEmpty()) "当前范围没有比赛" else if (selectedValid?.isEmpty() == true) "当前未选择比赛" else "当前范围还没有已结束的比赛")
-        if (!scoped && eligibleIDs.isEmpty()) {
+        if (eligibleIDs.isEmpty()) {
             TextButton({ applyScope(SeasonQuery(team = team.id)) }, Modifier.testTag("stats-clear-scope")) { Text("查看全部时间") }
         } else if (selectedValid?.isEmpty() != true) Text("完成并保存比赛后会自动加入可选范围。", fontSize = 12.sp)
     }
@@ -671,52 +670,23 @@ internal fun StatisticsScreen(
             Text(when (category) { StatsCategory.BATTING -> "打率 ${rate(avg(row.batting))} · 安打 ${row.batting.hits} · TB ${row.batting.totalBases} · 打点 ${row.batting.runsBattedIn}"; StatsCategory.PITCHING -> "ERA ${pitchRate(era(row.pitching))} · ${innings(row.pitching)} 局 · 三振 ${row.pitching.strikeouts}"; StatsCategory.FIELDING -> "守备率 ${rate(fpct(row.fielding))} · 刺杀 ${row.fielding.putouts} · 助杀 ${row.fielding.assists}" })
         }
     }
-    if (workspace != null && view != null) {
-        if (page == "cups") overlays.SaveableStateProvider("cups") {
-            SeasonCups(workspace.facts, workspace.book, view, workspace.saving, workspace.save, { page = "" }, ::applyScope)
-        }
-        if (page == "destination" && ownsScope) overlays.SaveableStateProvider("destination") {
-            SeasonCupDestination(workspace.facts, workspace.book, selectedValid.orEmpty(), workspace.saving,
-                workspace.save, { page = "" }) { saved -> applyScope(request.forCup(saved.id)) }
-        }
-        if (ownsScope && filterOpen) overlays.SaveableStateProvider("filter") {
-            SeasonFilters(workspace.facts, workspace.book, view, { filterOpen = false; filterDraft = null }, originalControls = true, apply = ::applyScope)
-        }
-    } else if (ownsScope && filterOpen && eligible != null) {
-        val draft = filterDraft ?: selectedValid ?: eligibleIDs
-        FormPage("筛选比赛", false, true, "stats-save-filter", "完成", { filterOpen = false; filterDraft = null }, {
-            val validDraft = draft.intersect(eligibleIDs)
-            selected = if (validDraft == eligibleIDs) null else validDraft
-            filterOpen = false; filterDraft = null
-        }) {
-            Text("选择参与统计的比赛", fontWeight = FontWeight.Bold)
-            Row { TextButton({ filterDraft = eligibleIDs }) { Text("全选") }; TextButton({ filterDraft = emptySet() }) { Text("清除") } }
-            eligible.games.forEach { game ->
-                Row(Modifier.fillMaxWidth().clickable { filterDraft = if (game.id in draft) draft - game.id else draft + game.id }) {
-                    Checkbox(game.id in draft, { checked -> filterDraft = if (checked) draft + game.id else draft - game.id }, Modifier.testTag("stats-team-game-${game.id}"))
-                    Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                        Text("${game.away.name} vs ${game.home.name}")
-                        Text("${game.awayRuns} : ${game.homeRuns} · ${game.rules.mode.title}", fontSize = 12.sp)
-                        Text(MatchDates.label(game), Modifier.testTag("stats-team-game-date-${game.id}"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
+    if (ownsScope && filterOpen) overlays.SaveableStateProvider("filter") {
+        SeasonFilters(workspace.facts, workspace.book, view, { filterOpen = false },
+            originalControls = true, teamCups = choices, apply = ::applyScope)
     }
     val player = if (ownsScope) summary.players.firstOrNull { it.player.id == playerID } else null
     if (player != null) key(team.id, player.player.id) {
-        val allYears = if (workspace != null && scopeLabel == null) seasonValue(workspace.facts, workspace.book, team.id) {
+        val allYears = if (scopeLabel == null) seasonValue(workspace.facts, workspace.book, team.id) {
             val all = workspace.facts.overview(workspace.book, SeasonQuery(team = team.id))
             workspace.facts.selectedGames(all, workspace.book)
         } else null
         val detailGames = when {
-            workspace == null -> games
             scopeLabel != null -> summary.games
             else -> allYears?.getOrNull()
         }
         if (detailGames != null) PlayerStatisticsDetail(team, player, model, year, modeKey, categoryName,
             selectedValid ?: eligibleIDs, statisticsGames = detailGames, sourceNote = sharedNote, sharing = sharing,
-            scopeLabel = scopeLabel, season = workspace?.facts) { playerID = null }
+            scopeLabel = scopeLabel, season = workspace.facts) { playerID = null }
         else if (allYears?.isFailure == true) AlertDialog(onDismissRequest = { playerID = null },
             title = { Text("无法读取完整统计") }, text = { Text("请检查球员身份关联后重试。") },
             confirmButton = { TextButton({ playerID = null }) { Text("完成") } })
@@ -918,11 +888,10 @@ internal fun CatcherStatisticsNote() {
 }
 
 @Composable
-private fun StatisticsHelp(modifier: Modifier = Modifier, links: () -> Unit) {
+private fun StatisticsHelp(modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     IconButton({open=true},modifier) {Icon(Icons.Outlined.Info,contentDescription="统计口径",Modifier.size(20.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)}
     if(open) AlertDialog(onDismissRequest={open=false},title={Text("统计口径")},text={
         Text("按所选球队和比赛当地日期统计。已结束的观赛记录计入双方，练习和未结束的比赛不计入。\n\nERA 按 7 局计算。局数的小数位表示出局数，0.1 为 1 人出局。\n\n守备率 =（刺杀 + 助杀）÷ 守备机会；DP 为球员参与次数。\n\n“—”表示缺少计算该比率所需的记录。")
-    },confirmButton={TextButton({open=false}) {Text("完成")}},
-        dismissButton={TextButton({open=false;links()},Modifier.testTag("stats-links")) {Text("关联球队或球员")}})
+    },confirmButton={TextButton({open=false}) {Text("完成")}})
 }

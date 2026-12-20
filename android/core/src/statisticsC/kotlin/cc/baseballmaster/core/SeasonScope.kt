@@ -55,6 +55,9 @@ data class SeasonQuery(
     val detailPlayer: String? = null,
 ) {
     fun forCup(id: String?) = SeasonQuery(team = team, cup = id)
+    fun forPeriod(start: String?, end: String?) = if (start == from && end == to) this
+        else copy(from = start, to = end, selected = null)
+    fun forMode(value: String?) = if (value == mode) this else copy(mode = value, selected = null)
     val calendarYear: Int? get() = from?.take(4)?.toIntOrNull()?.takeIf {
         from == "$it-01-01" && to == "$it-12-31"
     }
@@ -70,6 +73,8 @@ class SeasonResult(val raw: JsonObject, val query: SeasonQuery) {
     val matches = raw.seasonRows("matches")
     val selected = raw.seasonIds("selectedIds")
     val ids = raw.seasonIds("ids")
+    val excluded = raw.seasonRows("excluded").associate { it.getValue("source").jsonPrimitive.content to
+        it.getValue("reason").jsonPrimitive.content }
     val counted = matches.associateBy { requireNotNull(it.seasonText("source")) }.let { index -> ids.map(index::getValue) }
     val players = raw.seasonRows("players")
     val totals = raw.seasonLine("totals")
@@ -107,10 +112,12 @@ class SeasonFacts private constructor(
     private val games: List<Saved>,
     private val rows: JsonArray,
     val unavailable: Int,
+    val publishedCups: List<SeasonCup>,
 ) {
     private data class Saved(val game: Game, val source: String, val archiveTeamID: String?)
     private val byID = games.asReversed().associateBy { it.game.id }
     private val bySource = games.asReversed().associateBy { it.source }
+    private val bySpelling = games.associate { it.source.seasonKey() to it.source }
 
     /** Only a confirmed remote source opens the secured archive. A local original
      * takes precedence, matching KMP's duplicate resolution. */
@@ -121,8 +128,27 @@ class SeasonFacts private constructor(
         return saved.archiveTeamID?.let { it to saved.game.id }
     }
 
+    fun confirmedSources(teamID: String): Map<String, String> =
+        games.filter { it.archiveTeamID == teamID }.associate { it.game.id to it.source }
+
+    fun years(team: String, book: SeasonBook): List<Int> =
+        games.asSequence().map { it.game }.filter { book.team(it.home.id) == team || book.team(it.away.id) == team }
+            .mapNotNull { MatchDates.localPlayedAt(if (it.isScheduled)
+                it.copy(playedAt = it.scheduledAt, startedAt = null, createdAt = 0) else it)?.year }
+            .distinct().sortedDescending().toList()
+
     fun overview(book: SeasonBook, query: SeasonQuery) =
         query(book, query.copy(summaryOnly = true, detailPlayer = null))
+
+    /** Keep explicit queries strict. Only the team screen repairs an obsolete saved selection. */
+    fun teamOverview(book: SeasonBook, query: SeasonQuery): Pair<SeasonResult, List<SeasonCup>> {
+        val ids = index(book).cupIds(requireNotNull(query.team)).toHashSet()
+        val current = if (query.cup != null && query.cup !in ids) query.copy(cup = null, selected = null) else query
+        return overview(book, current) to (book.cups + publishedCups).filter { it.id in ids }
+    }
+
+    fun participants(book: SeasonBook, cup: SeasonCup, preferred: String?) =
+        index(book).participants(cup.members.map { source -> bySpelling[source.seasonKey()] ?: source }, preferred)
 
     fun detail(view: SeasonResult, book: SeasonBook, player: String): SeasonResult {
         val full = query(book, view.query.copy(summaryOnly = false, detailPlayer = player))
@@ -167,7 +193,7 @@ class SeasonFacts private constructor(
 
     @Synchronized private fun index(book: SeasonBook): PreparedSeason {
         prepared?.takeIf { it.first == book }?.let { return it.second }
-        val visible = games.mapTo(mutableSetOf()) { it.source }
+        val visible = bySpelling
         val links = book.teamLinks.filter { (a,b) -> a in teams && b in teams }
         val request = buildJsonObject {
             put("version", 1)
@@ -176,7 +202,10 @@ class SeasonFacts private constructor(
                 for (team in teams.values) addJsonObject { put("id", team.id); put("name", team.name) }
             }
             put("games", rows)
-            put("cups", Json.encodeToJsonElement(book.cups.map { it.copy(members = it.members.intersect(visible)) }))
+            put("cups", Json.encodeToJsonElement(book.cups.map { cup ->
+                cup.copy(members = cup.members.mapNotNullTo(linkedSetOf()) { visible[it.seasonKey()] })
+            }))
+            if (publishedCups.isNotEmpty()) put("sharedCups", Json.encodeToJsonElement(publishedCups))
             put("teamLinks", Json.encodeToJsonElement(links))
             put("playerLinks", Json.encodeToJsonElement(book.playerLinks.filter { it.team in teams }))
         }
@@ -245,18 +274,22 @@ class SeasonFacts private constructor(
 
     companion object {
         fun read(rosters: List<Team>, local: List<Game>, state: TeamDirectoryState = TeamDirectoryState(),
-                 writerGameIDs: Set<String> = emptySet()): SeasonFacts {
+                 writerGameIDs: Set<String> = emptySet(), sharedCups: List<AuthorizedCups> = emptyList()): SeasonFacts {
             val teams = linkedMapOf<String,Team>()
             LocalMatchSource.statisticsTeams(rosters, local).forEach { teams[it.id] = it }
             rosters.filter { it.source == "local" }.forEach { teams[it.id] = it }
             val saved = mutableListOf<Saved>()
+            // Swift serializes UUIDs in upper case. The Android import uses canonical
+            // lower case. Keep the exact ID of a local original when its archive arrives.
+            val sourceIDs = mutableMapOf<String, String>()
             var unavailable = 0
             fun include(game: Game, source: String, archiveTeamID: String?) {
                 listOf(game.away, game.home).forEach { team ->
                     val listed = if (archiveTeamID != null && team.id != game.ourTeamID) team.copy(source = "sharedOpponent") else team
                     teams.putIfAbsent(team.id, listed)
                 }
-                saved += Saved(game, source, archiveTeamID)
+                val identity = sourceIDs.getOrPut(source.seasonKey()) { source }
+                saved += Saved(game, identity, archiveTeamID)
             }
             for (game in local) {
                 if (game.practice || game.id in writerGameIDs || game.publishedScheduleTeamID != null) continue
@@ -277,7 +310,7 @@ class SeasonFacts private constructor(
                     val doc = entry.document
                     val member = memberships[doc.teamID] ?: continue
                     if (entry.memberID != member.memberID || entry.accessEpoch != member.accessEpoch ||
-                        entry.recoveryEpoch != directory.recoveryEpoch || !doc.mayCountInStatistics) continue
+                        entry.recoveryEpoch != directory.recoveryEpoch || !doc.mayGroupInStatistics) continue
                     val game = projectSharedStatistics(listOf(doc), allTeams = true).games.singleOrNull()
                     if (game == null) { unavailable++; continue }
                     val receipt = state.finalArchiveReceipts.values.firstOrNull { it.document.id == doc.id &&
@@ -287,7 +320,18 @@ class SeasonFacts private constructor(
                     include(game, source, doc.teamID)
                 }
             }
-            return SeasonFacts(teams, saved, JsonArray(saved.map { it.row() }), unavailable)
+            // Match real authorized document IDs first. A local game with the same source
+            // must never suffice for a stale, unrelated, revoked or inaccessible group.
+            val byTeam = saved.filter { it.archiveTeamID != null }.groupBy { it.archiveTeamID }
+            val published = sharedCups.filter { it.validFor(state) }.distinctBy { it.list.teamID }.flatMap { snapshot ->
+                val teamID = snapshot.list.teamID
+                val sources = byTeam[teamID].orEmpty().associate { it.game.id to it.source }
+                snapshot.list.cups.mapNotNull { cup ->
+                    val members = cup.gameIDs.mapNotNullTo(linkedSetOf()) { sources[it] }
+                    if (members.isEmpty()) null else SeasonCup("team:$teamID:${cup.id}", "球队 · ${cup.name}", members)
+                }
+            }
+            return SeasonFacts(teams, saved, JsonArray(saved.map { it.row() }), unavailable, published)
         }
 
         private fun Saved.row() = buildJsonObject {

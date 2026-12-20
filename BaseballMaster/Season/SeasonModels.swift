@@ -19,19 +19,32 @@ struct SeasonQuery: Codable, Equatable {
     }
 
     mutating func chooseYear(_ year: String?) {
-        from = year.map { $0 + "-01-01" }
-        to = year.map { $0 + "-12-31" }
-        selected = nil
+        choosePeriod(year.map { $0 + "-01-01" }, year.map { $0 + "-12-31" })
+    }
+
+    // A statistics selection belongs to a single set of filters. Bulk grouping
+    // from All Games has no team and intentionally keeps its cross-date picks.
+    mutating func choosePeriod(_ start: String?, _ end: String?) {
+        if team != nil && (from != start || to != end) { selected = nil }
+        from = start
+        to = end
+    }
+
+    mutating func chooseMode(_ value: String?) {
+        if team != nil && mode != value { selected = nil }
+        mode = value
     }
 
     mutating func chooseCup(_ id: String?) {
         cup = id
         from = nil
         to = nil
+        mode = nil
         selected = nil
     }
 
     mutating func chooseTeam(_ id: String) {
+        guard team != id else { return }
         team = id
         selected = nil
     }
@@ -94,6 +107,7 @@ struct SeasonRequest: Codable {
     var version = 1 { didSet { index = nil } }
     var teams: [SeasonClub] { didSet { index = nil } }
     var cups: [SeasonCup] { didSet { index = nil } }
+    var sharedCups: [SeasonCup]? { didSet { index = nil } }
     var games: [SeasonGame] { didSet { index = nil } }
     var teamLinks: [String: String]? { didSet { index = nil } }
     var playerLinks: [SeasonPlayerLink]? { didSet { index = nil } }
@@ -104,7 +118,7 @@ struct SeasonRequest: Codable {
     // permissions belong to one visible snapshot, never to a global singleton.
     private(set) var index: PreparedSeason?
     enum CodingKeys: String, CodingKey {
-        case version, teams, cups, games, teamLinks, playerLinks, isolateSourceConflicts, query
+        case version, teams, cups, sharedCups, games, teamLinks, playerLinks, isolateSourceConflicts, query
     }
 
     func prepared() throws -> Self {
@@ -178,6 +192,12 @@ struct SeasonResult: Decodable, Equatable {
     let matches: [SeasonMatch]
     let selectedIds, ids: [String]
     let excluded: [Exclusion]
+    var exclusionSummary: String {
+        let reasons = Dictionary(grouping: excluded, by: \.reason)
+        return [("scheduled", "未开赛"), ("inProgress", "进行中"), ("missingScore", "缺少比分"), ("practice", "练习")]
+            .compactMap { key, title in reasons[key].map { "\($0.count) 场\(title)" } }
+            .joined(separator: "，")
+    }
     let conflictingSources: Int?
     let wins, losses, ties, runs, allowed, pending, incomplete: Int
     let totals: SeasonFigures

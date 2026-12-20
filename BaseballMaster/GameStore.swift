@@ -4,6 +4,19 @@ import Foundation
 @MainActor
 final class MainTabSelection: ObservableObject {
     @Published var index = 0
+    // Tab identifiers remain stable for existing deep links and restored state.
+    struct StatisticsRoute: Identifiable {
+        let id = UUID()
+        let team: UUID
+        let cup: String
+    }
+    @Published private(set) var statisticsRoute: StatisticsRoute?
+    var statisticsTeam: String?
+
+    func showStatistics(team: UUID, cup: String) {
+        statisticsRoute = StatisticsRoute(team: team, cup: cup)
+        index = 2
+    }
 }
 
 @MainActor
@@ -5256,6 +5269,27 @@ final class GameStore: ObservableObject {
         try persistenceStore.saveSeasonBook(next, replacing: try persistenceStore.storedSeasonBook())
     }
 
+    /// A tournament is optional metadata. Failure must never discard a game
+    /// that has already been committed or silently move an existing match.
+    func assignNewGame(_ id: UUID, toPersonalCup cupID: String?) {
+        guard let cupID else { return }
+        do {
+            let current = try loadSeasonBook()
+            let snapshot = SeasonSnapshot(self)
+            guard let game = snapshot.games.first(where: { $0.id == id && $0.sharedGameID == nil }),
+                  var cup = current.cups.first(where: { $0.id == cupID }) else { throw SeasonBook.Problem.stale }
+            let source = (game.historySourceID ?? id).uuidString.lowercased()
+            guard !cup.members.contains(source) else { return }
+            cup.members.append(source)
+            var next = current
+            try next.save(cup, visible: [source], transfer: false)
+            try saveSeasonBook(next, replacing: current, snapshot: snapshot)
+            refreshSeasonStatistics()
+        } catch {
+            actionErrorMessage = "比赛已保存，未加入个人赛会。请在「赛会」中核对并添加比赛。"
+        }
+    }
+
     func refreshSeasonStatistics() {
         let key = "bm.statistics.season.revision"
         let defaults = UserDefaults.standard
@@ -5451,6 +5485,10 @@ final class GameStore: ObservableObject {
             if existing == incoming { return }
         }
         let stored = try BackupGameVersion.restoringHalf(incoming)
+        // Apply the same integrity checks as a cold start, to the changed game
+        // only. A partial shared document must never poison the local database.
+        try LocalBackup.validate(RosterSnapshot(teams: [], currentTeamID: nil, seasons: [],
+                                                playerGameRecords: [], games: [stored]))
         try persistenceStore.upsertGame(stored)
         withSuspendedCurrentPersistence {
             if let index { games[index] = stored } else { games.append(stored) }

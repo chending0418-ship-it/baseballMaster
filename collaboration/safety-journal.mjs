@@ -46,6 +46,7 @@ export class SafetyJournal {
   record(store) {
     const db=store.db,records=[];
     for(const r of db.prepare('SELECT id,revision,updated_at AS deletedAt FROM shared_games WHERE deleted=1').all())records.push({kind:'game',...r});
+    for(const r of db.prepare('SELECT team_id AS teamID,id,revision FROM team_cups WHERE deleted=1').all())records.push({kind:'cup',...r});
     for(const r of db.prepare("SELECT id,revision FROM members WHERE active=0 OR role<>'admin'").all())records.push({kind:'member',...r});
     for(const r of db.prepare('SELECT team_id AS teamID,device_id AS deviceID,revision FROM member_devices WHERE active=0').all())records.push({kind:'device',...r});
     for(const r of db.prepare('SELECT team_id AS teamID,version FROM team_recovery WHERE version>1 OR needs_rotation=1').all())records.push({kind:'recovery',...r});

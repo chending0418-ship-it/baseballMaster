@@ -3,6 +3,7 @@
 
 python3 scripts/validation/kmp-apple-live.py --baseline d05ccb4
 python3 scripts/validation/kmp-apple-live.py
+python3 scripts/validation/kmp-apple-live.py --model phone --dark
 swift scripts/validation/kmp-apple-live-diff.swift <before/screens> <after/screens>
 
 Each run prints its output location. If a previous result exists, a new
@@ -15,6 +16,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -120,7 +122,7 @@ def check_trace(path, baseline):
         raise RuntimeError(f"Unexpected scoring route {actual}, see {path}")
 
 
-def simulate(model, test_run, out, runtime, baseline):
+def simulate(model, test_run, out, runtime, baseline, *, dark=False):
     name = f"BM-LiveDesk-{model}-{uuid4().hex[:10]}"
     device = subprocess.check_output(["xcrun", "simctl", "create", name,
                                       "com.apple.CoreSimulator.SimDeviceType." + MODELS[model],
@@ -128,6 +130,9 @@ def simulate(model, test_run, out, runtime, baseline):
                                      text=True).strip()
     try:
         run(["xcrun", "simctl", "bootstatus", device, "-b"], out / f"{model}-boot.log")
+        if dark:
+            run([sys.executable, Path(__file__).with_name("simulator_dark.py"), device],
+                out / f"{model}-appearance.log")
         subprocess.run(["xcrun", "simctl", "status_bar", device, "override", "--time", "9:41",
                         "--batteryState", "charged", "--batteryLevel", "100"], check=True)
         bundle = out / f"{model}.xcresult"
@@ -148,8 +153,9 @@ def main():
     parser.add_argument("--baseline", help="Export a previous Git revision and assert no live scoring trace")
     parser.add_argument("--model", choices=MODELS, help="Verify just one screen size")
     parser.add_argument("--runtime", default="26.2")
+    parser.add_argument("--dark", action="store_true", help="Check dark mode and save results separately under dark/")
     args = parser.parse_args()
-    dest = OUT / ("before" if args.baseline else "after")
+    dest = (OUT / "dark" if args.dark else OUT) / ("before" if args.baseline else "after")
     if dest.exists():
         dest = dest.with_name(dest.name + "-" + uuid4().hex[:8])
     dest.mkdir(parents=True)
@@ -159,7 +165,7 @@ def main():
         baseline_source(args.baseline, source)
     test_run = build(source, dest)
     for model in ([args.model] if args.model else MODELS):
-        simulate(model, test_run, dest, args.runtime, bool(args.baseline))
+        simulate(model, test_run, dest, args.runtime, bool(args.baseline), dark=args.dark)
     print("Verified", dest / "screens")
 
 

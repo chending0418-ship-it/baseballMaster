@@ -29,85 +29,120 @@ import java.util.UUID
 internal typealias SaveBook = (SeasonBook, () -> Unit) -> Unit
 
 @Composable
-internal fun SeasonCups(facts: SeasonFacts, book: SeasonBook, view: SeasonResult, busy: Boolean, save: SaveBook,
-    back: () -> Unit, select: (SeasonQuery) -> Unit) {
-    var active by rememberSaveable { mutableStateOf(view.query.cup) }
+internal fun SeasonCups(facts: SeasonFacts, book: SeasonBook, view: SeasonResult?, busy: Boolean, save: SaveBook,
+    back: () -> Unit, tab: Boolean = false, select: (SeasonQuery) -> Unit) {
+    var active by rememberSaveable { mutableStateOf(view?.query?.cup) }
     var editing by rememberSaveable(stateSaver = Saver<SeasonCup?, String>(
         save = { Json.encodeToString(it) }, restore = { Json.decodeFromString(it) }
     )) { mutableStateOf<SeasonCup?>(null) }
+    // Keep editor and detail navigation mounted while the updated book is reindexed.
+    if (view == null) return LinearProgressIndicator(Modifier.fillMaxWidth())
     val edit = editing
     val cup = book.cups.find { it.id == active }
-    val all = seasonValue(facts, book) { facts.overview(book, SeasonQuery()) }?.getOrNull()
+    val all = if (tab) view else seasonValue(facts, book) { facts.overview(book, SeasonQuery()) }?.getOrNull()
     when {
         edit != null && all != null -> SeasonCupEditor(edit, all, book, busy, { editing = null }) { proposal ->
             save(proposal) {
-                if (proposal.cups.any { it.id == edit.id }) {
-                    active = edit.id
+                val saved = proposal.cups.find { it.id == edit.id }
+                if (tab) {
+                    active = saved?.id
                     editing = null
-                } else select(if (view.query.cup == edit.id) view.query.forCup(null) else view.query)
-            }
-        }
-        cup != null -> {
-            val overall = seasonValue(facts, book, cup) {
-                val result = facts.overview(book, SeasonQuery(cup = cup.id))
-                val teams = result.matches.flatMap { listOf(it.display("away"), it.display("home")) }.distinct()
-                result to teams.map { facts.overview(book, SeasonQuery(team = it, cup = cup.id)) }
-                    .sortedWith(compareByDescending<SeasonResult> { it.raw.seasonInt("wins") }
-                        .thenByDescending { it.raw.seasonInt("runs") - it.raw.seasonInt("allowed") })
-            }
-            ProductPage("赛会详情", onBack = { active = null }, backTag = "season-cup-list",
-                headerTrailing = { TextButton({ editing = cup }, Modifier.testTag("season-cup-edit")) { Text("编辑") } }) {
-                overall?.getOrNull()?.let { (result, teams) ->
-                    val dates = result.matches.mapNotNull { it.seasonText("date") }.sorted()
-                    val span = if (dates.isEmpty()) "日期待定" else listOf(dates.first(), dates.last()).distinct()
-                        .joinToString(" – ").replace('-', '.')
-                    CardBlock(Modifier.testTag("season-cup-detail")) {
-                        SeasonRow(cup.name, span, "season-cup-name", cup.name.take(1)) {
-                            Text("${result.ids.size} 场完赛", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        }
-                        HorizontalDivider()
-                        SeasonHint("${teams.size} 支球队   ·   ${result.matches.size} 场比赛   ·   仅保存在此设备")
-                    }
-                    SeasonHeading("参赛球队", "点按查看该队统计")
-                    CardBlock {
-                        if (teams.isEmpty()) SeasonHint("编辑赛会即可添加比赛。")
-                        for ((index, team) in teams.withIndex()) {
-                            if (index > 0) HorizontalDivider()
-                            SeasonRow(team.label, "${team.ids.size} 场  ·  ${team.record()}", "season-standings-${team.query.team}",
-                                team.label.take(1), { select(team.query) }) {
-                                SeasonHint("得 ${team.raw.display("runs")}   失 ${team.raw.display("allowed")}")
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                    SeasonHeading("全部对阵", "客队在前")
-                    if (result.matches.isNotEmpty()) CardBlock {
-                        result.matches.forEachIndexed { index, row ->
-                            if (index > 0) HorizontalDivider()
-                            SeasonRow(result.pairing(row), row.gameCaption(), "season-match-${row.display("source")}") {
-                                SeasonHint(if (row.seasonText("source") in result.ids) "已完赛" else "未计入")
-                            }
-                        }
+                } else if (saved == null) {
+                    select(if (view.query.cup == edit.id) view.query.forCup(null) else view.query)
+                } else {
+                    // New cups can be built from any team's games. When no single
+                    // team is implied, the detail page lists the actual participants.
+                    val team = if (book.cups.none { it.id == saved.id })
+                        facts.participants(book, saved, view.query.team).suggestedTeam else null
+                    if (team != null) select(SeasonQuery(team = team, cup = saved.id))
+                    else {
+                        active = saved.id
+                        editing = null
                     }
                 }
-                if (overall?.isFailure == true) SeasonHint("记录有冲突，请核对球队和球员关联。")
             }
         }
-        else -> ProductPage("赛会管理", onBack = back, backTag = "season-cups-close", actionLabel = "新建赛会",
-            actionTag = "season-cup-create", actionEnabled = all != null, onAction = {
+        cup != null -> CupDetails(facts, book, cup, view.query.team, "个人赛会", { active = null }, select) {
+            TextButton({ editing = cup }, Modifier.testTag("season-cup-edit")) { Text("编辑") }
+        }
+        else -> {
+            val create = {
                 editing = SeasonCup(UUID.randomUUID().toString(), "",
                     if (view.query.selected != null) view.selected.toSet() else emptySet())
-            }) {
-            SeasonHeading("我的赛会", "${book.cups.size} 个")
+            }
+            val list: @Composable () -> Unit = {
+                CardBlock {
+                    if (book.cups.isEmpty()) SeasonHint("还没有个人赛会。可以先新建赛会，稍后再添加比赛。")
+                    val counts = remember(all) { all?.matches.orEmpty().mapTo(hashSetOf()) { it.display("source") } }
+                    for ((index, item) in book.cups.withIndex()) {
+                        if (index > 0) HorizontalDivider()
+                        val count = item.members.count { it in counts }
+                        SeasonRow(item.name, "$count 场比赛", "season-cup-${item.id}", item.name.take(1), { active = item.id })
+                    }
+                }
+            }
+            if (tab) {
+                SeasonHint("离线也能用。可选择不同日期、不同球队的比赛，包括只作为对手的球队。")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("个人赛会 · ${book.cups.size}", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    TextButton(create, Modifier.testTag("season-cup-create"), enabled = !busy && all != null) { Text("新建赛会") }
+                }
+                list()
+            } else ProductPage("赛会管理", onBack = back, backTag = "season-cups-close", actionLabel = "新建赛会",
+                actionTag = "season-cup-create", actionEnabled = all != null, onAction = create) {
+                SeasonHeading("我的赛会", "${book.cups.size} 个")
+                list()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CupDetails(facts: SeasonFacts, book: SeasonBook, cup: SeasonCup, preferred: String?, origin: String,
+    back: () -> Unit, select: (SeasonQuery) -> Unit, action: (@Composable () -> Unit)? = null) {
+    val overall = seasonValue(facts, book, cup) {
+        val result = facts.overview(book, SeasonQuery(cup = cup.id))
+        val teams = facts.participants(book, cup, preferred).teamIds
+        result to teams.map { facts.overview(book, SeasonQuery(team = it, cup = cup.id)) }
+            .sortedWith(compareByDescending<SeasonResult> { it.raw.seasonInt("wins") }
+                .thenByDescending { it.raw.seasonInt("runs") - it.raw.seasonInt("allowed") })
+    }
+    ProductPage("赛会详情", onBack = back, backTag = "season-cup-list", headerTrailing = action) {
+        if (overall == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        overall?.getOrNull()?.let { (result, teams) ->
+            val dates = result.matches.mapNotNull { it.seasonText("date") }.sorted()
+            val span = if (dates.isEmpty()) "日期待定" else listOf(dates.first(), dates.last()).distinct()
+                .joinToString(" – ").replace('-', '.')
+            CardBlock(Modifier.testTag("season-cup-detail")) {
+                SeasonRow(cup.name, span, "season-cup-name", cup.name.take(1)) {
+                    Text("${result.ids.size} 场完赛", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+                HorizontalDivider()
+                SeasonHint("${teams.size} 支球队   ·   ${result.matches.size} 场比赛   ·   $origin")
+            }
+            SeasonHeading("参赛球队", "点按查看该队统计")
             CardBlock {
-                if (book.cups.isEmpty()) SeasonHint("把不同日期的比赛放入同一赛会，查看各队战绩和球员表现。")
-                for ((index, item) in book.cups.withIndex()) {
+                if (teams.isEmpty()) SeasonHint("还没有可计入的比赛。")
+                for ((index, team) in teams.withIndex()) {
                     if (index > 0) HorizontalDivider()
-                    val count = all?.matches.orEmpty().count { it.seasonText("source") in item.members }
-                    SeasonRow(item.name, "$count 场比赛", "season-cup-${item.id}", item.name.take(1), { active = item.id })
+                    SeasonRow(team.label, "${team.ids.size} 场  ·  ${team.record()}", "season-standings-${team.query.team}",
+                        team.label.take(1), { select(team.query) }) {
+                        SeasonHint("得 ${team.raw.display("runs")}   失 ${team.raw.display("allowed")}")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
+                    }
+                }
+            }
+            SeasonHeading("全部对阵", "客队在前")
+            if (result.matches.isNotEmpty()) CardBlock {
+                result.matches.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider()
+                    SeasonRow(result.pairing(row), row.gameCaption(), "season-match-${row.display("source")}") {
+                        SeasonHint(if (row.seasonText("source") in result.ids) "已完赛" else "未计入")
+                    }
                 }
             }
         }
+        if (overall?.isFailure == true) SeasonHint("记录有冲突，请核对球队和球员关联。")
     }
 }
 
@@ -168,14 +203,14 @@ internal fun SeasonCupEditor(cup: SeasonCup, all: SeasonResult, book: SeasonBook
     val visible = all.matches.mapTo(mutableSetOf()) { it.display("source") }
     ProductPage(if (exists) "编辑赛会" else "新建赛会", busy = busy, onBack = cancel, backLabel = "取消",
         actionLabel = "保存赛会", actionTag = "season-cup-save",
-        actionEnabled = name.isNotBlank() && name.trim().length <= 80 && (exists || selected.any(visible::contains)), onAction = {
+        actionEnabled = name.isNotBlank() && name.trim().length <= 80, onAction = {
             if (conflict.isNotEmpty()) confirm = "transfer" else submit(book.save(proposal))
         }) {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("season-edit-name"),
             singleLine = true, label = { Text("赛会名称") }, isError = name.trim().length > 80)
         SeasonHeading("选择比赛", "已选 ${selected.intersect(visible).size} 场")
         CardBlock {
-            if (all.matches.isEmpty()) SeasonHint("暂无可以加入的比赛")
+            if (all.matches.isEmpty()) SeasonHint("可以先保存赛会，创建比赛时再选择这个赛会。")
             all.matches.forEachIndexed { index, row ->
                 if (index > 0) HorizontalDivider()
                 val id = row.display("source")
@@ -207,8 +242,8 @@ internal fun SeasonCupEditor(cup: SeasonCup, all: SeasonResult, book: SeasonBook
 /** Explicit, reversible choices. Never link by jersey number or display name. */
 @Composable
 internal fun SeasonLinks(facts: SeasonFacts, book: SeasonBook, team: String?, busy: Boolean, save: SaveBook) {
-    val candidates = seasonValue(facts, team) {
-        facts.overview(SeasonBook(), SeasonQuery(team = team)).players.associate {
+    val candidates = seasonValue(facts, team, book.teamLinks) {
+        facts.overview(SeasonBook(teamLinks = book.teamLinks), SeasonQuery(team = team)).players.associate {
             it.display("id") to "#${it.display("number")} ${it.display("name")} · ${it.display("id").takeLast(6)}"
         }
     }?.getOrNull().orEmpty()
@@ -218,9 +253,13 @@ internal fun SeasonLinks(facts: SeasonFacts, book: SeasonBook, team: String?, bu
     var to by remember(group) { mutableStateOf("") }
     var pending by remember { mutableStateOf<SeasonBook?>(null) }
     val options = if (group == "team") teams else candidates
-    SeasonHeading("身份关联")
-    SeasonHint("只合并统计中的同一身份。请根据来源编号核对，原始比赛和名单保持不变。")
     StatisticsSegmented("links", mapOf("team" to "球队", "player" to "当前球队的球员"), group) { group = it }
+    val player = group == "player"
+    SeasonHeading(if (player) "同一名球员有两份记录？" else "同一支球队有两份记录？")
+    val club = team?.let { facts.teams[it]?.name } ?: "当前球队"
+    Text(if (player) "例如，球员换了背号后又建了一份资料。选出「$club」里这名球员的两份记录，就能一起看个人数据。"
+        else "例如，球队改名后，新旧队名下都有比赛。把旧队名下的比赛计入新队名，就能一起看战绩。")
+    SeasonHint("先预览，确认后才生效。原比赛和名单不变，随时可以解除。")
     CardBlock {
         val links = if (group == "team") book.teamLinks else book.playerLinks.filter { it.team == team }.associate { it.from to it.to }
         for ((a,b) in links) {
@@ -231,22 +270,29 @@ internal fun SeasonLinks(facts: SeasonFacts, book: SeasonBook, team: String?, bu
                 }) { Text("解除") }
             }
         }
-        if (options.size < 2) SeasonHint("暂无可关联的其他记录") else {
-            SeasonOption("历史记录", options[from] ?: "选择来源", "season-link-from",
-                options.filterKeys { it !in links && it !in links.values }) { from = it; to = "" }
-            SeasonOption("保留身份", options[to] ?: "选择目标", "season-link-to",
+        val sources = options.filterKeys { it !in links && it !in links.values }
+        if (sources.isEmpty() || options.keys.count { it !in links } < 2) {
+            SeasonHint(if (player) "当前球队没有其他可选球员。" else "没有其他可选球队。")
+        } else {
+            SeasonOption(if (player) "原球员记录" else "原球队记录", options[from] ?: "请选择", "season-link-from",
+                sources) { from = it; to = "" }
+            SeasonOption(if (player) "计入球员" else "计入球队", options[to] ?: "请选择", "season-link-to",
                 options.filterKeys { it != from && it !in links }) { to = it }
             TextButton({
                 pending = if (group == "team") book.copy(teamLinks = links + (from to to))
                 else book.copy(playerLinks = book.playerLinks + SeasonLink(requireNotNull(team), from, to))
-            }, enabled = from in options && to in options && !busy) { Text("预览关联") }
+            }, enabled = from in options && to in options && !busy) { Text("预览合并统计") }
         }
     }
     pending?.let { proposal ->
-        val preview = seasonValue(proposal) {
-            facts.overview(proposal, SeasonQuery(team?.let(proposal::team)))
+        // The user can link two teams other than the one currently being viewed.
+        val affected = (proposal.teamLinks.keys + book.teamLinks.keys).firstOrNull {
+            proposal.teamLinks[it] != book.teamLinks[it]
+        } ?: team
+        val preview = seasonValue(facts, proposal, affected) {
+            facts.overview(proposal, SeasonQuery(affected?.let(proposal::team)))
         }
-        AlertDialog(onDismissRequest = { pending = null }, title = { Text("核对身份变更") }, text = {
+        AlertDialog(onDismissRequest = { pending = null }, title = { Text("核对统计结果") }, text = {
             when {
                 preview == null -> LinearProgressIndicator()
                 preview.isFailure -> Text("存在重复上场或同场对阵冲突，请重新选择。")

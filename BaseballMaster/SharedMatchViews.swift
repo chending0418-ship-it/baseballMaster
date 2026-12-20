@@ -686,9 +686,15 @@ struct SharedStatisticsSyncNotice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("按已同步的球队比赛汇总，未同步修改将在同步成功后计入。")
-            if let latest { Text("最近收到的比赛更新：" + Date(timeIntervalSince1970: latest / 1000).formatted(date: .abbreviated, time: .shortened)) }
+            if let latest, latest > 0 { Text("最近收到的比赛更新：" + Date(timeIntervalSince1970: latest / 1000).formatted(date: .abbreviated, time: .shortened)) }
             if let message = coordinator.message { Text(message).foregroundStyle(BMTheme.orange) }
-            Button(coordinator.busy ? "正在同步" : "刷新球队统计") { Task { await store.teamSharing.connect(); await coordinator.synchronize(teamID: teamID) } }.disabled(coordinator.busy)
+            Button(coordinator.busy ? "正在同步" : "刷新球队统计") {
+                Task {
+                    await store.teamSharing.connect()
+                    await coordinator.synchronize(teamID: teamID)
+                    await store.refreshSharedCups(teamID: teamID)
+                }
+            }.disabled(coordinator.busy)
         }.font(.footnote).foregroundStyle(BMTheme.secondaryText)
         .accessibilityIdentifier("shared-statistics-sync-notice")
     }

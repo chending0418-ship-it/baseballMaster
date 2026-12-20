@@ -21,6 +21,29 @@ class SeasonScopeTest {
     private val book = SeasonBook(listOf(SeasonCup("cup","跨年杯", setOf("g1","g2"))))
     private val team = SeasonQuery("B", "cup")
 
+    @Test fun teamScreenClearsOnlyInvalidCupPairsAndNeverChangesExplicitLookups() {
+        val third = Team("C", "青松", emptyList(), isOpponent = true)
+        val next = game.copy(id = "g3", home = third, batting = mutableMapOf(), pitching = mutableMapOf(), entries = emptyList())
+        val facts = SeasonFacts.read(listOf(side, other, third), listOf(game, next))
+        val another = SeasonCup("other", "冬季杯", setOf("g3"))
+        val groups = book.save(another)
+        val (first, choices) = facts.teamOverview(groups, team.copy(selected = emptySet()))
+        assertEquals(listOf("cup", "other"), choices.map { it.id })
+        assertEquals("cup", first.query.cup)
+        assertTrue(first.ids.isEmpty())
+        val stale = SeasonQuery(team = "C", cup = "cup", selected = setOf("g1"))
+        val (switched, available) = facts.teamOverview(groups, stale)
+        assertEquals(listOf("other"), available.map { it.id })
+        assertEquals(listOf("g3"), switched.ids)
+        assertNull(switched.query.cup)
+        assertNull(switched.query.selected)
+        assertTrue(facts.overview(groups, stale).ids.isEmpty())
+        assertTrue(facts.teamOverview(groups.delete("other"), stale).second.isEmpty())
+        val changed = groups.save(another.copy(members = setOf("g1", "g3")), confirmed = true)
+        assertEquals("B", facts.participants(changed, changed.cups.last(), "absent").suggestedTeam)
+        assertNull(facts.teamOverview(changed, team).first.query.cup)
+    }
+
     @Test fun separatedSourcesPracticeUnfinishedHiddenWritersAndEmptyRosters() {
         val pristine = GameJson.encodeToString(game)
         val noGames = Team("E", "海鹰", emptyList())

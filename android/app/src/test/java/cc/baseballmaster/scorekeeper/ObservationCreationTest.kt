@@ -16,6 +16,41 @@ import java.util.UUID
 @Config(sdk = [31], manifest = Config.NONE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class ObservationCreationTest {
+    @Test fun choosingPersonalTournamentCommitsNewGamesAndAssignmentsAtomically(): Unit = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), LocalDatabase::class.java).build()
+        try {
+            val repository = GameRepository(db)
+            val names = (1..10).joinToString("\n") { "球员$it,$it" }
+            val ours = repository.createTeam("本队", names)
+            val away = repository.createTeam("海鹰", names, true)
+            val home = repository.createTeam("青松", names, true)
+            val cup = SeasonCup(UUID.randomUUID().toString(), "新赛会", emptySet())
+            val store = SeasonStore(db)
+            store.save(SeasonBook(cups = listOf(cup)))
+            val first = MatchFactory.create(UUID.randomUUID().toString(), away, ours, Rules(), ours.id)
+            val next = MatchFactory.schedule(UUID.randomUUID().toString(), home, away, Rules(),
+                System.currentTimeMillis() + 86_400_000L)
+            repository.createPreparedGame(first, cup.id)
+            repository.createObservationGame(next, cup.id)
+            val expected = store.load()
+            assertEquals(setOf(first.id, next.id), expected.cups.single().members)
+            val attempted = first.copy(id = UUID.randomUUID().toString())
+            try {
+                GameRepository(db) { error("storage failure") }.createPreparedGame(attempted, cup.id)
+                fail("a failed game write cannot leave a tournament assignment")
+            } catch (_: IllegalStateException) { }
+            assertEquals(expected, store.load())
+            assertNull(db.dao().game(attempted.id))
+            store.save(expected.delete(cup.id))
+            try {
+                repository.createPreparedGame(attempted, cup.id)
+                fail("a deleted tournament cannot be silently recreated")
+            } catch (_: IllegalStateException) { }
+            assertTrue(store.load().cups.isEmpty())
+            assertNull(db.dao().game(attempted.id))
+            assertEquals(2, db.dao().allGames().size)
+        } finally { db.close() }
+    }
     @Test fun observationPersistsWithoutOwningTeamAndNeverEntersTeamStatistics(): Unit = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), LocalDatabase::class.java).build()
         val restored = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), LocalDatabase::class.java).build()

@@ -5,8 +5,14 @@ const root = path.resolve(__dirname, '../..');
 const modules = process.env.CODEX_ARTIFACT_NODE_MODULES || path.join(process.env.HOME, '.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules');
 const {chromium} = require(path.join(modules,'playwright')), sharp = require(path.join(modules,'sharp'));
 const release = path.join(root, 'output/releases/3.3.0');
-const out = path.join(release, 'proof/artwork-build2');
+const tournament = process.argv.includes('--tournament');
+const out = path.join(release, tournament ? 'tournament/proof/artwork' : 'proof/artwork-build4');
+const current = path.join(release, 'tournament/proof/native');
 const proof = path.join(release, 'proof');
+const teamCups = path.join(proof, 'team-cups-build4');
+const previous = path.join(proof, 'artwork-build3');
+const approved = tournament ? null : JSON.parse(fs.readFileSync(path.join(previous,'manifest.json')));
+const receipts = tournament ? JSON.parse(fs.readFileSync(path.join(current,'sources.json'))) : {};
 const image63 = path.join(proof, 'iphone-63');
 const dark = path.join(proof, 'iphone-63-dark');
 const sources = {};
@@ -36,10 +42,14 @@ function art(v) {
  const titleLine=isHeader?1.24:1.12;
  const descY=titleY+titleSize*titleLine*2+34*u;
  const copyW=phoneX-70*u;
- const headline=isHeader?'几场比赛，<br><span>一届赛会。</span>':'棒球记分<br><span>赛会统计</span>';
- const sub=isHeader?'选好比赛，就能看各队战绩。':'逐球记录 · 球队共享';
+ const headline=tournament ? (isHeader?'三场比赛，<br><span>一届赛会。</span>':'棒球记分<br><span>赛会战绩</span>') :
+   (isHeader?'几场比赛，<br><span>一届赛会。</span>':'棒球记分<br><span>赛会统计</span>');
+ const sub=tournament ? (isHeader?'赛程、对阵和比分，一页看完。':'逐球记录 · 对手统计') :
+   (isHeader?'选好比赛，就能看各队战绩。':'逐球记录 · 球队共享');
  const icon=imageURL(path.join(root,'BaseballMaster/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png'));
- const shot=imageURL(path.join(dark,isHeader?'stats/screens/iphone-tournament.png':'official-desk/screens/dark-phone-loaded.png'));
+ const file=isHeader?'dark-tournament.png':'dark-loaded.png';
+ const shot=tournament?imageURL(path.join(current,file),receipts[file].sha256):
+   imageURL(path.join(dark,isHeader?'stats/screens/iphone-tournament.png':'official-desk/screens/dark-phone-loaded.png'));
  // The universal layout has a higher focal area because Store metadata may cover the bottom.
  const fieldX=v.w*.64,fieldY=v.h*1.19,fieldR=v.w*.70;
  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>BaseballMaster 3.0 ${v.title}</title><style>
@@ -77,7 +87,14 @@ const devices = [
  ['iPad-13',2064,2752,'ipad',proof,path.join(proof,'stats')],
  ['iPhone-6.9',1320,2868,'iphone',proof,path.join(root,'output/validation/3.3.0/season-handoff/ui')],
 ];
-const pages = [
+const pages = tournament ? [
+ ['loaded','现场记分','每一球，都记在场上','比分、垒况与场上球员，同屏查看。'],
+ ['tournament','个人赛会','三场比赛，一届赛会','跨年的比赛也能放在一起，离线就能建。'],
+ ['cup','对手统计','对手这次打得怎样','选一支参赛队，看它在这届的胜负和得失分。'],
+ ['player','球员表现','这一棒，打到哪里','看击球落点，回顾球员在这届赛会的表现。'],
+ ['filter','筛选比赛','想看哪几场，自己选','按赛会、日期筛选，也能逐场勾选。'],
+ ['pdf','统计报告','带一份报告回去复盘','导出 PDF，和队友一起看球队与球员表现。'],
+] : [
  ['loaded','现场记分','每一球，都记在场上','比分、垒况与场上球员，同屏查看。'],
  ['tournament','赛会管理','跨年的比赛，也算一届','选好比赛，就能一起看赛程和各队战绩。'],
  ['cup','对手统计','对手的战绩也能看','切换到对手球队，查看这届赛会的表现。'],
@@ -135,7 +152,16 @@ async function main() {
    }
    const dest=path.join(out,relative);
    fs.mkdirSync(path.dirname(dest),{recursive:true});
-   await sharp(await page.screenshot()).removeAlpha().withIccProfile('srgb').png().toFile(dest);
+   // The Build 4 rerun retains its approved images. The five-tab release has its own complete set.
+   if (tournament || relative.endsWith('/03-对手统计.png')) {
+     await sharp(await page.screenshot()).removeAlpha().withIccProfile('srgb').png().toFile(dest);
+   } else {
+     const old=approved.files.find(f=>f.relative===relative);
+     const data=fs.readFileSync(path.join(previous,relative));
+     assert.equal(sha(data),old.sha256,relative);
+     assert.deepEqual([w,h,safe,bounds],[old.width,old.height,old.safe,old.bounds],relative);
+     fs.writeFileSync(dest,data);
+   }
    await page.close();
    const meta=await sharp(dest).metadata();
    assert.deepEqual([meta.width,meta.height,meta.channels,meta.hasAlpha,meta.space,meta.depth],[w,h,3,false,'srgb','uchar']);
@@ -153,13 +179,17 @@ async function main() {
  try {
    for(const d of devices) {
      const [folder,w,h,platform,base,stats]=d, paths=[];
-     const log=JSON.parse(fs.readFileSync(path.join(stats,platform+'.json')));
+     const log=tournament ? null : JSON.parse(fs.readFileSync(path.join(stats,platform+'.json')));
      for(const [i,scene] of pages.entries()) {
        const [id,label]=scene;
-       const src=id==='loaded'?path.join(base,'desk/screens/'+platform.slice(1)+'-loaded.png'):path.join(stats,'screens/'+platform+'-'+id+'.png');
+       const direct = id==='cup';
+       const key=folder+'-'+id+'.png';
+       const src=tournament?path.join(current,key):direct?path.join(teamCups,'screens',folder+'-direct-cups.png'):
+         id==='loaded'?path.join(base,'desk/screens/'+platform.slice(1)+'-loaded.png'):path.join(stats,'screens/'+platform+'-'+id+'.png');
        const meta=await sharp(src).metadata();
        assert.deepEqual([meta.width,meta.height],[w,h],src);
-       const shot=imageURL(src,id==='loaded'?undefined:log.screens[id].sha256);
+       const screen=tournament?receipts[key]:direct?JSON.parse(fs.readFileSync(path.join(teamCups,folder+'.json'))).screens['direct-cups']:log.screens[id];
+       const shot=imageURL(src,tournament?screen.sha256:id==='loaded'?undefined:screen.sha256);
        const relative='screenshots/'+folder+'/0'+(i+1)+'-'+label+'.png';
        await render(w,h,pageHtml(d,scene,shot),relative);
        paths.push(relative);
@@ -167,7 +197,8 @@ async function main() {
      await contact(folder,paths,platform==='ipad'?590:385,3);
    }
    for(const v of variants){
-     const src=path.join(dark,v.placement==='header'?'stats/screens/iphone-tournament.png':'official-desk/screens/dark-phone-loaded.png');
+     const src=tournament?path.join(current,v.placement==='header'?'dark-tournament.png':'dark-loaded.png'):
+       path.join(dark,v.placement==='header'?'stats/screens/iphone-tournament.png':'official-desk/screens/dark-phone-loaded.png');
      const meta=await sharp(src).metadata();
      assert.deepEqual([meta.width,meta.height],[1206,2622],src);
      const data=await sharp(src).removeAlpha().resize(40).raw().toBuffer();
@@ -175,6 +206,9 @@ async function main() {
      await render(v.w,v.h,art(v),'creative/'+(v.placement==='header'?'标题':'搜索结果')+'/'+v.id+'.png',v.safe);
    }
    assert.equal(new Set(files.map(f=>f.sha256)).size,23);
+   for (const [src,hash] of Object.entries(sources)) {
+     if (!tournament && !src.includes('/team-cups-build4/')) assert.equal(hash,approved.sources[src],src);
+   }
    fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({sources,files},null,2));
  } finally {await browser.close()}
 }

@@ -57,7 +57,8 @@ class Product081StatisticsScopeFlowTest {
     }
     private fun expectScope(team: Team, count: Int, total: Int) {
         expectContains("stats-team-picker", team.name)
-        expectText("stats-game-scope", "已选 $count / $total 场")
+        expectText("stats-game-scope", "已选 $count · 计入 $count")
+        assertEquals(count < total, device.hasObject(By.res("stats-reset-games")))
         expectText("stats-team-record", "$count 场比赛 · ${count}胜0负0平")
     }
     private fun expectPreferences(year: Int) {

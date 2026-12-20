@@ -84,6 +84,70 @@ class TeamDirectoryIntegrationTest {
         admin.prepareInvite(team.id,role); val invite = admin.sendPending().request.body.getValue("token").jsonPrimitive.content
         member.refresh(); member.prepareJoin(invite,"同名成员"); member.sendPending(); member.refresh()
     }
+    @Test(timeout = 30000) fun teamCupsReachAllMembersWithScorerAppendOnlyAndRevisionGuards() {
+        Service().use { server ->
+            val adminTransport = server.transport()
+            val scorerTransport = server.transport()
+            val admin = session(adminTransport)
+            val scorer = session(scorerTransport)
+            val member = session(server.transport())
+            val team = create(admin)
+            join(admin, team, scorer)
+            join(admin, team, member, TeamRole.member)
+            val adminGame = publishFixture(server, adminTransport, team, final = true).id
+            val scorerGame = publishFixture(server, scorerTransport, team).id
+            val uuid = UUID.randomUUID().toString()
+            val original = admin.teamCups(team.id)
+            assertEquals(setOf(adminGame, scorerGame), original.list.addableGameIDs.toSet())
+            val creation = original.mutation(uuid, "春季赛", setOf(adminGame))
+            val created = admin.saveTeamCups(creation)
+            assertEquals(created.list, admin.saveTeamCups(creation).list)
+            val partial = scorer.teamCups(team.id)
+            assertEquals(listOf(scorerGame), partial.list.addableGameIDs)
+            val both = setOf(scorerGame, adminGame)
+            assertTrue(runCatching { partial.mutation(uuid, "改名", both) }.isFailure)
+            assertTrue(runCatching { partial.mutation(uuid, "春季赛", setOf(scorerGame)) }.isFailure)
+            assertTrue(runCatching { partial.mutation(UUID.randomUUID().toString(), "私建", emptySet()) }.isFailure)
+            val changed = scorer.saveTeamCups(partial.mutation(uuid, "春季赛", both))
+            val view = member.teamCups(team.id)
+            assertTrue(view.list.addableGameIDs.isEmpty())
+            assertEquals(changed.list.cups, view.list.cups)
+            assertEquals(both, view.list.cups.single().gameIDs.toSet())
+            assertTrue(runCatching { view.mutation(uuid, "春季赛", emptySet(), true) }.isFailure)
+            val stale = runCatching { admin.saveTeamCups(created.mutation(uuid, "旧版本", emptySet())) }.exceptionOrNull()
+            assertEquals("cup_changed", (stale as TeamServiceFault).code)
+            val updated = admin.saveTeamCups(admin.teamCups(team.id).mutation(uuid, "春季联赛", both))
+            assertEquals("春季联赛", member.teamCups(team.id).list.cups.single().name)
+            val deleted = admin.saveTeamCups(updated.mutation(uuid, "春季联赛", emptySet(), true))
+            assertTrue(deleted.list.cups.isEmpty())
+            assertEquals(both, deleted.list.addableGameIDs.toSet())
+            assertEquals(both, member.matches(team.id).mapTo(hashSetOf()) { it.id })
+        }
+    }
+
+    @Test(timeout = 30000) fun teamCupsRetryTheSameLostReceiptAndRejectPriorAccessEpochBeforePost() {
+        Service().use { server ->
+            val real = server.transport()
+            var writes = 0
+            val admin = session(TeamTransport { method, path, body ->
+                val reply = real.request(method, path, body)
+                if (method == "POST" && path.endsWith("/cups") && ++writes == 1) throw IOException("lost receipt")
+                reply
+            })
+            val team = create(admin)
+            val id = UUID.randomUUID().toString()
+            val attempt = admin.teamCups(team.id).mutation(id, "夏季杯", emptySet())
+            assertThrows(IOException::class.java) { admin.saveTeamCups(attempt) }
+            val actual = admin.saveTeamCups(attempt)
+            assertEquals(1L, actual.list.cups.single().revision)
+            val stale = actual.mutation(id, "旧设备改名", emptySet())
+            server.change("access", team.id)
+            assertThrows(IllegalStateException::class.java) { admin.saveTeamCups(stale) }
+            assertEquals(2, writes)
+            assertEquals("夏季杯", admin.teamCups(team.id).list.cups.single().name)
+        }
+    }
+
     @Test fun scheduleAssignmentsAreRevisionedAndReadByEachMember() {
         Service().use { server ->
             val admin = session(server.transport())

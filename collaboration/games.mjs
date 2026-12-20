@@ -52,6 +52,12 @@ export class GameService {
     for (const [name,type] of [['live_code','TEXT'],['live_expires_at','INTEGER'],['live_final_at','INTEGER'],['purged','INTEGER NOT NULL DEFAULT 0']]) {
       if (!columns.has(name)) this.db.exec(`ALTER TABLE shared_games ADD COLUMN ${name} ${type}`);
     }
+    // Keep cup eligibility in metadata. A list read must not parse every match's full scoring payload.
+    // Historical imports only accept completed games, so they use the default.
+    if (!columns.has('scheduled')) this.db.exec(`BEGIN IMMEDIATE;
+      ALTER TABLE shared_games ADD COLUMN scheduled INTEGER NOT NULL DEFAULT 0;
+      UPDATE shared_games SET scheduled=1 WHERE purged=0 AND json_extract(payload,'$.status')=2;
+      COMMIT;`);
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS game_live_code ON shared_games(live_code)');
   }
   memberChanged(team, member, device, revokedWriter, removed) {
@@ -227,8 +233,8 @@ export class GameService {
       this.check(!this.db.prepare('SELECT id FROM shared_games WHERE team_id=? AND source_id=?').get(team, id(body.payload.id)), 409, 'duplicate_source', '这场比赛已经共享，请从已有比赛继续。');
       this.store.checkGameCapacity(team,valid);
       const game = randomUUID();
-      this.db.prepare(`INSERT INTO shared_games(id,team_id,source_id,origin_device,revision,epoch,writer_device,responsible_member,payload,projection,digest,updated_at,view_code)
-        VALUES(?,?,?,?,1,1,?,?,?,?,?,?,?)`).run(game,team,id(body.payload.id),device,device,member.id,valid.payload,valid.projection,valid.digest,this.store.now(),randomBytes(24).toString('base64url'));
+      this.db.prepare(`INSERT INTO shared_games(id,team_id,source_id,origin_device,revision,epoch,writer_device,responsible_member,payload,projection,digest,updated_at,view_code,scheduled)
+        VALUES(?,?,?,?,1,1,?,?,?,?,?,?,?,?)`).run(game,team,id(body.payload.id),device,device,member.id,valid.payload,valid.projection,valid.digest,this.store.now(),randomBytes(24).toString('base64url'),Number(body.payload.status===2));
       const row = this.row(team,game,device); this.changed(row, device, 'gameCreated'); return this.metadata(row,device);
     });
   }
@@ -253,8 +259,8 @@ export class GameService {
       // Corrections to a final match never extend its temporary live expiry.
       const firstFinalAt = final ? (oldFinal ? row.live_final_at : this.store.now()) : null;
       const expires = activeLive ? (final ? (oldFinal ? row.live_expires_at : this.store.now()+3600000) : this.store.now()+3600000) : row.live_expires_at;
-      this.db.prepare(`UPDATE shared_games SET payload=?,projection=?,digest=?,revision=revision+1,updated_at=?,live_expires_at=?,live_final_at=? WHERE id=?`)
-        .run(valid.payload,valid.projection,valid.digest,this.store.now(),expires,firstFinalAt,game);
+      this.db.prepare(`UPDATE shared_games SET payload=?,projection=?,digest=?,revision=revision+1,updated_at=?,live_expires_at=?,live_final_at=?,scheduled=? WHERE id=?`)
+        .run(valid.payload,valid.projection,valid.digest,this.store.now(),expires,firstFinalAt,Number(body.payload.status===2),game);
       const next = this.row(team,game,device); this.changed(next,device,'gameUpdated'); return this.metadata(next,device);
     });
   }

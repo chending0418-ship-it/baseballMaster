@@ -19,18 +19,27 @@ class SeasonEngine {
         require(input.length <= 32 * 1024 * 1024 && input.hasBoundedDepth())
         val request = Json.parseToJsonElement(input).jsonObject
         if (request.integer("version") != 1) reject("UNSUPPORTED_VERSION")
-        request.only("version", "teams", "cups", "teamLinks", "playerLinks", "games", "query", "isolateSourceConflicts")
+        request.only("version", "teams", "cups", "sharedCups", "teamLinks", "playerLinks", "games", "query", "isolateSourceConflicts")
         return request
     }
 }
 
 /** One immutable index, fresh counters per query. No global cache across users or windows. */
 class PreparedSeason internal constructor(private val index: SeasonIndex?, private val error: String?) {
+    /** Choices are independent of date, mode and the checked subset of games. */
+    fun cupIds(team: String): List<String> = index?.cupIds(team).orEmpty()
+
+    /** Also works for an edit that has not yet been persisted. */
+    fun participants(sources: List<String>, preferred: String?): CupParticipants =
+        index?.participants(sources, preferred) ?: CupParticipants(emptyList(), null)
+
     fun evaluate(query: String): String = error ?: guardSeason(::failure) {
         require(query.length <= 32 * 1024 * 1024 && query.hasBoundedDepth())
         render(checkNotNull(index), Json.parseToJsonElement(query).jsonObject)
     }
 }
+
+class CupParticipants internal constructor(val teamIds: List<String>, val suggestedTeam: String?)
 
 private fun render(index: SeasonIndex, request: JsonObject): String {
     val query = SeasonFilter(request, index)

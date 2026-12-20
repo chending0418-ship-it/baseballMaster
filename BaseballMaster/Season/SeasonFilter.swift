@@ -1,5 +1,46 @@
 import SwiftUI
 
+/// Keep the stats card one row tall regardless of how many tournaments a team played.
+struct SeasonCupMenu: View {
+    let cups: [SeasonCup]
+    let selection: String?
+    let select: (String?) -> Void
+
+    var body: some View {
+        let title = "赛会（\(cups.count)）"
+        let current = cups.first { $0.id == selection }?.name ?? "不限赛会"
+        Menu {
+            option("不限赛会", id: nil)
+            ForEach(cups) { cup in option(cup.name, id: cup.id) }
+        } label: {
+            HStack(spacing: 6) {
+                Text(title).foregroundStyle(BMTheme.navy).layoutPriority(1)
+                Spacer(minLength: 0)
+                Text(current).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(BMTheme.green)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel(title)
+        .accessibilityValue(current)
+        .accessibilityHint("选择这支球队参加的赛会")
+        .accessibilityIdentifier("stats-cup-menu")
+    }
+
+    private func option(_ name: String, id: String?) -> some View {
+        Button {
+            if selection != id { select(id) }
+        } label: {
+            if selection == id { Label(name, systemImage: "checkmark") }
+            else { Text(name) }
+        }
+        .accessibilityAddTraits(selection == id ? .isSelected : [])
+    }
+}
+
 struct SeasonFilterScreen: View {
     private enum Period: String, CaseIterable {
         case all = "全部", year = "按年", day = "单日", range = "自定义"
@@ -7,6 +48,7 @@ struct SeasonFilterScreen: View {
     let input: SeasonRequest
     let catalog: SeasonResult
     let book: SeasonBook
+    let teamCups: [SeasonCup]
     let save: (SeasonBook, SeasonQuery) -> Void
     var allGames: Bool { input.query.team == nil }
     @Environment(\.dismiss) private var dismiss
@@ -18,10 +60,12 @@ struct SeasonFilterScreen: View {
     @State private var editor: SeasonCup?
     @State private var error = false
 
-    init(input: SeasonRequest, catalog: SeasonResult, book: SeasonBook, save: @escaping (SeasonBook, SeasonQuery) -> Void) {
+    init(input: SeasonRequest, catalog: SeasonResult, book: SeasonBook, teamCups: [SeasonCup] = [],
+         save: @escaping (SeasonBook, SeasonQuery) -> Void) {
         self.input = input
         self.catalog = catalog
         self.book = book
+        self.teamCups = teamCups
         self.save = save
         var q = input.query
         if q.team == nil { q.selected = [] }
@@ -86,7 +130,7 @@ struct SeasonFilterScreen: View {
         }
         .sheet(item: $editor) { cup in
             NavigationStack {
-                SeasonCupEditor(cup: cup, catalog: catalog, book: book, query: draft, save: save)
+                SeasonCupEditor(cup: cup, catalog: catalog, book: book, input: input, query: draft, save: save)
             }.tint(BMTheme.green)
         }
     }
@@ -104,11 +148,15 @@ struct SeasonFilterScreen: View {
                         .font(.subheadline).accessibilityIdentifier("season-reset")
                 }
                 Divider()
-                Menu {
-                    Button("全部比赛") { changeCup(nil) }
-                    ForEach(catalog.cups) { cup in Button(cup.name) { changeCup(cup.id) } }
-                } label: {
-                    SeasonControlRow(icon: "trophy", title: "赛会", value: catalog.cup(draft.cup) ?? "全部比赛")
+                if allGames && !catalog.cups.isEmpty {
+                    Menu {
+                        Button("全部比赛") { changeCup(nil) }
+                        ForEach(catalog.cups) { cup in Button(cup.name) { changeCup(cup.id) } }
+                    } label: {
+                        SeasonControlRow(icon: "trophy", title: "赛会", value: catalog.cup(draft.cup) ?? "全部比赛")
+                    }
+                } else if !teamCups.isEmpty {
+                    SeasonCupMenu(cups: teamCups, selection: draft.cup, select: changeCup)
                 }
                 Text("比赛当地日期").font(.subheadline.weight(.medium)).foregroundStyle(BMTheme.navy)
                 Picker("时间范围", selection: Binding(get: { period }, set: changePeriod)) {
@@ -125,7 +173,7 @@ struct SeasonFilterScreen: View {
                 Text("比赛模式").font(.subheadline.weight(.medium)).foregroundStyle(BMTheme.navy)
                 GameModeFilter(selection: Binding(
                     get: { draft.mode == "baseball" ? .standard : draft.mode.flatMap(GameMode.init(rawValue:)) },
-                    set: { mode in draft.mode = mode == .standard ? "baseball" : mode?.rawValue }))
+                    set: { mode in draft.chooseMode(mode == .standard ? "baseball" : mode?.rawValue) }))
             }
         }
     }
@@ -133,12 +181,12 @@ struct SeasonFilterScreen: View {
     private var calendar: some View {
         VStack {
             DatePicker(period == .day ? "比赛日期" : "开始日期", selection: Binding(get: { date(draft.from) }, set: { value in
-                draft.from = day(value)
-                if period == .day || day(value) > (draft.to ?? "") { draft.to = day(value) }
+                let start = day(value)
+                draft.choosePeriod(start, period == .day ? start : max(start, draft.to ?? ""))
             }), displayedComponents: .date)
             if period == .range {
                 DatePicker("结束日期", selection: Binding(get: { date(draft.to) }, set: { value in
-                    draft.to = day(value)
+                    draft.choosePeriod(draft.from, day(value))
                     }), in: date(draft.from)..., displayedComponents: .date)
             }
         }.environment(\.timeZone, TimeZone(secondsFromGMT: 0)!)
@@ -151,20 +199,18 @@ struct SeasonFilterScreen: View {
     }
 
     private func chooseYear(_ year: String) {
-        draft.from = "\(year)-01-01"
-        draft.to = "\(year)-12-31"
+        draft.chooseYear(year)
     }
 
     private func changePeriod(_ choice: Period) {
         let initial = anchor
         period = choice
         switch choice {
-        case .all: draft.from = nil; draft.to = nil
+        case .all: draft.choosePeriod(nil, nil)
         case .year: chooseYear(String(initial.prefix(4)))
-        case .day: draft.from = initial; draft.to = initial
+        case .day: draft.choosePeriod(initial, initial)
         case .range:
-            draft.from = initial
-            draft.to = max(initial, preview?.matches.compactMap(\.date).max() ?? initial)
+            draft.choosePeriod(initial, max(initial, preview?.matches.compactMap(\.date).max() ?? initial))
         }
     }
 
@@ -214,10 +260,10 @@ struct SeasonFilterScreen: View {
 
     private var actions: some View {
         Menu {
-            Button("新建赛会") {
+            Button("新建个人赛会") {
                 editor = SeasonCup(id: UUID().uuidString, name: "", members: preview?.selectedIds ?? [])
             }
-            ForEach(catalog.cups) { cup in
+            ForEach(book.cups) { cup in
                 Button("加入「" + cup.name + "」") {
                     var edited = cup
                     edited.members = Set(cup.members + (preview?.selectedIds ?? [])).sorted()
@@ -225,7 +271,7 @@ struct SeasonFilterScreen: View {
                 }
             }
         } label: {
-            Label("将所选比赛加入赛会", systemImage: "trophy")
+            Label("将所选比赛加入个人赛会", systemImage: "trophy")
                 .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                 .background(BMTheme.surface, in: RoundedRectangle(cornerRadius: 10))
         }
