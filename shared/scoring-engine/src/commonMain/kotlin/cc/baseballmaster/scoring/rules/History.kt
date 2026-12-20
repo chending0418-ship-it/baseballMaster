@@ -199,9 +199,10 @@ internal object History {
             return CorrectionPreview(null, draft.records, emptyList(), conflict = "比赛已更新，请重新核对纠错草稿")
         return try {
             val initial = GameJson.decodeFromString<Game>(draft.checkpoint)
-            if (draft.addedHomePlayers.isNotEmpty() || draft.addedAwayPlayers.isNotEmpty()) {
+            val additions = draft.addedHomePlayers + draft.addedAwayPlayers
+            if (additions.isNotEmpty()) {
                 val known = (initial.home.players + initial.away.players).map { it.id }.toMutableSet()
-                require((draft.addedHomePlayers + draft.addedAwayPlayers).all { known.add(it.id) }) {
+                require(additions.all { known.add(it.id) }) {
                     "补记球员身份重复"
                 }
                 initial.home = initial.home.copy(players = initial.home.players + draft.addedHomePlayers)
