@@ -368,7 +368,12 @@ class GameRepository(internal val db: LocalDatabase, private val publishedSchedu
         DeviceSnapshot(
             currentTeamID = currentTeamID,
             teams = db.dao().allTeams().map { DeviceTeam(it.id, it.name, it.payload, it.isOpponent) },
-            games = db.dao().allGames().map { DeviceGame(it.id, it.payload, it.revision, it.updatedAt, it.payloadVersion) },
+            games = db.dao().allGames().map {
+                // Preserve explicit defaults in portable exports across app versions.
+                val game = decode(it)
+                val payload = if (game.appleSourceID == null) GameJson.encodeToString(game) else it.payload
+                DeviceGame(it.id, payload, it.revision, it.updatedAt, it.payloadVersion)
+            },
             operations = db.dao().allOperations().map { DeviceOperation(it.id, it.gameID, it.action, it.baseRevision, it.createdAt) },
             drafts = db.dao().allCorrectionDrafts().map { DeviceDraft(it.gameID, it.payload, it.updatedAt) },
             appleBackups = db.dao().allAppleBackups().map { DeviceAppleBackup(it.id, it.name, it.gameCount, Base64.getEncoder().encodeToString(it.original), Base64.getEncoder().encodeToString(it.current)) },

@@ -59,4 +59,42 @@ class ReplaySnapshotTest {
         attempts.forEach { bad -> assertThrows(IllegalArgumentException::class.java) { bad.validate() } }
         seed.validate()
     }
+
+    @Test fun consecutivePitchesMatchObservedReplayAcrossPitcherAndHalfChanges() {
+        var g = game()
+        fun pitch(action: PitchAction) {
+            g = MatchEngine.apply(g, Command("pitch", pitch = action))
+        }
+        pitch(PitchAction.ball)
+        pitch(PitchAction.calledStrike)
+        g = MatchEngine.apply(g, Command("pitcher", playerID = "home-12"))
+        repeat(8) { pitch(PitchAction.calledStrike) }
+        assertFalse(g.isTop)
+        pitch(PitchAction.ball)
+        pitch(PitchAction.foul)
+        val sizes = mutableListOf<List<PitchEntry>>()
+        val observed = History.run(g, g.journal, g.cursor, false) { sizes += it.entries }
+        val actual = History.run(g, g.journal, g.cursor, false)
+        assertTrue(actual.conflict, actual.canSave)
+        assertEquals((1..g.cursor).toList(), sizes.map { it.size })
+        assertEquals(g.entries, actual.game!!.entries)
+        assertEquals(observed.game, actual.game)
+        assertEquals("home-12", actual.game!!.entries[3].participants.single { it.position == 1 }.playerID)
+        assertEquals("away-1", actual.game!!.entries.last().participants.single { it.position == 1 }.playerID)
+    }
+
+    @Test fun savedParticipantMismatchAndRepeatedBenchIdentityRemainConflicts() {
+        var g = game()
+        repeat(3) { g = MatchEngine.apply(g, Command("pitch", pitch = PitchAction.foul)) }
+        val draft = History.draft(g)
+        val last = draft.records.last()
+        val invalid = last.command.copy(participantSnapshots = listOf(Participant(1, "away-1", "甲", "1")))
+        val result = History.preview(g, draft.copy(records = draft.records.dropLast(1) + last.copy(command = invalid)))
+        assertFalse(result.canSave)
+        assertEquals(last.id, result.conflictID)
+        val addition = Player("new", "新球员", "22")
+        assertFalse(History.preview(g, draft.copy(addedHomePlayers = listOf(addition),
+            addedAwayPlayers = listOf(addition))).canSave)
+        assertEquals(3, g.entries.size)
+    }
 }

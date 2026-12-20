@@ -206,7 +206,7 @@ object History {
         if (input.id != draft.gameID || input.revision != draft.baseRevision)
             return CorrectionPreview(null, draft.records, emptyList(), conflict = "比赛已更新，请重新核对纠错草稿")
         return try {
-            val initial = GameJson.decodeFromString<Game>(draft.checkpoint)
+            val initial = ReplayStart.read(draft.checkpoint)
             val additions = draft.addedHomePlayers + draft.addedAwayPlayers
             if (additions.isNotEmpty()) {
                 val known = (initial.home.players + initial.away.players).map { it.id }.toMutableSet()
@@ -360,7 +360,7 @@ object History {
         lineups: LineupReplay = LineupReplay(input.historyRevisions),
         observe: ((Game) -> Unit)? = null,
     ): CorrectionPreview {
-        val start = GameJson.decodeFromString<Game>(input.checkpoint ?: error("缺少可重放的检查点"))
+        val start = ReplayStart.read(input.checkpoint ?: error("缺少可重放的检查点"))
         return replayFrom(start, input, records, cursor, strict, preserveVersion, lineups, observe)
     }
 
