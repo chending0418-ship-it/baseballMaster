@@ -56,7 +56,7 @@ export function applyRecoveryFences(store,journal) {
   return store.transaction(()=>{
     let denied=0;
     for(const r of records) {
-      ensure(['game','member','device','team','recovery','credential'].includes(r.kind),'Unknown recovery safety record');
+      ensure(['game','cup','member','device','team','recovery','credential'].includes(r.kind),'Unknown recovery safety record');
       if(r.kind==='credential') {
         db.prepare('INSERT OR IGNORE INTO retired_credentials VALUES(?,?,?)').run(r.credentialHash,r.deviceID,r.retiredAt);
         // Old credentials stay revoked even when their replacement was created after the backup.
@@ -76,6 +76,14 @@ export function applyRecoveryFences(store,journal) {
       } else if(r.kind==='game') {
         const row=db.prepare('SELECT revision FROM shared_games WHERE id=?').get(r.id);
         if(row && row.revision<r.revision){db.prepare('UPDATE shared_games SET deleted=1,revision=?,updated_at=? WHERE id=?').run(r.revision+1,r.deletedAt,r.id);denied++;}
+      } else if(r.kind==='cup') {
+        // A cup deletion is terminal, even when this backup predates the cup itself.
+        // Other denials in this restore can independently advance its displayed revision.
+        denied+=db.prepare(`INSERT INTO team_cups(team_id,id,name,revision,deleted,created_at)
+          SELECT id,?,'',?,1,? FROM teams WHERE id=?
+          ON CONFLICT(team_id,id) DO UPDATE SET name='',deleted=1,revision=MAX(team_cups.revision,excluded.revision)
+          WHERE team_cups.deleted=0`).run(r.id,r.revision,store.now(),r.teamID).changes;
+        db.prepare('DELETE FROM team_cup_games WHERE team_id=? AND cup_id=?').run(r.teamID,r.id);
       } else if(r.kind==='team') {
         const row=db.prepare('SELECT revision FROM teams WHERE id=?').get(r.id);
         if(row && row.revision<r.revision) {
