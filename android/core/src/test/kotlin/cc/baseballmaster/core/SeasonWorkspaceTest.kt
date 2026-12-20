@@ -160,6 +160,36 @@ class SeasonWorkspaceTest {
         assertThrows(IllegalArgumentException::class.java) { revoked.overview(book, SeasonQuery(homeID)) }
     }
 
+    @Test fun publishedLocalFinalAndItsRemappedArchiveNeedNoTournament() {
+        val originalID = id()
+        val stored = shared(false)
+        val doc = SharedMatchDocument(JsonObject(stored.raw +
+            ("payload" to JsonObject(stored.payload!! + ("id" to JsonPrimitive(originalID))))))
+        val remote = projectSharedStatistics(listOf(doc), allTeams = true).games.single()
+        val local = remote.copy(id = originalID, ourTeamID = awayID,
+            away = remote.away.copy(id = awayID, players = remote.away.players.map { it.copy(id = awayBatter) }),
+            batting = remote.batting.mapKeys { if (it.key == archivedPlayer) awayBatter else it.key }.toMutableMap())
+        val facts = SeasonFacts.read(listOf(local.away), listOf(local), state(doc))
+        val empty = SeasonBook()
+        assertEquals(listOf(originalID), facts.overview(empty, SeasonQuery()).ids)
+        assertEquals(1, facts.overview(empty, SeasonQuery(awayID)).ids.size)
+        assertEquals(1, facts.overview(empty, SeasonQuery(sharedStatisticsID(storage.id))).ids.size)
+        assertEquals(1, facts.overview(empty, SeasonQuery(homeID)).ids.size)
+        val club = sharedStatisticsID(storage.id)
+        assertNull(facts.archiveTarget(originalID, awayID))
+        assertEquals(storage.id to doc.id, facts.archiveTarget(originalID, club))
+        assertEquals(2, facts.summary(facts.overview(empty, SeasonQuery(club)), empty).batting.hits)
+        assertEquals(2, facts.summary(facts.overview(empty, SeasonQuery(awayID)), empty).batting.hits)
+        val conflict = SeasonFacts.read(emptyList(), listOf(local.copy(homeRuns = 9), game), state(doc))
+        val unaffected = conflict.overview(empty, SeasonQuery())
+        assertEquals(1, unaffected.conflictingSources)
+        assertEquals(listOf(game.id), unaffected.ids)
+        val revoked = SeasonFacts.read(emptyList(), listOf(local), state(doc).copy(credentialExpired = true))
+        assertNull(revoked.archiveTarget(originalID, club))
+        assertEquals(listOf(originalID), revoked.overview(empty, SeasonQuery()).ids)
+        assertFalse(club in revoked.teams)
+    }
+
     @Test fun confirmedTeamAndRivalEachReceiveOnlyTheirOwnPlayers() {
         val originalID = id()
         val stored = shared(false)

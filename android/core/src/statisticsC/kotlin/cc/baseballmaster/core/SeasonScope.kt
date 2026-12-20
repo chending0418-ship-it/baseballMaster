@@ -73,6 +73,7 @@ class SeasonResult(val raw: JsonObject, val query: SeasonQuery) {
     val counted = matches.associateBy { requireNotNull(it.seasonText("source")) }.let { index -> ids.map(index::getValue) }
     val players = raw.seasonRows("players")
     val totals = raw.seasonLine("totals")
+    val conflictingSources = raw["conflictingSources"]?.jsonPrimitive?.int ?: 0
     val missing = raw.getValue("incomplete").jsonPrimitive.int
     val pending = raw.getValue("pending").jsonPrimitive.int
     val names = raw.seasonRows("teams").associate { it.getValue("id").jsonPrimitive.content to it.getValue("name").jsonPrimitive.content }
@@ -113,8 +114,10 @@ class SeasonFacts private constructor(
 
     /** Only a confirmed remote source opens the secured archive. A local original
      * takes precedence, matching KMP's duplicate resolution. */
-    fun archiveTarget(source: String): Pair<String, String>? {
-        val saved = bySource[source] ?: return null
+    fun archiveTarget(source: String, team: String? = null): Pair<String, String>? {
+        val primary = bySource[source] ?: return null
+        val saved = if (team == null || team == primary.game.home.id || team == primary.game.away.id) primary
+            else games.firstOrNull { it.source == source && (team == it.game.home.id || team == it.game.away.id) } ?: primary
         return saved.archiveTeamID?.let { it to saved.game.id }
     }
 
@@ -168,6 +171,7 @@ class SeasonFacts private constructor(
         val links = book.teamLinks.filter { (a,b) -> a in teams && b in teams }
         val request = buildJsonObject {
             put("version", 1)
+            put("isolateSourceConflicts", true)
             putJsonArray("teams") {
                 for (team in teams.values) addJsonObject { put("id", team.id); put("name", team.name) }
             }

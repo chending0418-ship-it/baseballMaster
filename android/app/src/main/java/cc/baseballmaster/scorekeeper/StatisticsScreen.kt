@@ -575,6 +575,10 @@ internal fun StatisticsScreen(
     if (sharedTeam && !matchingShared) return
     StatisticsSegmented("比赛模式", mapOf("all" to "全部模式", *GameMode.entries.map { it.name to it.title }.toTypedArray()), modeKey) { modeKey = it }
     CardBlock {
+        if (view != null && view.conflictingSources > 0) {
+            Text("比赛库中有 ${view.conflictingSources} 场的本机与共享记录不一致，暂未计入。其他比赛照常统计。",
+                style = MaterialTheme.typography.bodySmall)
+        }
         if (summary.incomplete > 0) Text(if (scoped) "含待复核比赛" else "${summary.incomplete} 场个人记录不完整，比分仍计入。", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
         Text("${summary.games.size} 场比赛 · ${summary.wins}胜${summary.losses}负${summary.ties}平", Modifier.testTag("stats-team-record"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         StatisticsMetricGrid(listOf("累计得分" to "${summary.runs}", "累计失分" to "${summary.runsAllowed}", "净胜分" to "${summary.runs - summary.runsAllowed}"))
@@ -845,7 +849,7 @@ internal fun PlayerStatisticsDetail(
                     } ?: Text("无守备记录", fontSize = 12.sp)
                 }
                 TextButton(onClick = {
-                    val target = if (season != null) season.archiveTarget(game.id)
+                    val target = if (season != null) season.archiveTarget(game.id, team.id)
                         else sharedTeamID?.let { it to game.id }
                     if (target == null) {
                         onClose()

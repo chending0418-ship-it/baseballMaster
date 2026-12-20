@@ -502,7 +502,7 @@ class ScorekeeperViewModel(application: Application, private val saved: SavedSta
                 id,
                 team("practice-home", "主队"),
                 team("practice-away", "客队"),
-                Rules(mode, recordingMethod = method),
+                Rules(mode, innings = 1, inningsLimit = if (mode == GameMode.slowPitch) 1 else null, recordingMethod = method),
                 practice = true,
             )
         open(id)
