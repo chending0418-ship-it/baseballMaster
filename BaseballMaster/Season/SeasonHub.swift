@@ -121,7 +121,7 @@ struct SeasonHub<Content: View>: View {
                     Text("请核对比赛来源或赛会关联。原比赛和逐球记录已保留。")
                     Button("重试") { retry += 1; load() }.buttonStyle(SecondaryButtonStyle())
                 }.padding()
-            } else if let output, output.snapshot == work.snapshot, output.book == work.book {
+            } else if let output, output.book == work.book, work.snapshot.canKeepShowing(output.snapshot) {
                 content(output) { next, filter in commit(next, filter, replacing: output) }
             } else {
                 ProgressView("正在统计比赛")

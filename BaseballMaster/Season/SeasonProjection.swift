@@ -11,7 +11,7 @@ struct SeasonSnapshot: Equatable {
     }
 
     let games: [StoredGame]
-    let sharedCups: [SeasonCup]
+    private(set) var sharedCups: [SeasonCup]
     let directory: [SeasonClub]
     let rosters: [UUID: Team]
     let origins: [String: String]
@@ -57,6 +57,18 @@ struct SeasonSnapshot: Equatable {
         rosters = Dictionary(available.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         directory = clubs
         origins = roles
+    }
+
+    // The first list of shared cups arrives asynchronously. It can only add
+    // menu choices to an ungrouped snapshot. Keep the current controls mounted
+    // during that evaluation, but never reuse data after a removal or access change.
+    func canKeepShowing(_ previous: Self) -> Bool {
+        if previous.sharedCups.isEmpty && !sharedCups.isEmpty {
+            var base = self
+            base.sharedCups = []
+            return base == previous
+        }
+        return self == previous
     }
 
     func project(_ book: SeasonBook, query: SeasonQuery) -> SeasonRequest {

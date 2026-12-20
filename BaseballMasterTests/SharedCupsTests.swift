@@ -114,6 +114,7 @@ final class SharedCupsTests: XCTestCase {
         let cup = SharedCup(id: UUID(), name: "校际杯", gameIDs: matches.map(\.id) + [UUID()], revision: 1)
         let page = SharedCupPage(teamID: team.id, cups: [cup], addableGameIDs: [])
         let directory = store.teamSharing.sharedCups
+        let before = SeasonSnapshot(store)
         let initial = try XCTUnwrap(directory.begin(team.id, write: false))
         XCTAssertNil(directory.begin(team.id, write: false))
         let mutation = try XCTUnwrap(directory.begin(team.id, write: true))
@@ -124,13 +125,18 @@ final class SharedCupsTests: XCTestCase {
         XCTAssertEqual(projected.name, "球队 · 校际杯")
         XCTAssertEqual(projected.members, [try XCTUnwrap(imported.historySourceID).uuidString.lowercased(),
                                             game.id.uuidString.lowercased()])
-        XCTAssertEqual(SeasonSnapshot(store).sharedCups, [projected])
+        let withCups = SeasonSnapshot(store)
+        XCTAssertEqual(withCups.sharedCups, [projected])
+        XCTAssertTrue(withCups.canKeepShowing(before))
+        XCTAssertFalse(before.canKeepShowing(withCups))
         XCTAssertTrue(try store.loadSeasonBook().cups.isEmpty)
         let late = try XCTUnwrap(directory.begin(team.id, write: false))
         let state = store.teamSharing.state
         var revoked = state
         revoked.teams.removeAll()
         try store.teamSharing.persist(revoked)
+        XCTAssertFalse(SeasonSnapshot(store).canKeepShowing(withCups))
+        XCTAssertFalse(SeasonSnapshot(store).canKeepShowing(before))
         XCTAssertTrue(store.sharedSeasonCups.isEmpty)
         try store.teamSharing.persist(state)
         XCTAssertFalse(directory.finish(team.id, ticket: late, page: page))
