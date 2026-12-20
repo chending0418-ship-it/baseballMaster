@@ -309,6 +309,43 @@ import XCTest
         XCTAssertNil(revoked.totals.innings)
     }
 
+    func testSharedObservationKeepsBothParticipantsAndDeduplicatesItsLocalOriginal() throws {
+        struct Documents: SharedMatchStorage {
+            let value: SharedMatchLocalState
+            func load() throws -> SharedMatchLocalState { value }
+            func save(_ state: SharedMatchLocalState) throws {}
+        }
+        let store = try loaded()
+        let original = try XCTUnwrap(store.games.first { $0.id == SeasonCFixture.uuid("g3") })
+        XCTAssertTrue(original.isObservation)
+        var documents = store.sharedMatches.state
+        var archived = original
+        archived.id = documents.matches[0].id
+        documents.matches[0].historySourceID = original.id
+        documents.matches[0].payload = archived
+        documents.matches[0].playerLinks = [.init(sourceID: SeasonCFixture.uuid("B7"), targetID: UUID())]
+        store.sharedMatches = SharedMatchCoordinator(store: store, service: store.sharedMatches.service,
+                                                     storage: Documents(value: documents))
+        let query = SeasonQuery(team: key("B"), cup: "cup", detailPlayer: key("B7"))
+        let book = SeasonCFixture.book
+        let withOriginal = try SeasonSnapshot(store).project(book, query: query).prepared().evaluate()
+        XCTAssertEqual(withOriginal.ids, [key("g1"), key("g3")])
+        XCTAssertEqual(withOriginal.runs, 7)
+        store.games.removeAll { $0.id == original.id }
+        let snapshot = SeasonSnapshot(store)
+        let request = try snapshot.project(book, query: query).prepared()
+        let onlyArchive = try request.evaluate()
+        XCTAssertEqual(onlyArchive.ids, withOriginal.ids)
+        XCTAssertEqual(onlyArchive.players, withOriginal.players)
+        let player = try XCTUnwrap(onlyArchive.players.first { $0.id == key("B7") })
+        XCTAssertEqual(snapshot.contactDetails(result: onlyArchive, player: player, input: request).count, 5)
+        XCTAssertTrue(try request.evaluate(SeasonQuery(team: key("F"))).ids.isEmpty)
+        XCTAssertTrue(try request.evaluate(SeasonQuery(team: key("C"))).ids.contains(key("g3")))
+        try store.teamSharing.persist(TeamDirectoryState())
+        let revoked = try SeasonSnapshot(store).project(book, query: query).prepared().evaluate()
+        XCTAssertEqual(revoked.ids, [key("g1")])
+    }
+
     func testScheduleAndCorrectionInvalidateResults() throws {
         let store = try loaded()
         var book = SeasonCFixture.book

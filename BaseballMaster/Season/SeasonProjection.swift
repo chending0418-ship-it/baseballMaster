@@ -47,8 +47,8 @@ struct SeasonSnapshot: Equatable {
         for team in store.archivedTeams { add(team.id, team.name, "历史") }
         for team in shared.teams where permitted.contains(team.id) { add(team.id, team.name, "共享") }
         for game in games.sorted(by: { $0.updatedAt > $1.updatedAt }) {
-            add(game.sharedTeamID ?? game.ourTeamID ?? game.ourTeam.id, game.ourTeam.name, game.isObservation ? "观赛" : "历史")
-            add(game.opponentTeamID ?? game.opponent.id, game.opponent.name, game.isObservation ? "观赛" : "历史")
+            add(game.seasonTeamID, game.ourTeam.name, game.isObservation ? "观赛" : "历史")
+            add(game.seasonOpponentID, game.opponent.name, game.isObservation ? "观赛" : "历史")
         }
         let available = store.teams + store.opponentTeams + store.archivedTeams
             + shared.sharedRosterTeams.filter { permitted.contains($0.id) }
@@ -71,10 +71,23 @@ struct SeasonSnapshot: Equatable {
 }
 
 extension StoredGame {
+    // A club may store an observation of two other teams. Its archive and
+    // roster mappings confer access but do not make it a participant.
+    fileprivate var seasonTeamID: UUID {
+        isObservation ? ourTeam.id : sharedTeamID ?? ourTeamID ?? ourTeam.id
+    }
+    fileprivate var seasonOpponentID: UUID {
+        isObservation ? opponent.id : opponentTeamID ?? opponent.id
+    }
+
+    func seasonPlayerID(_ player: UUID, home: Bool) -> UUID {
+        !isObservation && home == isHome ? statisticsIdentity(for: player) : player
+    }
+
     fileprivate func seasonGame(_ document: SeasonSnapshot.Official?) -> SeasonGame {
         let source = (historySourceID ?? document?.source ?? id).seasonKey
-        let ours = (sharedTeamID ?? ourTeamID ?? ourTeam.id).seasonKey
-        let other = (opponentTeamID ?? opponent.id).seasonKey
+        let ours = seasonTeamID.seasonKey
+        let other = seasonOpponentID.seasonKey
         let home = isHome ? ours : other
         let away = isHome ? other : ours
         let details = state.reportFielding
@@ -95,7 +108,7 @@ extension StoredGame {
             return team.players.compactMap { player in
                 let key = player.id
                 guard ids.contains(key) else { return nil }
-                let id = ownSide ? statisticsIdentity(for: key) : key
+                let id = seasonPlayerID(key, home: asHome)
                 let points = (contacts[key] ?? []).compactMap { event -> SeasonPoint? in
                     guard event.isTop != asHome, let point = event.battedBall?.illustration else { return nil }
                     return SeasonPoint(x: point.x, y: point.y, label: event.seasonContactLabel)
@@ -167,7 +180,7 @@ extension SeasonSnapshot {
             let home = match.home == team
             let roster = (home ? game.state.homeTeam : game.state.awayTeam).players
             let ids = Set(roster.filter { member in
-                let id = home == game.isHome ? game.statisticsIdentity(for: member.id) : member.id
+                let id = game.seasonPlayerID(member.id, home: home)
                 return resolved(id.seasonKey, mapping) == person
             }.map(\.id))
             for event in game.state.scoringEvents ?? [] where event.category == .battedBall && event.isTop != home {

@@ -41,7 +41,7 @@ extension SeasonReport {
             let side = atHome ? game.state.homeTeam : game.state.awayTeam
             var people = [UUID: String]()
             for member in side.players {
-                let key = atHome == game.isHome ? game.statisticsIdentity(for: member.id) : member.id
+                let key = game.seasonPlayerID(member.id, home: atHome)
                 let raw = key.uuidString.lowercased()
                 let linked = book.playerLinks.first { $0.team == team && $0.from == raw }?.to ?? raw
                 people[member.id] = aliases[linked]
