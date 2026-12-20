@@ -344,7 +344,7 @@ internal object ReportExport {
         val period = if (range == null) "年度" else "所选范围"
         val scope = ReportStatisticsProjection.scope(summary.games)
         Writer(if (range == null) "ANNUAL REPORT / 球队年度报告" else "TEAM REPORT / 球队统计报告", team.name,
-            subtitle = "${range ?: year} · ${if (isFiltered) "所选比赛统计" else if (sourceNote == null) "完整球队年度数据" else "球队年度统计"} · ${summary.games.size} 场已结束比赛").use { w ->
+            subtitle = "${range ?: year} · ${if (isFiltered || range != null || mode != null) "所选比赛统计" else if (sourceNote == null) "完整球队年度数据" else "球队年度统计"} · ${summary.games.size} 场已结束比赛").use { w ->
             sourceNote?.let { w.line("共享球队 · $it", 9f, muted = true) }
             if (summary.incomplete > 0) w.line("统计范围包含过程或责任待确认的比赛，统计可能不完整。", bold = true)
             w.metrics(listOf("比赛" to "${summary.games.size}", "胜 / 负 / 平" to "${summary.wins} / ${summary.losses} / ${summary.ties}",
