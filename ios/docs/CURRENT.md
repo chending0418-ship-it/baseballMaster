@@ -27,7 +27,7 @@
 | 3.1.5 送审材料 | 11 月 10 日已上传的 Build 2 含语音。12 月 2 日官网已更新中英文赛后报告隐私说明。共享报告已在生产启用。[官网变更](https://github.com/chending0418-ship-it/baseballmaster.cc/pull/8)[送审清单](releases/3.1.5/APPSTORE-填写清单.md) |
 | 发布资料 | [3.1.2 材料入口](releases/3.1.2/README-先看这里.md)、[正式归档证据](releases/3.1.2/ARCHIVE.md)、[开发与验收](releases/3.1.2/DEVELOPMENT.md)；其中按日期保留的“未上传／未上架”为历史阶段 |
 | 服务状态 | 上海球队服务于 2026-11-17 启用 `game-analysis`。球队健康检查通过，其他服务未重启。部署和在线验收见 3.1.3 计划 |
-| 共享服务 · 2026-12-30 独立分支 | [历史比赛完整同步、归档、转播、开屏与回退核对](<plans/3.3.0 发布功能计划.md#service-review-20261230>)已在本机用合成数据验证，未合并或部署。上方 12 月 21 日送审准备为历史阶段，3.3.0（5）的正式上架回执另见 [PR #95](https://github.com/chending0418-ship-it/baseballMaster/pull/95)。 |
+| 共享服务 · 2026-12-30 已上线 | [PR #96](https://github.com/chending0418-ship-it/baseballMaster/pull/96) 合并提交 `75a879c`，北京时间 18:07 上线。已验证[历史比赛同步、删除归档、转播和开屏](<plans/3.3.0 发布功能计划.md#service-review-20261230>)及[备份、回退与兼容性](../../collaboration/deploy/verify-service-bundle.md#production-20261230)。本次只发布服务。iOS 3.3.0（5）正式上架回执另见 [PR #95](https://github.com/chending0418-ship-it/baseballMaster/pull/95)。 |
 | 共享服务维护 | [collaboration](../../collaboration/PROTOCOL.md)、[live](../../live/README.md)仍由 iOS／服务工作入口管理 |
 | Admin 实时直播 | 「打开观赛页」支持临时直播与共享球队直播。验证与上海生产部署回执见 [PR #50](https://github.com/chending0418-ship-it/baseballMaster/pull/50) |
 | Android | [Android CURRENT](../../android/docs/CURRENT.md)，独立版本与发布计划，不在此复制进度 |
