@@ -46,7 +46,21 @@ try {
     const {maintain}=await load(dir,'maintenance');
     store=new Service(opts);
     const active=store.games.create(t,d,op(fixture()));
-    const result=store.broadcasts.publish(t,d,{snapshot:{...uiSnapshot(),gameID:active.id},writerEpoch:1});
+    // Reopened historical copies use a different Android ID. That ID
+    // must never silently bind the wrong game, even on the fallback.
+    const imported=fixture(true);
+    const sourceID=imported.payload.id;
+    imported.payload.id=imported.projection.gameID=active.id;
+    imported.payload.ourTeamID=imported.payload.state.homeTeam.id;
+    imported.payload.isHome=true;
+    Object.assign(imported,{sourceID,sourceTeamID:imported.payload.ourTeamID,playerLinks:[]});
+    const previewToken=store.imports.preview(t,d,imported).token;
+    const second=store.imports.commit(t,d,op({...imported,previewToken,independent:true}));
+    assert.throws(()=>store.broadcasts.publish(t,d,{snapshot:{...uiSnapshot(),gameID:active.id},writerEpoch:1}),
+      err=>err.code==='broadcast_game_ambiguous');
+    store.games.deleteOrRestore(t,second.id,d,op({deleted:true,baseRevision:1,writerEpoch:1}));
+    const activeSource=store.games.document(t,active.id,d).payload.id;
+    const result=store.broadcasts.publish(t,d,{snapshot:{...uiSnapshot(),gameID:activeSource},writerEpoch:1});
     assert.equal(result.selected,true);
     assert.equal(store.broadcasts.read(code).active,true);
     store.games.deleteOrRestore(t,active.id,d,op({deleted:true,baseRevision:1,writerEpoch:1}));
@@ -65,7 +79,7 @@ try {
     assert.equal(store.games.document(t,g.id,d).payload,null);
     const item=store.archives.item(t,g.id,d,store.archives.manifest(t,d).snapshot);
     assert.deepEqual(item.payload,original.payload);assert.equal(item.deleted,true);
-    passes.push({commit:dir===current?candidate.servicesCommit:previous.servicesCommit,visible:found.size,archiveIntact:true,feedRetired:true});
+    passes.push({commit:dir===current?candidate.servicesCommit:previous.servicesCommit,visible:found.size,archiveIntact:true,feedRetired:true,ambiguousCopyBlocked:true});
     close();
   }
   assert.deepEqual(verify('--check-rollback',rollback),previous);

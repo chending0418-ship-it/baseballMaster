@@ -119,3 +119,17 @@ test('large existing database: 5,201 distinct games, mixed years, no page cap an
   const other=h.store.register(randomBytes(32).toString('base64url'),{label:'非成员'}).deviceID;
   assert.throws(()=>h.store.games.list(h.team,other),e=>e.status===404 || e.status===403);
 });
+
+test('each history page rechecks membership once, and stops after revocation', t => {
+  const h = history(t,41);
+  const membership = h.store.membership.bind(h.store);
+  let checks = 0;
+  h.store.membership = (...args) => { checks++; return membership(...args); };
+  const page = h.page();
+  assert.equal(page.games.length,40);
+  assert.equal(checks,1);
+  assert.ok(page.games.every(row => row.canManageAccess && row.canWrite));
+  h.store.db.prepare('UPDATE member_devices SET active=0 WHERE team_id=? AND device_id=?').run(h.team,h.device);
+  assert.throws(() => h.page(page.cursor), err => err.status===404);
+  assert.equal(checks,2);
+});

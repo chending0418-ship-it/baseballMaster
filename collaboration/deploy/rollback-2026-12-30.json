@@ -7,7 +7,7 @@
   "files": {
     "live/package.json": "f577546f6fa7a5d2f9790c90340694ffbf860f1e940256d716320e962601a52b",
     "live/public/app-icon.png": "26cd1716a8f86fcd82b124be9e9f2869f43f7fccb02f24737a0390566fb3cc4c",
-    "live/public/app.js": "ca6db0345b51ae939a6e4fc4ce44baa1a122d4e1eb82407e29cfb3e637a1256d",
+    "live/public/app.js": "94929720e4ac7a5cab033e1755a66a6a944ef48863af4c5c11108f315acee4c9",
     "live/public/index.html": "f763908366ec04710a5b9b8ae39a1bb29357d5d5bccfdeec7afb49ce2162f821",
     "live/public/overlay.css": "338dc8669d6ec079591f347114bd00cca44c2ead2111b6bdf85837f3f749baa5",
     "live/public/overlay.html": "b6086cfb620d3bb4657f2ef3bde458b2e84c5d3279ce2a9d0025a252add49ed2",
@@ -28,12 +28,12 @@
     "team/collaboration/admin/public/style.css": "21c7c780484d820c588f9b6828e23cb9ccddcadc8a8ab186fa1be7e7425b8c51",
     "team/collaboration/archive.mjs": "9c74ece21ffc98de4b8ea0a1ac24302ebbdaec7f6a04b990b5e80a563c358721",
     "team/collaboration/backup.mjs": "a08a98080e7786f7ab434ec5695676ecb1f68010366056d393ed93891638825d",
-    "team/collaboration/broadcasts.mjs": "34196049b3bfce469f5c1f7e389b756f3d23b6a68a755d3ccfae275326ab1fb8",
+    "team/collaboration/broadcasts.mjs": "90776fdbcfda59bc82e09004112bf2556b67691cd44c3475606326d8d2c3b7a7",
     "team/collaboration/credentials.mjs": "2e1765ce1720f865017fe711dad5f042e742ed557e8844c7de8bafd4b00e062b",
     "team/collaboration/cups.mjs": "40770c6c36ff91df1ccb79955198ecb67c3254248324b8c2e28be3e234900b9b",
     "team/collaboration/drafts.mjs": "aa8b266a5ceb1ee6006a15706e291500db43865b0a0aed3a5db1f6c4580a7a42",
     "team/collaboration/game-analysis.mjs": "c8610cd94261e6897b0770d2251f7fe5346b9d717308876533c48c2b20222f10",
-    "team/collaboration/games.mjs": "48b6598bf1df0d98a22b1289af8be7fc09b96af6231fd44cc68931c139623b53",
+    "team/collaboration/games.mjs": "d5608fd7e8de650f65709a27ea96a8d4eeefe398d431145bedf5f9185b3a70fb",
     "team/collaboration/imports.mjs": "93e145670d6ece2f1734754dc8656a09f0453eeb96cc08916ffb7943e48ec182",
     "team/collaboration/launch-screen.mjs": "3a22c7fe4b05c9765a4a8f07724559748d35b8c148b19a86336084858109f89b",
     "team/collaboration/lifecycle.mjs": "09a15608f394b666b31f8ba4c1477dc1b25d63f7e74eab3afab51515b74e2f4e",
@@ -60,6 +60,6 @@
     "collaboration/deploy/nginx-v3.conf": "8ead9cebca448df9a8e18df966560ddb143835e93bd3cdf48af91ba76dfb1630",
     "live/deploy/nginx-obs-overlay.conf": "db72d9e57e5cbf23baeeea94c12877b5c156687b49f8f3c72a076dc60bf413f3"
   },
-  "servicesCommit": "23c3da965fbac5e22a73b3d3c21aa4c29a2e3973",
-  "websiteCommit": "24dd5ac7a6a9a555ccaa051c697cfe8544d9b728"
+  "servicesCommit": "17d5cc12c85cf713da45f4500af504b31b53fe82",
+  "websiteCommit": "7de03d18aed620cbe16083e4c7904cafe8486959"
 }

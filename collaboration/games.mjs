@@ -139,7 +139,9 @@ export class GameService {
     this.check(['admin','scorer'].includes(m.role), 409, 'invalid_target', '接手设备必须属于有效记录员或管理员。'); return m;
   }
   metadata(row, device) {
-    const member = this.store.membership(row.team_id, device);
+    return this.#metadataForMember(row, device, this.store.membership(row.team_id, device));
+  }
+  #metadataForMember(row, device, member) {
     const h = this.db.prepare('SELECT * FROM handoffs WHERE game_id=?').get(row.id);
     const writer = this.db.prepare(`SELECT m.role,m.active,d.active AS linked FROM members m JOIN member_devices d ON d.member_id=m.id
       WHERE m.id=? AND d.device_id=?`).get(row.responsible_member, row.writer_device);
@@ -283,7 +285,9 @@ export class GameService {
     });
   }
   list(team,device,cursor = 0) {
-    this.store.membership(team,device);
+    // This synchronous query covers exactly one team. Never carry authorization
+    // across requests: a member can lose access between two consecutive pages.
+    const member = this.store.membership(team,device);
     this.check(Number.isSafeInteger(cursor) && cursor >= 0);
     // Compaction removes a change only when a later change for the same game
     // survives, including tombstones. Every earlier position can still catch up,
@@ -307,7 +311,7 @@ export class GameService {
       ORDER BY c.sequence LIMIT 41`).all(team,cursor);
     const hasMore = rows.length > 40;
     if (hasMore) rows.pop();
-    return { games: rows.map(r => ({ ...this.metadata(r,device), title:r.title, playedAt:r.playedAt, timeZone:r.timeZone,
+    return { games: rows.map(r => ({ ...this.#metadataForMember(r,device,member), title:r.title, playedAt:r.playedAt, timeZone:r.timeZone,
       status: r.deleted ? 'deleted' : ['ongoing','completed','scheduled'][r.status] })), cursor: rows.at(-1)?.sequence ?? cursor, hasMore,
       recoveryEpoch: this.db.prepare("SELECT value FROM metadata WHERE key='recoveryEpoch'").get().value };
   }
