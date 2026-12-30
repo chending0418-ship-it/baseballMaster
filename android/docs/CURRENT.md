@@ -1,6 +1,8 @@
 # 棒球比赛记录大师 · Android 当前入口
 
-更新于 2026-12-21。本文件是 Android 唯一现行状态入口。
+更新于 2026-12-30。本文件是 Android 唯一现行状态入口。
+
+**下一次常规更新 · 已排期**　[历史比赛完整同步与自动续传](<plans/下一版 发布功能计划.md#android-next-history>) 为必带项。开工先核对本地分支 `codex/android/history-recovery-20261230`，打包前核验候选版本。修复已独立验收，尚未合入或发布，版本号待定。
 
 **Android 1.0.0（43）官网正式版。** 2026-12-21 00:16（北京时间）[官网下载区](https://baseballmaster.cc/scorekeeper#download)已恢复 1.0.0。[签名、覆盖更新和验证](releases/1.0.0-Build43-官网正式版.md) · [版本计划](<plans/1.0.0 发布功能计划.md#five-tabs>)。原官网版在本机直接更新，保留比赛。官网的（39）下载继续关闭。
 
