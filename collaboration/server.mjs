@@ -396,10 +396,13 @@ export function createCollaborationServer(options = {}) {
       const peer = req.socket.remoteAddress, forwarded = req.headers['x-real-ip'];
       const key = options.trustProxy && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer) && typeof forwarded === 'string' && isIP(forwarded) ? forwarded : peer;
       for (const [ip, window] of windows) if (window.until <= now) windows.delete(ip);
+      if (!windows.has(key) && windows.size >= 10000) res.setHeader('Retry-After','60');
       requireValue(windows.has(key) || windows.size < 10000,429,'rate_limited','请求过于频繁，请稍后重试。');
       const window = windows.get(key) ?? { count: 0, until: now + 60_000 };
       windows.set(key, window); window.count++;
-      requireValue(window.count <= (options.requestsPerMinute ?? 180), 429, 'rate_limited', '请求过于频繁，请稍后重试。');
+      const withinLimit = window.count <= (options.requestsPerMinute ?? 180);
+      if (!withinLimit) res.setHeader('Retry-After',String(Math.max(1,Math.ceil((window.until-now)/1000))));
+      requireValue(withinLimit, 429, 'rate_limited', '请求过于频繁，请稍后重试。');
       if(launchScreen.public(req,res,path)||drillBuddyLaunchScreen.public(req,res,path))return;
       requireValue(req.headers['x-bm-protocol'] === String(PROTOCOL), 426, 'upgrade_required', '请更新 App 后重试。');
       const token = /^Bearer ([A-Za-z0-9_-]+)$/.exec(req.headers.authorization ?? '')?.[1];

@@ -21,7 +21,8 @@ test('configured loopback proxy separates real viewers; untrusted forwarded head
   const app=createCollaborationServer({trustProxy,requestsPerMinute:1});app.server.listen(0,'127.0.0.1');await new Promise(r=>app.server.once('listening',r));
   const origin=`http://127.0.0.1:${app.server.address().port}${BASE}`;
   try {const request=ip=>fetch(origin+'/devices',{method:'POST',headers:{'X-Real-IP':ip,'X-BM-Protocol':'1','Content-Type':'application/json',Authorization:'Bearer '+secret()},body:JSON.stringify({label:'iPhone'})});
-   assert.equal((await request('192.0.2.1')).status,200);assert.equal((await request('192.0.2.2')).status,trustProxy?200:429);
+   assert.equal((await request('192.0.2.1')).status,200);const response=await request('192.0.2.2');assert.equal(response.status,trustProxy?200:429);
+   const wait=response.headers.get('Retry-After');if(trustProxy)assert.equal(wait,null);else assert.ok(Number(wait)>=1 && Number(wait)<=60);
    assert.equal((await request('192.0.2.1')).status,429);
   }finally{app.server.closeAllConnections();await new Promise(r=>app.server.close(r));app.store.close();}
  }

@@ -40,6 +40,7 @@ export class GameService {
       CREATE UNIQUE INDEX IF NOT EXISTS shared_source ON shared_games(team_id,source_id);
       CREATE TABLE IF NOT EXISTS game_changes(sequence INTEGER PRIMARY KEY AUTOINCREMENT,team_id TEXT NOT NULL,game_id TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS changes_team ON game_changes(team_id,sequence);
+      CREATE INDEX IF NOT EXISTS changes_team_game_sequence ON game_changes(team_id,game_id,sequence);
       CREATE TABLE IF NOT EXISTS cursor_floors(team_id TEXT PRIMARY KEY,sequence INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS handoffs(game_id TEXT PRIMARY KEY REFERENCES shared_games(id),id TEXT NOT NULL,
         source_device TEXT NOT NULL,target_device TEXT NOT NULL,target_member TEXT NOT NULL,revision INTEGER NOT NULL,epoch INTEGER NOT NULL,digest TEXT NOT NULL);
@@ -274,13 +275,32 @@ export class GameService {
     });
   }
   list(team,device,cursor = 0) {
-    this.store.membership(team,device); this.check(int(cursor));
-    const floor = this.db.prepare('SELECT sequence FROM cursor_floors WHERE team_id=?').get(team)?.sequence ?? 0;
-    this.check(cursor === 0 || cursor >= floor,410,'cursor_expired','同步记录已整理，请重新核对完整球队资料。本机草稿会保留。');
-    const rows = this.db.prepare(`SELECT g.*,MAX(c.sequence) AS sequence FROM shared_games g JOIN game_changes c ON c.game_id=g.id
-      WHERE g.team_id=? GROUP BY g.id HAVING MAX(c.sequence)>? ORDER BY sequence LIMIT 40`).all(team,cursor);
-    return { games: rows.map(r => ({ ...this.metadata(r,device), title: r.deleted ? '' : (() => { const s=JSON.parse(r.projection).snapshot; return s.away.name+' vs '+s.home.name; })(),
-      status: r.deleted ? 'deleted' : ['ongoing','completed','scheduled'][JSON.parse(r.payload).status] })), cursor: rows.at(-1)?.sequence ?? cursor, hasMore: rows.length === 40,
+    this.store.membership(team,device);
+    this.check(Number.isSafeInteger(cursor) && cursor >= 0);
+    // Compaction removes a change only when a later change for the same game
+    // survives, including tombstones. Every earlier position can still catch up,
+    // even when its own row was compacted between two page requests.
+    const latest = this.db.prepare('SELECT MAX(sequence) AS last FROM game_changes WHERE team_id=?').get(team).last ?? 0;
+    this.check(cursor <= latest,410,'cursor_expired','同步位置无效，请重新核对完整球队资料。本机草稿会保留。');
+    // Seek in team sequence order; do not group or materialize the whole team's
+    // scoring documents for each page. Fetch one extra row to detect the end.
+    const rows = this.db.prepare(`SELECT c.sequence,g.id,g.team_id,g.revision,g.epoch,g.writer_device,
+      g.responsible_member,g.updated_at,g.deleted,g.digest,g.access_mode,g.access_version,
+      g.view_code,g.live_enabled,g.live_code,g.live_expires_at,
+      CASE WHEN NOT g.deleted THEN json_extract(g.projection,'$.snapshot.away.name') || ' vs ' ||
+        json_extract(g.projection,'$.snapshot.home.name') ELSE '' END AS title,
+      CASE WHEN NOT g.deleted THEN json_extract(g.projection,'$.playedAt') END AS playedAt,
+      CASE WHEN NOT g.deleted THEN json_extract(g.projection,'$.timeZone') END AS timeZone,
+      CASE WHEN NOT g.deleted THEN json_extract(g.payload,'$.status') END AS status
+      FROM game_changes c JOIN shared_games g ON g.id=c.game_id AND g.team_id=c.team_id
+      WHERE c.team_id=? AND c.sequence>? AND NOT EXISTS (
+        SELECT 1 FROM game_changes later WHERE later.team_id=c.team_id
+          AND later.game_id=c.game_id AND later.sequence>c.sequence)
+      ORDER BY c.sequence LIMIT 41`).all(team,cursor);
+    const hasMore = rows.length > 40;
+    if (hasMore) rows.pop();
+    return { games: rows.map(r => ({ ...this.metadata(r,device), title:r.title, playedAt:r.playedAt, timeZone:r.timeZone,
+      status: r.deleted ? 'deleted' : ['ongoing','completed','scheduled'][r.status] })), cursor: rows.at(-1)?.sequence ?? cursor, hasMore,
       recoveryEpoch: this.db.prepare("SELECT value FROM metadata WHERE key='recoveryEpoch'").get().value };
   }
   compactChanges(team) {
