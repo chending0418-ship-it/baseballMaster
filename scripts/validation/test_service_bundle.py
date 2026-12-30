@@ -22,6 +22,17 @@ class BundleTest(unittest.TestCase):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(b'candidate')
 
+    def test_rejects_old_maintenance_even_if_other_runtime_files_match(self):
+        import json
+        pins = json.loads(bundle.ROLLBACK_LOCK.read_text())
+        name = 'team/collaboration/maintenance.mjs'
+        old = 'b705da2a5d2a12d1e6388d73971e334128bef37a2e35ef1cb24956613bcf127e'
+        self.assertNotEqual(pins['files'][name], old)
+        self.assertEqual(pins['files']['live/server.mjs'], pins['files']['team/live/server.mjs'])
+        (self.root / name).write_bytes(b'old maintenance')
+        with self.assertRaisesRegex(ValueError, 'changed ' + name):
+            bundle.verify(self.root, {**self.expected, name:pins['files'][name]})
+
     def test_detects_stale_copies_and_callers_even_if_both_copies_are_old(self):
         bundle.verify(self.root, self.expected)
         for path in self.files:

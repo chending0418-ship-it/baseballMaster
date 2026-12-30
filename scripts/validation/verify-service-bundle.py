@@ -24,10 +24,13 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def sources(website):
+ROLLBACK_LOCK = ROOT / 'collaboration/deploy/rollback-2026-12-30.json'
+
+
+def sources(website, pins=None):
     # Pin both heads before reading any blobs. An untracked local asset cannot sneak into a release.
-    app = git(ROOT, 'rev-parse', 'HEAD').decode().strip()
-    site = git(website, 'rev-parse', 'HEAD').decode().strip()
+    app = pins['servicesCommit'] if pins else git(ROOT, 'rev-parse', 'HEAD').decode().strip()
+    site = pins['websiteCommit'] if pins else git(website, 'rev-parse', 'HEAD').decode().strip()
     modules = git(ROOT, 'ls-tree', '--name-only', app + ':collaboration').decode().splitlines()
     modules = [f for f in modules if f.endswith('.mjs') or f == 'package.json']
     if not {'server.mjs', 'games.mjs', 'broadcasts.mjs', 'maintenance.mjs', 'launch-screen.mjs'} <= set(modules):
@@ -121,8 +124,21 @@ def main():
     action.add_argument('--prepare', type=Path, help='Create a new, previously absent, local review directory')
     action.add_argument('--check', type=Path, help='Verify a previously assembled local candidate, read-only')
     action.add_argument('--audit', type=Path, help='Compare an offline code manifest to both committed HEADs')
+    action.add_argument('--prepare-rollback', type=Path, help='Rebuild the separately reviewed, pinned fallback')
+    action.add_argument('--check-rollback', type=Path, help='Verify the actual fallback, not a current branch or user-supplied manifest')
     args = cli.parse_args()
-    files, manifest = sources(args.website)
+    pins = None
+    if args.check_rollback or args.prepare_rollback:
+        pins = json.loads(ROLLBACK_LOCK.read_text())
+        if args.check_rollback:
+            # The reviewed bytes can still be checked after branch cleanup.
+            verify(args.check_rollback, pins['files'])
+            print(json.dumps(pins, indent=2, sort_keys=True))
+            return
+        args.prepare = args.prepare_rollback
+    files, manifest = sources(args.website, pins)
+    if pins and manifest != pins:
+        raise ValueError('Rollback baseline differs from the reviewed service lock')
     if args.audit:
         receipt = json.loads(args.audit.read_text())
         if not isinstance(receipt, dict) or not isinstance(receipt.get('files'), dict):
