@@ -89,6 +89,8 @@ export class GameService {
       const row=this.row(team,game,device);
       this.check(body.baseRevision===row.revision && body.writerEpoch===row.epoch,409,'revision_conflict','比赛已有变化，请刷新核对。');
       this.check(!row.purged,410,'restore_expired','比赛已超过保留期限，无法恢复。');
+      // A second restore cannot rotate the revision or silently revoke a live/public game.
+      if (!body.deleted && !row.deleted) return this.metadata(row,device);
       this.check(body.deleted || this.store.now()-row.updated_at <= 30*86400000,410,'restore_expired','已超过恢复期限。');
       if (body.deleted || row.deleted) stopBroadcast = this.store.broadcasts.retireGame(row);
       if (body.deleted && row.deleted) return this.metadata(row,device);
