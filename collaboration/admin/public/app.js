@@ -6,8 +6,13 @@ const roles={admin:'管理员',scorer:'记录员',member:'成员'},access={close
 let authenticated=false,sequence=0,controller=null,expiryTimer=null;
 function reset(message=''){authenticated=false;sequence++;controller?.abort();clearTimeout(expiryTimer);$('shell').hidden=true;$('login').hidden=false;$('content').replaceChildren();$('message').textContent='';$('login-message').textContent=message;$('password').value='';}
 async function api(path,options={}){
- const response=await fetch('/admin/api/'+path,{cache:'no-store',credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...options.headers}});
- const data=await response.json();if(!response.ok){if(response.status===401&&path!=='login')reset('登录已到期，请重新输入密码。');throw new Error(data.error||'暂时无法读取资料，请稍后刷新。');}return data;
+ let response;
+ try{response=await fetch('/admin/api/'+path,{cache:'no-store',credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...options.headers}});}
+ catch(error){if(error.name==='AbortError')throw error;throw Error('网络连接失败，请检查网络后重试。');}
+ if(response.status===401&&path!=='login')reset('登录已到期，请重新输入密码。');
+ const fallback=response.status===413?'请求内容超过服务器限制。背景图最多 3 MB；若图片未超限，请联系管理员检查上传配置。':response.status===401?'登录已到期，请重新输入密码。':`服务器响应异常（HTTP ${response.status}），请稍后重试。`;
+ let data;try{data=await response.json();}catch{throw new Error(fallback);}
+ if(!response.ok)throw new Error(typeof data?.error==='string'?data.error:fallback);return data;
 }
 function enter(data){authenticated=true;$('login').hidden=true;$('shell').hidden=false;clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>reset('登录已到期，请重新输入密码。'),Math.max(0,data.expiresAt-Date.now()));render();}
 $('login-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;$('login-message').textContent='正在登录…';try{const data=await api('login',{method:'POST',body:JSON.stringify({password:$('password').value})});$('password').value='';enter(data);}catch(e){$('login-message').textContent=e.message;}finally{button.disabled=false;}});
@@ -25,6 +30,10 @@ function pagination(data,route,query){const wrap=n('div',undefined,'pager'),butt
 function matchRows(data,live=false){
  return data.items.map(row=>{
   const name=n('div');
+  if(row.purged){
+   name.append(n('strong','比赛记录 '+row.id.slice(0,8)),n('small',row.teamName));
+   return [name,'—',badge('正文已清理','gray'),date(row.updatedAt),'仅保留目录记录'];
+  }
   name.append(n('strong',(row.awayName||'客队')+' vs '+(row.homeName||'主队')),n('small',live?(row.source==='shared'?'共享球队直播':'临时直播'):date(row.playedAt)));
   const buttons=n('div',undefined,'actions');
   buttons.append(action('查看内容',()=>{location.hash=live?`live/${row.source}/${row.id}`:'game/'+row.id;}));
@@ -156,9 +165,16 @@ async function voiceCodePanel(signal) {
 }
 
 async function render(){
- if(!authenticated)return;const seq=++sequence;controller?.abort();controller=new AbortController();const read=path=>api(path,{signal:controller.signal});
+ if(!authenticated)return;const seq=++sequence;controller?.abort();controller=new AbortController();const {signal}=controller;const read=path=>api(path,{signal});
  const {route,query}=params(),base=route.split('/')[0],root=n('div');$('message').textContent='';$('content').setAttribute('aria-busy','true');
- document.querySelectorAll('nav a').forEach(a=>a.setAttribute('aria-current',a.hash==='#'+(base==='game'?'games':base)?'page':'false'));
+ const products=query.getAll('app');
+ const drillBuddy=route==='launch/drill-buddy'||products[0]==='drill-buddy';
+ const validLaunch=(route==='launch'||route==='launch/drill-buddy')&&
+  (products.length===0||(products.length===1&&products[0]==='drill-buddy'));
+ const activePage=base==='launch'?(validLaunch?(drillBuddy?'#launch/drill-buddy':'#launch'):''):'#'+(base==='game'?'games':base);
+ document.querySelectorAll('nav a').forEach(a=>a.setAttribute('aria-current',a.hash===activePage?'page':'false'));
+ // Detach the previous editor while another product loads. Never submit an old draft under a new heading.
+ if($('content').querySelector('.launch-form'))$('content').replaceChildren();
  try{
   if(route==='overview'){
    const data=await read('overview');const h=header('云端资料总览','网站总后台 · 登录后可查看和下载全部业务资料，与队内角色无关。');h.append(downloadAction('下载全部云端资料','export'));root.append(h);
@@ -168,17 +184,18 @@ async function render(){
   }else if(route==='voice-codes'){
    root.append(header('语音开启码','在这里手动生成 App 的一次性开启码，查看兑换状态或撤回设备的语音权限。'));
    root.append(await voiceCodePanel(controller.signal));
-  }else if(route==='launch'){
-   root.append(await window.BMLaunchEditor({read,api,header}));
+  }else if(base==='launch'){
+   if(!validLaunch)throw Error('未知的开屏配置。');
+   root.append(await window.BMLaunchEditor({read,api,header,drillBuddy}));
   }else if(route==='teams'){
    const data=await read('teams?'+query);root.append(header('球队资料','查看共享球队、球员姓名与背号、成员角色及球队比赛。'),filter(route,query,[['active','有效球队'],['dissolved','已解散球队'],['all','全部球队']]));
    root.append(data.items.length?table(['球队','球员','有效成员','比赛','创建时间','操作'],data.items.map(t=>[teamName(t),t.players||0,t.members,t.games,date(t.createdAt),action('查看球队',()=>{location.hash='teams/'+t.id;})])):n('p','没有符合条件的球队','empty'));root.append(pagination(data,route,query));
   }else if(route.startsWith('teams/')){
-   const id=route.split('/')[1],data=await read('teams/'+encodeURIComponent(id)),t=data.team;root.append(link('← 返回球队列表','teams','back'));const h=header(t.name,[t.city,t.dissolvedAt?'已解散':'共享球队',`创建于 ${date(t.createdAt)}`].filter(Boolean).join(' · '));h.append(downloadButton(id));root.append(h,n('p',`球队编号 ${t.id}`,'subline'),n('p',`已保存 ${data.storage.games} 场比赛 · ${size(data.storage.bytes)}。下载包含保留期内的已删除比赛，已清理正文不会恢复。`,'download-note'),link('查看这支球队的比赛 →','games?team='+id));
+   const id=route.split('/')[1],data=await read('teams/'+encodeURIComponent(id)),t=data.team;root.append(link('← 返回球队列表','teams','back'));const h=header(t.name,[t.city,t.dissolvedAt?'已解散':'共享球队',`创建于 ${date(t.createdAt)}`].filter(Boolean).join(' · '));h.append(downloadButton(id));root.append(h,n('p',`球队编号 ${t.id}`,'subline'),n('p',`已保存 ${data.storage.games} 场比赛 · ${size(data.storage.bytes)}。下载包含已归档的比赛。正文已清理的比赛仅保留目录记录。`,'download-note'),link('查看这支球队的比赛 →','games?team='+id));
    const players=n('section',undefined,'panel');players.append(n('h2','球员资料'));players.append(t.players?.length?table(['姓名','英文名','背号','状态'],t.players.map(p=>[p.chineseName||'—',p.englishName||'—',(p.numbers||[]).join(' / '),badge(p.archived?'已停用':'现役',p.archived?'gray':'')])):n('p','还没有球员','muted'));root.append(players);const members=n('section',undefined,'panel');members.append(n('h2','队内成员'),table(['称呼','角色','状态','有效设备'],data.members.map(m=>[m.nickname,roles[m.role]||m.role,m.active?'有效':'已移除',m.devices])));root.append(members);
   }else if(route==='games'||route==='live'){
    const live=route==='live',data=await read(route+'?'+query);let title=live?'实时直播':'云端比赛';if(query.get('team')){const team=await read('teams/'+query.get('team'));title=team.team.name+' · 比赛';root.append(link('← 查看球队资料','teams/'+team.team.id,'back'));}
-   root.append(header(title,live?'合并展示共享球队直播与原临时直播，列表每 15 秒刷新。':'查看比赛日期、比分、完整记录与统计。可从球队资料进入对应比赛列表。'),filter(route,query,live?[['ongoing','正在进行'],['completed','已终场 · 链接有效'],['all','全部有效直播']]:[['all','全部比赛'],['ongoing','进行中'],['completed','已结束'],['scheduled','待开赛'],['deleted','已归档']]));if(data.warning)root.append(n('p',data.warning,'notice'));root.append(data.items.length?table(['对阵','比分','状态','最近同步','操作'],matchRows(data,live)):n('p',live?'当前没有符合条件的有效直播':'没有符合条件的云端比赛','empty'));root.append(pagination(data,route,query));
+   root.append(header(title,live?'合并展示共享球队直播与原临时直播，列表每 15 秒刷新。':'查看比赛日期、比分、完整记录与统计。可从球队资料进入对应比赛列表。'),filter(route,query,live?[['ongoing','正在进行'],['completed','已终场 · 链接有效'],['all','全部有效直播']]:[['all','有效比赛'],['ongoing','进行中'],['completed','已结束'],['scheduled','待开赛'],['deleted','已归档'],['purged','正文已清理']]));if(data.warning)root.append(n('p',data.warning,'notice'));root.append(data.items.length?table(['对阵','比分','状态','最近同步','操作'],matchRows(data,live)):n('p',live?'当前没有符合条件的有效直播':'没有符合条件的云端比赛','empty'));root.append(pagination(data,route,query));
   }else if(route.startsWith('game/')||route.startsWith('live/')){
    const live=route.startsWith('live/'),data=await read(live?route:'games/'+route.slice(5));const h=header(live?'直播内容':'比赛内容',data.game?.teamName?`所属球队：${data.game.teamName}`:'当前临时直播');h.append(downloadAction(live?'下载直播内容':'下载比赛内容',(live?route:'games/'+route.slice(5))+'/download'));root.append(link('← 返回列表',live?'live':'games','back'),h);root.append(gameContent(data));
   }else{location.hash='overview';return;}

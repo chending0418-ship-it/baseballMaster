@@ -134,3 +134,30 @@ test('site owner downloads every team and single cloud/live contents without tea
   const r=await a.get(path+'/download');assert.equal(r.status,200);assert.match(r.headers.get('content-disposition'),/attachment/);const data=await r.json();assert.ok(data.snapshot);assert.equal(data.format,'BaseballMaster Admin Document');
  }
 });
+
+test('admin archive and purged filters separate intact exports from directory-only entries', async t => {
+  const a = await setup(t);
+  const archived = a.completed.id;
+  const synthetic = a.makeGame(a.team,true).id;
+  for (const id of [archived, synthetic]) {
+    a.store.games.deleteOrRestore(a.team,id,a.device,op({deleted:true,baseRevision:1,writerEpoch:1}));
+  }
+  a.advance(31 * 86400000);
+  assert.equal(maintain(a.store,[synthetic]).purgedGames,1);
+  const auth = await a.login(), headers = {Cookie:auth.cookie.split(';')[0]};
+  const get = path => a.get(path,{headers});
+  for (const [state,id] of [['deleted',archived],['purged',synthetic]]) {
+    const page = await (await get('games?state='+state+'&team='+a.team)).json();
+    assert.equal(page.total,1);
+    assert.equal(page.items[0].id,id);
+    assert.equal(page.items[0].purged,Number(state==='purged'));
+  }
+  for (const suffix of ['', '/download']) {
+    assert.equal((await get('games/'+synthetic+suffix)).status,404);
+    assert.equal((await get('games/'+archived+suffix)).status,200);
+  }
+  const files = unzip(Buffer.from(await (await get('teams/'+a.team+'/download')).arrayBuffer()));
+  assert.ok(files['matches/'+archived+'.json']);
+  assert.equal(files['matches/'+synthetic+'.json'],undefined);
+  assert.ok(files['manifest.json'].includes(synthetic));
+});

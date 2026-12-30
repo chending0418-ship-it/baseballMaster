@@ -36,25 +36,30 @@ export async function readLaunchUpload(req){
 }
 
 export class LaunchScreenService {
- constructor(store){
+ constructor(store,{drillBuddy=false}={}){
+  this.drillBuddy=drillBuddy;
+  this.launchPath=drillBuddy?'/api/v3/app/drill-buddy/launch-screen':LAUNCH_PATH;
+  this.assetPath=drillBuddy?'/api/v3/app/drill-buddy/launch-assets/':ASSET_PATH;
+  this.settingsTable=drillBuddy?'drill_buddy_launch_settings':'app_launch_settings';
+  this.assetsTable=drillBuddy?'drill_buddy_launch_assets':'app_launch_assets';
   this.store=store;this.db=store.db;
-  this.db.exec(`CREATE TABLE IF NOT EXISTS app_launch_settings(id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL);
-   CREATE TABLE IF NOT EXISTS app_launch_assets(sha TEXT PRIMARY KEY,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at INTEGER NOT NULL,body BLOB NOT NULL);`);
+  this.db.exec(`CREATE TABLE IF NOT EXISTS ${this.settingsTable}(id INTEGER PRIMARY KEY CHECK(id=1), config TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS ${this.assetsTable}(sha TEXT PRIMARY KEY,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at INTEGER NOT NULL,body BLOB NOT NULL);`);
  }
- get(){const row=this.db.prepare('SELECT config FROM app_launch_settings WHERE id=1').get();return row?JSON.parse(row.config):defaultLaunchConfig();}
+ get(){const row=this.db.prepare(`SELECT config FROM ${this.settingsTable} WHERE id=1`).get();return row?JSON.parse(row.config):{...defaultLaunchConfig(),...(this.drillBuddy?{message:''}:{})};}
  writable(extraBytes=0){
   check(this.db.prepare("SELECT value FROM metadata WHERE key='restoreQuarantine'").get()?.value!=='1',503,'服务正在核对恢复资料，暂不能修改开屏。');
   if(this.store.databaseDirectory&&this.store.minimumFreeBytes>0){const disk=statfsSync(this.store.databaseDirectory);check(disk.bavail*disk.bsize>=this.store.minimumFreeBytes+extraBytes,507,'服务存储空间不足，暂不能修改开屏。');}
  }
- descriptor(row){return {path:ASSET_PATH+row.sha+(row.mime==='image/png'?'.png':'.jpg'),sha256:row.sha,mimeType:row.mime,byteCount:row.body.length,width:row.width,height:row.height};}
+ descriptor(row){return {path:this.assetPath+row.sha+(row.mime==='image/png'?'.png':'.jpg'),sha256:row.sha,mimeType:row.mime,byteCount:row.body.length,width:row.width,height:row.height};}
  upload(data,mime){
   this.writable(data.length);check(data.length<=MAX_IMAGE_BYTES,413,'背景图不能超过 3 MB。');const {width,height}=dimensions(data,mime),sha=createHash('sha256').update(data).digest('hex');
-  const existing=this.db.prepare('SELECT * FROM app_launch_assets WHERE sha=?').get(sha);if(existing)return this.descriptor(existing);
+  const existing=this.db.prepare(`SELECT * FROM ${this.assetsTable} WHERE sha=?`).get(sha);if(existing)return this.descriptor(existing);
   this.db.exec('BEGIN IMMEDIATE');try{
-   this.db.prepare('INSERT INTO app_launch_assets VALUES(?,?,?,?,?,?)').run(sha,mime,width,height,this.store.now(),data);
+   this.db.prepare(`INSERT INTO ${this.assetsTable} VALUES(?,?,?,?,?,?)`).run(sha,mime,width,height,this.store.now(),data);
    // Keep the published image and the eight most recently uploaded candidates.
    const protectedSHA=this.get().backgroundImage?.sha256??'';
-   this.db.prepare('DELETE FROM app_launch_assets WHERE sha<>? AND sha NOT IN (SELECT sha FROM app_launch_assets ORDER BY created_at DESC,rowid DESC LIMIT 8)').run(protectedSHA);
+   this.db.prepare(`DELETE FROM ${this.assetsTable} WHERE sha<>? AND sha NOT IN (SELECT sha FROM ${this.assetsTable} ORDER BY created_at DESC,rowid DESC LIMIT 8)`).run(protectedSHA);
    this.db.exec('COMMIT');
   }catch(e){this.db.exec('ROLLBACK');throw e;}
   return this.descriptor({sha,mime,width,height,body:data});
@@ -70,20 +75,20 @@ export class LaunchScreenService {
   let backgroundImage=null;
   if(body.backgroundImage!==null){
    check(body.backgroundImage&&/^[a-f0-9]{64}$/.test(body.backgroundImage.sha256),400,'请先上传背景图片。');
-   const row=this.db.prepare('SELECT * FROM app_launch_assets WHERE sha=?').get(body.backgroundImage.sha256);check(row,400,'背景图片已失效，请重新上传。');backgroundImage=this.descriptor(row);
+   const row=this.db.prepare(`SELECT * FROM ${this.assetsTable} WHERE sha=?`).get(body.backgroundImage.sha256);check(row,400,'背景图片已失效，请重新上传。');backgroundImage=this.descriptor(row);
   }
   this.db.exec('BEGIN IMMEDIATE');try{
    const current=this.get();check(current.revision===body.revision,409,'配置已被其他窗口更新，请刷新后重试。');
    const config={schemaVersion:1,revision:current.revision+1,updatedAt:this.store.now(),enabled:body.enabled,message:body.message.trim(),displayDurationMs:body.displayDurationMs,startsAt:body.startsAt,endsAt:body.endsAt,backgroundImage};
-   this.db.prepare('INSERT INTO app_launch_settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config').run(JSON.stringify(config));this.db.exec('COMMIT');return config;
+   this.db.prepare(`INSERT INTO ${this.settingsTable} VALUES(1,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config`).run(JSON.stringify(config));this.db.exec('COMMIT');return config;
   }catch(e){this.db.exec('ROLLBACK');throw e;}
  }
  public(req,res,path){
-  if(path!==LAUNCH_PATH&&!path.startsWith(ASSET_PATH))return false;
+  if(path!==this.launchPath&&!path.startsWith(this.assetPath))return false;
   check(req.method==='GET'||req.method==='HEAD',405,'此接口只支持读取。');
-  if(path===LAUNCH_PATH){res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');res.writeHead(200);res.end(req.method==='HEAD'?undefined:JSON.stringify(this.get()));return true;}
-  const match=/^\/api\/v3\/app\/launch-assets\/([a-f0-9]{64})\.(png|jpg)$/.exec(path);check(match,404,'图片不存在。');
-  const row=this.db.prepare('SELECT * FROM app_launch_assets WHERE sha=?').get(match[1]);check(row&&((row.mime==='image/png')===(match[2]==='png')),404,'图片不存在。');
+  if(path===this.launchPath){res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');res.writeHead(200);res.end(req.method==='HEAD'?undefined:JSON.stringify(this.get()));return true;}
+  const match=/^([a-f0-9]{64})\.(png|jpg)$/.exec(path.slice(this.assetPath.length));check(match,404,'图片不存在。');
+  const row=this.db.prepare(`SELECT * FROM ${this.assetsTable} WHERE sha=?`).get(match[1]);check(row&&((row.mime==='image/png')===(match[2]==='png')),404,'图片不存在。');
   res.setHeader('Cache-Control','public, max-age=31536000, immutable');res.setHeader('ETag','"'+row.sha+'"');res.setHeader('Content-Type',row.mime);res.setHeader('Content-Length',row.body.length);
   if(req.headers['if-none-match']==='"'+row.sha+'"'){res.writeHead(304);res.end();}else{res.writeHead(200);res.end(req.method==='HEAD'?undefined:row.body);}return true;
  }

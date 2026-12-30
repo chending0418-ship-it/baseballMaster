@@ -54,9 +54,9 @@ export function createAdminHandler(store,options){
    total:store.db.prepare(`SELECT COUNT(*) AS n ${join} WHERE ${where}`).get(...args).n,offset,limit};
  }
  function games(params){
-  const {offset,limit}=page(params),q=search(params),team=params.get('team')??'',state=params.get('state')??'all';check(!team||uid.test(team));check(['all','ongoing','completed','scheduled','deleted'].includes(state));
-  const clauses=['g.purged=0'],args=[];if(team){clauses.push('g.team_id=?');args.push(team);}
-  if(state==='deleted')clauses.push('g.deleted=1');else clauses.push('g.deleted=0','NOT EXISTS(SELECT 1 FROM team_deletions d WHERE d.team_id=t.id AND d.restored_at IS NULL)');
+  const {offset,limit}=page(params),q=search(params),team=params.get('team')??'',state=params.get('state')??'all';check(!team||uid.test(team));check(['all','ongoing','completed','scheduled','deleted','purged'].includes(state));
+  const clauses=[state==='purged'?'g.purged=1':'g.purged=0'],args=[];if(team){clauses.push('g.team_id=?');args.push(team);}
+  if(state==='deleted'||state==='purged')clauses.push('g.deleted=1');else clauses.push('g.deleted=0','NOT EXISTS(SELECT 1 FROM team_deletions d WHERE d.team_id=t.id AND d.restored_at IS NULL)');
   if(['ongoing','completed','scheduled'].includes(state)){clauses.push("json_extract(g.payload,'$.status')=?");args.push(['ongoing','completed','scheduled'].indexOf(state));}
   clauses.push("instr(lower(t.name||' '||COALESCE(json_extract(g.projection,'$.snapshot.away.name'),'')||' '||COALESCE(json_extract(g.projection,'$.snapshot.home.name'),'')),lower(?))>0");args.push(q);
   const from='FROM shared_games g JOIN teams t ON t.id=g.team_id WHERE '+clauses.join(' AND ');
@@ -96,8 +96,8 @@ export function createAdminHandler(store,options){
    rate('read:'+client(req),300,60000);const origin=allowLocal?'http://'+req.headers.host:'https://baseballmaster.cc';
    check(!req.headers.origin||req.headers.origin===origin,403,'请从管理后台操作。');check(req.headers['sec-fetch-site']!=='cross-site',403,'请从管理后台操作。');
    if(path==='/admin'&&req.method==='GET'){res.writeHead(308,{Location:'/admin/'});res.end();return;}
-   const asset=/^\/admin\/(index.html|app.js|launch.js|style.css|app-icon.png|launch-identity.png|launch-background.png)?$/.exec(path);
-   if(asset&&req.method==='GET'){const name=asset[1]||'index.html',type=name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':name.endsWith('.png')?'image/png':'text/html';res.writeHead(200,{'Content-Type':type+'; charset=utf-8'});res.end(readFileSync(new URL('./admin/public/'+name,import.meta.url)));return;}
+   const asset=/^\/admin\/(index\.html|app\.js|launch\.js|style\.css|app-icon\.png|launch-identity\.png|launch-background\.png|drill-buddy-launch-background\.svg|drill-buddy-launch-identity(?:-reverse)?\.png)?$/.exec(path);
+   if(asset&&req.method==='GET'){const name=asset[1]||'index.html',type=name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':name.endsWith('.png')?'image/png':name.endsWith('.svg')?'image/svg+xml':'text/html';res.writeHead(200,{'Content-Type':type+'; charset=utf-8'});res.end(readFileSync(new URL('./admin/public/'+name,import.meta.url)));return;}
    if(path==='/admin/api/login'&&req.method==='POST'){
     check(req.headers.origin===origin,403,'请从登录页面操作。');rate('login:'+client(req),8,15*60000);rate('login:global',60,60000);
     const body=await requestBody(req);check(typeof body.password==='string'&&body.password.length<=256);
@@ -106,14 +106,17 @@ export function createAdminHandler(store,options){
     const token=randomBytes(32).toString('base64url');sessions.set(digest(token),{until:now()+3600000});attempts.delete('login:'+client(req));res.setHeader('Set-Cookie',cookie(token,3600));return send(200,{expiresAt:now()+3600000});
    }
    const session=authorize(req);
-   if(path==='/admin/api/launch-screen'){
-    if(req.method==='GET')return send(200,store.launchScreen.get());
+   if(path==='/admin/api/launch-screen'||path==='/admin/api/launch-screen/image'){
+    const app=url.searchParams.get('app');
+    check(url.searchParams.getAll('app').length<=1&&(app===null||app==='drill-buddy'),400,'未知的开屏配置。');
+    const launch=app==='drill-buddy'?store.drillBuddyLaunchScreen:store.launchScreen;
+    if(path.endsWith('/image')){
+     check(req.method==='POST',405);check(req.headers.origin===origin,403,'请从管理后台操作。');rate('launch-upload:'+session,12,60000);
+     const {data,mime}=await readLaunchUpload(req);return send(201,launch.upload(data,mime));
+    }
+    if(req.method==='GET')return send(200,launch.get());
     check(req.method==='PUT',405);check(req.headers.origin===origin,403,'请从管理后台操作。');rate('launch-write:'+session,20,60000);
-    return send(200,store.launchScreen.save(await requestBody(req)));
-   }
-   if(path==='/admin/api/launch-screen/image'){
-    check(req.method==='POST',405);check(req.headers.origin===origin,403,'请从管理后台操作。');rate('launch-upload:'+session,12,60000);
-    const {data,mime}=await readLaunchUpload(req);return send(201,store.launchScreen.upload(data,mime));
+    return send(200,launch.save(await requestBody(req)));
    }
    if(path==='/admin/api/logout'&&req.method==='POST'){check(req.headers.origin===origin,403);sessions.delete(session);res.setHeader('Set-Cookie',cookie('',0));return send(200,{ok:true});}
    check(req.method==='GET',405,'管理后台仅支持查看和下载。');

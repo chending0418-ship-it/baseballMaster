@@ -358,6 +358,8 @@ export function createCollaborationServer(options = {}) {
   const gameAnalysis = createGameAnalysis({ ...options.gameAnalysis, now: store.now }, requireValue);
   const launchScreen = new LaunchScreenService(store);
   store.launchScreen = launchScreen;
+  const drillBuddyLaunchScreen = new LaunchScreenService(store, {drillBuddy: true});
+  store.drillBuddyLaunchScreen = drillBuddyLaunchScreen;
   const admin = createAdminHandler(store,options.admin);
   const windows = new Map();
   const server = createServer(async (req, res) => {
@@ -398,7 +400,7 @@ export function createCollaborationServer(options = {}) {
       const window = windows.get(key) ?? { count: 0, until: now + 60_000 };
       windows.set(key, window); window.count++;
       requireValue(window.count <= (options.requestsPerMinute ?? 180), 429, 'rate_limited', '请求过于频繁，请稍后重试。');
-      if(launchScreen.public(req,res,path))return;
+      if(launchScreen.public(req,res,path)||drillBuddyLaunchScreen.public(req,res,path))return;
       requireValue(req.headers['x-bm-protocol'] === String(PROTOCOL), 426, 'upgrade_required', '请更新 App 后重试。');
       const token = /^Bearer ([A-Za-z0-9_-]+)$/.exec(req.headers.authorization ?? '')?.[1];
       const analysisPath = BASE + '/game-analysis';

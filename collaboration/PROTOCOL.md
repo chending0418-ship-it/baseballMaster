@@ -290,3 +290,9 @@ V4 同场记录另保存守备 `recorded/pending/noFielding` 状态、有序触�
 ### 3.1.4 协作状态增量同步
 
 客户端可在本场岗位 GET 请求附上已缓存的 version 和 epoch。服务先复核成员、岗位、设备与交接状态。同一修订用 reuseFrame 表示复用局面；跨逐球修订且球员名册有效时，reusePlayers 表示沿用缓存中的两队球员，新局面携带球数、垒位等字段。补员、改派或缓存丢失会恢复完整读取。具备 compactSupported 能力时，写入方可在版本匹配且球员资料一致时用 reusePlayers 提交局面；该选项随本机待发送记录持久保存，支持同一操作的幂等重试。
+
+## 开屏与后台
+
+- 公开配置由 `GET /api/v3/app/launch-screen` 和 `GET /api/v3/app/drill-buddy/launch-screen` 分别提供。独立配置、修订、时段和图片表。图片按产品路径与 SHA-256 获取，配置本身不缓存。
+- 站点管理员读写记录大师配置沿用原入口。训练助手使用 `?app=drill-buddy`，读取、上传与保存使用同一产品。未知或重复产品参数拒绝处理。图片上传独立限制 3 MiB，其余后台请求维持 4 KiB。具体路径和验证见[双产品开屏维护](deploy/2026-12-30-launch-screen-reconciliation.md)。
+- 后台比赛列表的 `state=deleted` 为仍有正文的归档，`state=purged` 为正文已清理的目录记录。已清理的单场详情与下载均返回 404，球队 ZIP 仅保留相应目录标记。
