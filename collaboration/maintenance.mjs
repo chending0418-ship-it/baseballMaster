@@ -2,10 +2,16 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-export function maintain(store) {
+export function maintain(store, testGameIDs = process.env.BM_TEAM_PURGE_TEST_GAME_IDS?.split(',') ?? []) {
   const db=store.db,cutoff=store.now()-30*86400000;
+  // A bad list must never broaden the scope or interrupt normal maintenance.
+  const ids = Array.isArray(testGameIDs) ? testGameIDs.map(v => typeof v === 'string' ? v.trim() : '') : [];
+  const validIDs = ids.length > 0 && ids.every(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id));
   const result=store.transaction(()=>{
-    const games=db.prepare('SELECT id,team_id FROM shared_games WHERE deleted=1 AND purged=0 AND updated_at<=?').all(cutoff);
+    // Deleted official games remain archived even after self-service recovery expires.
+    const games = validIDs ? db.prepare(`SELECT id,team_id FROM shared_games
+      WHERE id IN (SELECT value FROM json_each(?)) AND deleted=1 AND purged=0 AND updated_at<=?`)
+      .all(JSON.stringify(ids),cutoff) : [];
     for(const g of games) {
       db.prepare("UPDATE operations SET result='{}',retired=1 WHERE json_extract(result,'$.id')=?").run(g.id);
       db.prepare("UPDATE shared_games SET payload='{}',projection='{}',digest=?,purged=1,revision=revision+1 WHERE id=?").run(createHash('sha256').update('{}').digest('hex'),g.id);
