@@ -32,6 +32,25 @@ function setup(t) {
     const { code } = sources();
     const create = game => store.games.create(teamID, deviceID, op(game)).id;
     const id = create(doc);
+    function reopen(copyID = randomUUID()) {
+      const game = fixture(true);
+      const source = game.payload.id;
+      game.payload.id = game.projection.gameID = copyID.toUpperCase();
+      game.payload.ourTeamID = game.payload.state.homeTeam.id;
+      game.payload.isHome = true;
+      game.payload.state.awayTeam.name = game.projection.away.name = 'B';
+      Object.assign(game, { sourceID: source, sourceTeamID: game.payload.ourTeamID, playerLinks: [] });
+      const { token } = store.imports.preview(teamID, deviceID, game);
+      const { id } = store.imports.commit(teamID, deviceID, op({ ...game, previewToken: token, independent: true }));
+      game.payload.status = 0;
+      game.payload.state.isFinal = game.projection.isFinal = false;
+      game.projection.endedAt = null;
+      game.payload.state.balls = game.projection.balls = 1;
+      game.projection.hasStarted = true;
+      game.projection.revision = 9;
+      store.games.update(teamID, id, deviceID, op({ ...game, baseRevision: 1, writerEpoch: 1 }));
+      return { id, source, copyID };
+    }
     const put = (gameID, writerEpoch, extra) => store.broadcasts.publish(teamID, deviceID,
       { snapshot: { ...uiSnapshot(), gameID }, writerEpoch, ...extra });
     const upload = (game, client, extra = {}) => {
@@ -63,7 +82,7 @@ function setup(t) {
       }
       assert.deepEqual(sources(), { code, activeGameID: null, activeMatch: null });
     };
-    return { teamID, id, source: doc.payload.id, put, upload, read, sources, create, update, scorer, idle };
+    return { teamID, id, source: doc.payload.id, reopen, put, upload, read, sources, create, update, scorer, idle };
   }
   return { team, onAir: id => store.broadcasts.active.has(id), get db() { return store.db; }, restart() { store.close(); store = new CollaborationStore(options); } };
 }
@@ -248,4 +267,48 @@ test('a legacy deletion cannot leak a stale frame or reserve the fixed source af
     assert.equal(x.put(x.source, 3).selected, false);
     assert.equal(x.put(x.id, 3, { expectedGameID: null }).selected, true);
   }
+});
+
+test('reopened imports accept copy UUID refresh only for the selected game and retire on delete', t => {
+  const app = setup(t);
+  const a = app.team(started('A'));
+  const b = a.reopen();
+  assert.equal(a.upload(a.id, 'ios').selected, true);
+  assert.equal(a.upload(b.id, 'android').selected, false);
+  assert.equal(a.upload(b.id, 'android', { expectedGameID: a.source }).activeGameID, b.source);
+  assert.equal(a.upload(b.id, 'android').selected, true);
+  assert.equal(a.read().snapshot.gameID, b.source);
+  app.restart();
+  assert.equal(a.upload(b.id, 'android').selected, true);
+  const before = a.read();
+  a.update(op({deleted:true, baseRevision:2, writerEpoch:1}), b.id);
+  a.idle(before.revision);
+  assert.throws(() => a.put(b.copyID, 1), e => e.code === 'deleted');
+  a.update(op({deleted:false, baseRevision:3, writerEpoch:2}), b.id);
+  assert.equal(a.upload(b.id, 'android').selected, false);
+  assert.equal(a.upload(b.id, 'android', {expectedGameID:null}).selected, true);
+});
+
+test('a historical copy overlapping a server UUID cannot hijack or keep a legacy selection', t => {
+  const app = setup(t);
+  const a = app.team(started('A'));
+  const b = a.reopen(a.id);
+  const ambiguous = fn => assert.throws(fn, e => e.code === 'broadcast_game_ambiguous');
+  ambiguous(() => a.upload(b.id, 'android', {expectedGameID:null}));
+  ambiguous(() => a.upload(a.id, 'ios'));
+  assert.equal(a.upload(a.id, 'android', {expectedGameID:null}).selected, true);
+  app.restart();
+  assert.equal(a.sources().activeGameID, a.source);
+  assert.equal(a.upload(a.id, 'android').selected, true);
+  app.db.exec("UPDATE team_broadcast_selection SET shared_binding=substr(shared_binding,-64)");
+  a.idle();
+  app.restart();
+  a.idle();
+  assert.equal(a.put(a.source,1).selected,false);
+  assert.equal(a.upload(b.id,'ios').selected,false);
+  assert.equal(a.upload(b.id,'ios',{expectedGameID:null}).selected,true);
+  a.update(change(true,1));
+  assert.equal(a.read().active,true);
+  a.update(op({deleted:true, baseRevision:2, writerEpoch:1}), b.id);
+  a.idle();
 });

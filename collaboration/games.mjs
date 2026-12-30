@@ -38,6 +38,7 @@ export class GameService {
         live_enabled INTEGER NOT NULL DEFAULT 0,view_code TEXT NOT NULL UNIQUE,
         UNIQUE(team_id,origin_device,source_id));
       CREATE UNIQUE INDEX IF NOT EXISTS shared_source ON shared_games(team_id,source_id);
+      CREATE INDEX IF NOT EXISTS shared_copy_alias ON shared_games(team_id,lower(json_extract(payload,'$.id')));
       CREATE TABLE IF NOT EXISTS game_changes(sequence INTEGER PRIMARY KEY AUTOINCREMENT,team_id TEXT NOT NULL,game_id TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS changes_team ON game_changes(team_id,sequence);
       CREATE INDEX IF NOT EXISTS changes_team_game_sequence ON game_changes(team_id,game_id,sequence);
@@ -112,12 +113,13 @@ export class GameService {
     this.check(row, 404, 'not_found', '比赛不存在或无权查看。'); return row;
   }
   broadcastMatch(team, game) {
-    // Clients publish either the server UUID or the original UUID. Neither
+    // A historical import also has a distinct copy UUID. Neither
     // the writer nor expectedGameID identifies which namespace was used.
     const matches = this.db.prepare(`SELECT g.id, g.team_id, g.source_id, g.writer_device, g.responsible_member, g.epoch, g.deleted,
       EXISTS(SELECT 1 FROM handoffs h WHERE h.game_id=g.id) AS handoff_pending
-      FROM shared_games g WHERE (g.team_id=? AND g.id=?) OR (g.team_id=? AND g.source_id=?)`)
-      .all(team, game, team, game);
+      FROM shared_games g WHERE (g.team_id=? AND g.id=?) OR (g.team_id=? AND g.source_id=?)
+        OR (g.team_id=? AND lower(json_extract(g.payload,'$.id'))=?) LIMIT 2`)
+      .all(team, game, team, game, team, game);
     this.check(matches.length < 2, 409, 'broadcast_game_ambiguous', '同队有两场比赛编号重合，无法确认转播场次。');
     return matches[0];
   }

@@ -11,7 +11,11 @@ const selectedGames = `
   SELECT s.*, coalesce(g.source_id,legacy.source_id) AS source_id,
     coalesce(g.deleted,legacy.deleted,0) AS archived, g.id AS shared_id,
     CASE WHEN legacy.id<>g.id THEN legacy.source_id END AS server_alias,
-    other.source_id AS source_alias
+    other.source_id AS source_alias,
+    (SELECT group_concat(c.source_id) FROM shared_games c
+      WHERE c.team_id=s.team_id AND lower(json_extract(c.payload,'$.id')) IN (lower(s.game_id),g.id)
+        AND c.id IS NOT g.id AND c.id IS NOT legacy.id
+        AND lower(json_extract(c.payload,'$.id'))<>c.source_id) AS copy_aliases
   FROM team_broadcast_selection s
   LEFT JOIN shared_games g ON g.team_id=s.team_id AND g.source_id=lower(s.game_id)
   LEFT JOIN shared_games legacy ON legacy.team_id=s.team_id AND legacy.id=lower(s.game_id)
@@ -28,9 +32,12 @@ function stableDigest(input) {
 // A rollback writer can replace the selection while leaving newer columns
 // untouched. Only a binding to this exact publication proves which game won.
 function ambiguousSources(row) {
-  if (!row.server_alias && !row.source_alias) return null;
-  if (row.shared_binding === stableDigest([row.shared_id, row.digest, row.publication_receipt])) return null;
-  return new Set([row.source_id, row.server_alias, row.source_alias].filter(Boolean));
+  if (!row.server_alias && !row.source_alias && !row.copy_aliases) return null;
+  const digest = stableDigest([row.shared_id, row.digest, row.publication_receipt]);
+  // Earlier bindings only verified server and source IDs. They cannot vouch
+  // for an imported copy with the same ID, even if the digest still matches.
+  if (row.shared_binding === 'v2:' + digest || (!row.copy_aliases && row.shared_binding === digest)) return null;
+  return new Set([row.source_id, row.server_alias, row.source_alias, ...(row.copy_aliases?.split(',') ?? [])].filter(Boolean));
 }
 
 // Keep only the fixed source's three prior appearances. The standalone box
@@ -99,9 +106,10 @@ export class TeamBroadcasts {
       // Older releases may have archived a game without retiring its selection
       // or bound the wrong game. Do not let either candidate reconnect silently.
       const pending = this.db.prepare(`${selectedGames}
-        WHERE coalesce(g.deleted,legacy.deleted,0)=1 OR legacy.id<>g.id OR other.id IS NOT NULL`).all();
+        WHERE coalesce(g.deleted,legacy.deleted,0)=1 OR legacy.id<>g.id OR other.id IS NOT NULL OR copy_aliases IS NOT NULL`).all();
       for (const row of pending) {
-        if (row.archived || ambiguousSources(row)) this.retireGame(row);
+        const disputed = ambiguousSources(row);
+        if (row.archived || disputed) this.retireGame({team_id: row.team_id, source_id: row.source_id ?? [...disputed][0]});
       }
       this.db.exec('COMMIT');
     } catch (error) {
@@ -217,7 +225,10 @@ export class TeamBroadcasts {
     const blocked = { selected: false, activeGameID: selection?.game_id ?? null, activeMatch: match };
     const switching = Object.hasOwn(body, 'expectedGameID');
     const expected = typeof body.expectedGameID === 'string' ? body.expectedGameID.toLowerCase() : body.expectedGameID;
-    if (switching && expected !== blocked.activeGameID) return blocked;
+    // Older Android refreshes echo the copy UUID. A match here can only
+    // refresh the already selected game, never switch away from another one.
+    const refresh = shared && sameGame && expected === gameID;
+    if (switching && expected !== blocked.activeGameID && !refresh) return blocked;
     const displaced = this.db.prepare(`SELECT 1 FROM team_broadcast_displaced
       WHERE team_id=? AND access_epoch=? AND game_id=?`).get(team, epoch, snapshot.gameID);
     const needsSelection = this.db.prepare(`SELECT 1 FROM team_broadcast_confirmation
@@ -231,7 +242,7 @@ export class TeamBroadcasts {
     const digest = stableDigest([original, line ?? null]);
     const binding = value => stableDigest([epoch, device, writerEpoch, value]) + ':';
     const receipt = binding(digest) + stableDigest([publication, line ?? null]);
-    const sharedBinding = shared ? stableDigest([shared.id, digest, receipt]) : null;
+    const sharedBinding = shared ? 'v2:' + stableDigest([shared.id, digest, receipt]) : null;
     // Shared writer generations can resume from an earlier confirmed local revision.
     const sameWriter = sameGame && selection.writer_epoch === writerEpoch;
     if (sameWriter) {
