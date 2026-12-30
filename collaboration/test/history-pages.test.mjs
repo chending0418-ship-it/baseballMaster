@@ -133,3 +133,25 @@ test('each history page rechecks membership once, and stops after revocation', t
   assert.throws(() => h.page(page.cursor), err => err.status===404);
   assert.equal(checks,2);
 });
+
+test('legacy cache upgrade is discoverable on empty pages and uses original match date, never change time', t => {
+  const empty = history(t,0).page();
+  assert.equal(empty.historyMetadataVersion,1);
+  const h=history(t,1), id=h.originals[0];
+  h.store.db.prepare(`UPDATE shared_games SET
+    projection=json_remove(projection,'$.playedAt','$.timeZone','$.snapshot.home.name'),
+    payload=json_set(payload,'$.playedTimeZoneID','Asia/Shanghai','$.playedAt',?) WHERE id=?`)
+    .run((Date.UTC(1992,6,8)-Date.UTC(2001,0,1))/1000,id);
+  const first=h.page();
+  assert.equal(first.historyMetadataVersion,1);
+  assert.equal(first.games[0].title,'客队 vs 主队');
+  assert.equal(first.games[0].playedAt, Date.UTC(1992,6,8));
+  assert.equal(first.games[0].timeZone,'Asia/Shanghai');
+  assert.equal(h.page(first.cursor).historyMetadataVersion,1);
+  assert.deepEqual(h.page(first.cursor).games,[]);
+  h.store.games.deleteOrRestore(h.team,id,h.device,op({deleted:true,baseRevision:1,writerEpoch:1}));
+  const tombstone=h.page(first.cursor).games[0];
+  assert.equal(tombstone.title,'');
+  assert.equal(tombstone.playedAt,null);
+  assert.equal(tombstone.timeZone,null);
+});

@@ -299,10 +299,15 @@ export class GameService {
     const rows = this.db.prepare(`SELECT c.sequence,g.id,g.team_id,g.revision,g.epoch,g.writer_device,
       g.responsible_member,g.updated_at,g.deleted,g.digest,g.access_mode,g.access_version,
       g.view_code,g.live_enabled,g.live_code,g.live_expires_at,
-      CASE WHEN NOT g.deleted THEN json_extract(g.projection,'$.snapshot.away.name') || ' vs ' ||
-        json_extract(g.projection,'$.snapshot.home.name') ELSE '' END AS title,
-      CASE WHEN NOT g.deleted THEN json_extract(g.projection,'$.playedAt') END AS playedAt,
-      CASE WHEN NOT g.deleted THEN json_extract(g.projection,'$.timeZone') END AS timeZone,
+      CASE WHEN NOT g.deleted THEN
+        coalesce(json_extract(g.projection,'$.snapshot.away.name'), json_extract(g.payload,'$.state.awayTeam.name')) ||
+        ' vs ' || coalesce(json_extract(g.projection,'$.snapshot.home.name'), json_extract(g.payload,'$.state.homeTeam.name'))
+        ELSE '' END AS title,
+      CASE WHEN NOT g.deleted THEN coalesce(json_extract(g.projection,'$.playedAt'),
+        coalesce(json_extract(g.payload,'$.playedAt'),json_extract(g.payload,'$.startedAt'),
+          json_extract(g.payload,'$.scheduledAt'),json_extract(g.payload,'$.createdAt')) * 1000 + 978307200000) END AS playedAt,
+      CASE WHEN NOT g.deleted THEN coalesce(json_extract(g.projection,'$.timeZone'),
+        json_extract(g.payload,'$.playedTimeZoneID')) END AS timeZone,
       CASE WHEN NOT g.deleted THEN json_extract(g.payload,'$.status') END AS status
       FROM game_changes c JOIN shared_games g ON g.id=c.game_id AND g.team_id=c.team_id
       WHERE c.team_id=? AND c.sequence>? AND NOT EXISTS (
@@ -312,7 +317,7 @@ export class GameService {
     const hasMore = rows.length > 40;
     if (hasMore) rows.pop();
     return { games: rows.map(r => ({ ...this.#metadataForMember(r,device,member), title:r.title, playedAt:r.playedAt, timeZone:r.timeZone,
-      status: r.deleted ? 'deleted' : ['ongoing','completed','scheduled'][r.status] })), cursor: rows.at(-1)?.sequence ?? cursor, hasMore,
+      status: r.deleted ? 'deleted' : ['ongoing','completed','scheduled'][r.status] })), cursor: rows.at(-1)?.sequence ?? cursor, hasMore, historyMetadataVersion: 1,
       recoveryEpoch: this.db.prepare("SELECT value FROM metadata WHERE key='recoveryEpoch'").get().value };
   }
   compactChanges(team) {
