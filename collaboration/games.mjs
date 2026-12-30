@@ -112,10 +112,14 @@ export class GameService {
     this.check(row, 404, 'not_found', '比赛不存在或无权查看。'); return row;
   }
   broadcastMatch(team, game) {
-    return this.db.prepare(`SELECT g.team_id, g.source_id, g.writer_device, g.responsible_member, g.epoch, g.deleted,
+    // Clients publish either the server UUID or the original UUID. Neither
+    // the writer nor expectedGameID identifies which namespace was used.
+    const matches = this.db.prepare(`SELECT g.id, g.team_id, g.source_id, g.writer_device, g.responsible_member, g.epoch, g.deleted,
       EXISTS(SELECT 1 FROM handoffs h WHERE h.game_id=g.id) AS handoff_pending
-      FROM shared_games g WHERE g.team_id=? AND (g.id=? OR g.source_id=?)
-      ORDER BY (g.id=?) DESC LIMIT 1`).get(team, game, game, game);
+      FROM shared_games g WHERE (g.team_id=? AND g.id=?) OR (g.team_id=? AND g.source_id=?)`)
+      .all(team, game, team, game);
+    this.check(matches.length < 2, 409, 'broadcast_game_ambiguous', '同队有两场比赛编号重合，无法确认转播场次。');
+    return matches[0];
   }
   writer(row, device) {
     const m = this.store.membership(row.team_id, device);

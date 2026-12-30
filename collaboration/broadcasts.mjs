@@ -4,12 +4,18 @@ import { publicBattingSnapshot, validateSnapshot } from '../live/server.mjs';
 const idle = 3_600_000;
 const finalHold = 60_000;
 
-// Fixed selections use the source UUID. Also recognize older rows carrying
-// the server UUID, without confusing another game whose source is that UUID.
+// Selections normally store the source UUID. A legacy uploader could have
+// sent B.source == A.id and persisted A.source, or saved the ambiguous UUID
+// itself. Check both directions, including games that have since been deleted.
 const selectedGames = `
+  SELECT s.*, coalesce(g.source_id,legacy.source_id) AS source_id,
+    coalesce(g.deleted,legacy.deleted,0) AS archived, g.id AS shared_id,
+    CASE WHEN legacy.id<>g.id THEN legacy.source_id END AS server_alias,
+    other.source_id AS source_alias
   FROM team_broadcast_selection s
   LEFT JOIN shared_games g ON g.team_id=s.team_id AND g.source_id=lower(s.game_id)
-  LEFT JOIN shared_games legacy ON g.id IS NULL AND legacy.team_id=s.team_id AND legacy.id=lower(s.game_id)`;
+  LEFT JOIN shared_games legacy ON legacy.team_id=s.team_id AND legacy.id=lower(s.game_id)
+  LEFT JOIN shared_games other ON other.team_id=s.team_id AND other.source_id=g.id AND other.id<>g.id`;
 
 function stableDigest(input) {
   const json = JSON.stringify(input, (_, value) => {
@@ -17,6 +23,14 @@ function stableDigest(input) {
     return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
   });
   return createHash('sha256').update(json).digest('hex');
+}
+
+// A rollback writer can replace the selection while leaving newer columns
+// untouched. Only a binding to this exact publication proves which game won.
+function ambiguousSources(row) {
+  if (!row.server_alias && !row.source_alias) return null;
+  if (row.shared_binding === stableDigest([row.shared_id, row.digest, row.publication_receipt])) return null;
+  return new Set([row.source_id, row.server_alias, row.source_alias].filter(Boolean));
 }
 
 // Keep only the fixed source's three prior appearances. The standalone box
@@ -27,6 +41,25 @@ function compactSnapshot({ boxScore, ...snapshot }) {
     entries: snapshot.entries.filter(entry => entry.kind === 'appearance' && entry.status === 'completed'
       && entry.player?.id === snapshot.batter?.id).slice(-3).map(entry => ({ ...entry, details: [] }))
   };
+}
+
+// 680fc711 corrected only an opposing hitter with a numbered lineup slot.
+// It required an explicit order on the active appearance. Reconstruct only
+// the fields that survived compaction, never use this for the public frame.
+function legacyCorrectedDigest(snapshot, line) {
+  if (snapshot.isFinal || !snapshot.batter) return null;
+  const batting = snapshot[snapshot.isTop ? 'away' : 'home'].lineup;
+  const fielding = snapshot[snapshot.isTop ? 'home' : 'away'].lineup;
+  const supplied = row => row.order != null && row.player.id === snapshot.batter.id;
+  if (!batting || batting.some(supplied) || !fielding?.some(supplied)) return null;
+  const appearance = snapshot.entries.find(entry => entry.kind === 'appearance' && entry.appearanceID != null
+    && entry.appearanceID === snapshot.currentAppearanceID && entry.inning === snapshot.inning
+    && entry.isTop === snapshot.isTop && ['current', 'review'].includes(entry.status));
+  const current = batting.find(row => row.order != null && row.player.id === appearance?.player?.id
+    && row.order === appearance.order);
+  const compact = compactSnapshot({ ...snapshot, batter: current?.player ?? null, batterOrder: current?.order ?? null,
+    batterStats: null, currentAppearanceID: current ? snapshot.currentAppearanceID : null });
+  return stableDigest([compact, line ?? null]);
 }
 
 export class TeamBroadcasts {
@@ -44,7 +77,7 @@ export class TeamBroadcasts {
       CREATE TABLE IF NOT EXISTS team_broadcast_selection (
         team_id TEXT PRIMARY KEY REFERENCES teams(id), access_epoch INTEGER NOT NULL, game_id TEXT NOT NULL,
         writer_device TEXT NOT NULL, writer_epoch INTEGER, revision INTEGER NOT NULL, digest TEXT NOT NULL,
-        is_final INTEGER NOT NULL, expires_at INTEGER NOT NULL, publication_receipt TEXT
+        is_final INTEGER NOT NULL, expires_at INTEGER NOT NULL, publication_receipt TEXT, shared_binding TEXT
       );
       CREATE TABLE IF NOT EXISTS team_broadcast_displaced (
         team_id TEXT NOT NULL REFERENCES teams(id), access_epoch INTEGER NOT NULL, game_id TEXT NOT NULL,
@@ -59,13 +92,17 @@ export class TeamBroadcasts {
       INSERT OR IGNORE INTO metadata VALUES ('teamBroadcastSelectionV1', '1');
     `);
     try {
-      if (!this.db.prepare('PRAGMA table_info(team_broadcast_selection)').all().some(c => c.name === 'publication_receipt')) {
-        this.db.exec('ALTER TABLE team_broadcast_selection ADD COLUMN publication_receipt TEXT');
+      const columns = new Set(this.db.prepare('PRAGMA table_info(team_broadcast_selection)').all().map(c => c.name));
+      for (const name of ['publication_receipt', 'shared_binding']) {
+        if (!columns.has(name)) this.db.exec(`ALTER TABLE team_broadcast_selection ADD COLUMN ${name} TEXT`);
       }
-      // A previous service may have archived an on-air game without retiring its selection.
-      const archived = this.db.prepare(`SELECT s.team_id, coalesce(g.source_id,legacy.source_id) AS source_id
-        ${selectedGames} WHERE coalesce(g.deleted,legacy.deleted,0)=1`).all();
-      for (const row of archived) this.retireGame(row);
+      // Older releases may have archived a game without retiring its selection
+      // or bound the wrong game. Do not let either candidate reconnect silently.
+      const pending = this.db.prepare(`${selectedGames}
+        WHERE coalesce(g.deleted,legacy.deleted,0)=1 OR legacy.id<>g.id OR other.id IS NOT NULL`).all();
+      for (const row of pending) {
+        if (row.archived || ambiguousSources(row)) this.retireGame(row);
+      }
       this.db.exec('COMMIT');
     } catch (error) {
       this.db.exec('ROLLBACK');
@@ -86,21 +123,22 @@ export class TeamBroadcasts {
   // Run inside the game transaction. A restored game must be explicitly
   // selected again, even after a restart or a rollback to an older service.
   retireGame({ team_id: team, source_id: source }) {
-    const selected = this.db.prepare(`SELECT s.access_epoch ${selectedGames}
-      WHERE s.team_id=? AND coalesce(g.source_id,legacy.source_id)=?`).get(team, source);
+    const selected = this.db.prepare(`${selectedGames} WHERE s.team_id=?`).get(team);
     if (!selected) return;
-    this.db.prepare(`INSERT INTO team_broadcast_displaced VALUES (?,?,?)
-      ON CONFLICT(team_id,game_id) DO UPDATE SET access_epoch=excluded.access_epoch`)
-      .run(team, selected.access_epoch, source);
+    const sources = ambiguousSources(selected) ?? new Set([selected.source_id]);
+    if (!sources.has(source)) return;
+    const displace = this.db.prepare(`INSERT INTO team_broadcast_displaced VALUES (?,?,?)
+      ON CONFLICT(team_id,game_id) DO UPDATE SET access_epoch=excluded.access_epoch`);
+    for (const id of sources) displace.run(team, selected.access_epoch, id);
     this.db.prepare('DELETE FROM team_broadcast_selection WHERE team_id=?').run(team);
     // Keep the last frame if the enclosing operation fails to commit.
     return () => this.active.delete(team);
   }
 
   selection(team, epoch, now) {
-    return this.db.prepare(`SELECT s.* ${selectedGames}
-      WHERE s.team_id=? AND s.access_epoch=? AND s.expires_at>?
-        AND coalesce(g.deleted,legacy.deleted,0)=0`).get(team, epoch, now) ?? null;
+    const row = this.db.prepare(`${selectedGames}
+      WHERE s.team_id=? AND s.access_epoch=? AND s.expires_at>?`).get(team, epoch, now);
+    return row && !row.archived && !ambiguousSources(row) ? row : null;
   }
 
   actor(team, device, adminOnly = false) {
@@ -191,17 +229,22 @@ export class TeamBroadcasts {
     // rollback. An older writer replaces that digest but leaves our extra
     // column untouched. Only trust a receipt bound to this exact selection.
     const digest = stableDigest([original, line ?? null]);
-    const binding = stableDigest([epoch, device, writerEpoch, digest]) + ':';
-    const receipt = binding + stableDigest([publication, line ?? null]);
+    const binding = value => stableDigest([epoch, device, writerEpoch, value]) + ':';
+    const receipt = binding(digest) + stableDigest([publication, line ?? null]);
+    const sharedBinding = shared ? stableDigest([shared.id, digest, receipt]) : null;
     // Shared writer generations can resume from an earlier confirmed local revision.
     const sameWriter = sameGame && selection.writer_epoch === writerEpoch;
     if (sameWriter) {
       this.check(selection.writer_device === device, 409, 'broadcast_writer_changed', '此场转播已在另一设备记分。');
       // A legacy publisher had no standalone box field. Once a receipt is
       // bound, even edits that collapse to the same compact feed must conflict.
-      const retry = snapshot.revision === selection.revision && digest === selection.digest &&
-        (selection.publication_receipt?.startsWith(binding)
-          ? receipt === selection.publication_receipt : !Object.hasOwn(publication, 'boxScore'));
+      // Check the receipt against the persisted digest, not the incoming one.
+      // Otherwise a changed input could fall back to a matching legacy digest.
+      const retry = snapshot.revision === selection.revision &&
+        (selection.publication_receipt?.startsWith(binding(selection.digest))
+          ? receipt === selection.publication_receipt
+          : !Object.hasOwn(publication, 'boxScore') && (digest === selection.digest
+            || legacyCorrectedDigest(publication, line) === selection.digest));
       this.check(snapshot.revision > selection.revision || retry,
         409, 'broadcast_revision', '转播已有更新版本。');
     }
@@ -213,12 +256,12 @@ export class TeamBroadcasts {
       ? (selection.is_final ? selection.expires_at : now + finalHold)
       : now + idle;
     const saveSelection = () => this.db.prepare(`INSERT INTO team_broadcast_selection
-      (team_id, access_epoch, game_id, writer_device, writer_epoch, revision, digest, is_final, expires_at, publication_receipt)
-      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET access_epoch=excluded.access_epoch,
+      (team_id, access_epoch, game_id, writer_device, writer_epoch, revision, digest, is_final, expires_at, publication_receipt, shared_binding)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET access_epoch=excluded.access_epoch,
       game_id=excluded.game_id, writer_device=excluded.writer_device, writer_epoch=excluded.writer_epoch,
       revision=excluded.revision, digest=excluded.digest, is_final=excluded.is_final, expires_at=excluded.expires_at,
-      publication_receipt=excluded.publication_receipt`)
-      .run(team, epoch, snapshot.gameID, device, writerEpoch, snapshot.revision, digest, Number(snapshot.isFinal), expiresAt, receipt);
+      publication_receipt=excluded.publication_receipt, shared_binding=excluded.shared_binding`)
+      .run(team, epoch, snapshot.gameID, device, writerEpoch, snapshot.revision, digest, Number(snapshot.isFinal), expiresAt, receipt, sharedBinding);
     if (switching && !sameGame && (selection || displaced || needsSelection)) {
       this.store.transaction(() => {
         if (needsSelection) this.db.prepare('DELETE FROM team_broadcast_confirmation WHERE team_id=?').run(team);
