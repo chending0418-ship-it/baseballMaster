@@ -61,6 +61,6 @@ App 先完成 Core Data 保存，才触发发布。Keychain 保存开播身份�
 | Pitching | BF、SO、PitchCount、TS、S%、BB、R、H、ER、ERA、WHIP |
 | Fielding | E |
 
-PitchCount 为总用球，TS 为好球，S% 为好球占全部投球的百分比。ERA 按产品现有 7 局口径，WHIP 和 ERA 都按投手实际取得的出局数折算。OBP 的分母含 AB、BB、HBP 和 SF；SH 不计入。旧比赛有牺牲打而无法区分 SF／SH 时，OBP 和 OPS 显示横线。各项比率以未舍入计数计算，缺分母显示横线。
+PitchCount 为总用球，TS 为好球，S% 为好球占全部投球的百分比。ERA 按产品现有 7 局口径，WHIP 和 ERA 都按投手实际取得的出局数折算。本产品的直播统计与双端和 KMP SeasonMetrics 使用相同口径。OBP 的分母含 AB、BB、HBP 和全部牺牲打次数 `batting.sacrifices`。可选字段 `sacrificeFlies` 是其中的高飞牺牲打次数，不重复相加。旧链接缺少高飞明细仍使用已知牺牲打总数。各项比率以未舍入计数计算，缺分母显示横线。
 
 旧客户端可继续更新原链接。没有逐人快照时，网页仅使用该修订已有的当前投打数据，其余个人数字显示横线。独立直播发布端提供完整快照后，观众在原页面下一次轮询即可看到。球队固定源和归档仍使用原投影。

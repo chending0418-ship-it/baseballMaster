@@ -26,7 +26,7 @@ test('accept complete and older publications, reject ambiguous players or non-pu
   validateSnapshot(s);
 });
 
-test('rates distinguish sacrifice flies and bunts, strike percentage uses all pitches, and an undefined rate stays blank', async () => {
+test('batting rates follow the shared SeasonMetrics denominator, strike percentage uses all pitches, and an undefined rate stays blank', async () => {
   const { readFileSync } = await import('node:fs');
   const { runInNewContext } = await import('node:vm');
   const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
@@ -38,9 +38,18 @@ test('rates distinguish sacrifice flies and bunts, strike percentage uses all pi
   Object.assign(row.batting, { atBats: 4, hits: 2, doubles: 1, walks: 1, sacrifices: 2 });
   row.sacrificeFlies = 1;
   const b = battingMetrics(row);
-  assert.deepEqual([b.AVG, b.OBP, b.SLG, b.OPS], ['.500', '.500', '.750', '1.250']);
+  assert.deepEqual([b.AVG, b.OBP, b.SLG, b.OPS], ['.500', '.429', '.750', '1.179']);
   delete row.sacrificeFlies;
-  assert.equal(battingMetrics(row).OBP, null);
+  assert.equal(battingMetrics(row).OBP, '.429');
+  Object.assign(row.batting, { atBats:2, hits:1, doubles:0, walks:0, sacrifices:1 });
+  for (const sf of [0,1,undefined]) {
+    row.sacrificeFlies=sf;
+    const rates=battingMetrics(row);
+    assert.deepEqual([rates.OBP,rates.OPS],['.333','.833']);
+  }
+  row.batting.sacrifices=0;
+  assert.equal(battingMetrics(row).OBP,'.500');
+  assert.equal(battingMetrics({batting:{atBats:0,hits:0,walks:0,hitByPitch:0,sacrifices:0}}).OPS,null);
   const p = { pitching: { outsRecorded: 1, hits: 2, walks: 1, pitches: 20, strikes: 12, earnedRuns: 1 } };
   assert.equal(pitchingMetrics(p)['S%'], '60.0%');
   assert.equal(pitchingMetrics(p).ERA, '21.00'); assert.equal(pitchingMetrics(p).WHIP, '9.00');

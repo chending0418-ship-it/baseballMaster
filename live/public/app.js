@@ -84,7 +84,9 @@ let statsKind = 'batting';
 function battingMetrics(row) {
   const b = row.batting || {};
   const average = b.atBats > 0 ? b.hits / b.atBats : NaN;
-  const denominator = b.atBats + b.walks + b.hitByPitch + (row.sacrificeFlies ?? NaN);
+  // Match the existing iOS, Android and shared SeasonMetrics product totals.
+  // The optional SF breakdown is a subset of sacrifices, never an extra PA.
+  const denominator = b.atBats + b.walks + b.hitByPitch + b.sacrifices;
   const obp = denominator > 0 ? (b.hits + b.walks + b.hitByPitch) / denominator : NaN;
   const bases = b.hits + b.doubles + 2 * b.triples + 3 * b.homeRuns;
   const slg = b.atBats > 0 ? bases / b.atBats : NaN;
