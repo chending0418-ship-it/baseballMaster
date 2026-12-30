@@ -4,12 +4,22 @@ import { publicBattingSnapshot, validateSnapshot } from '../live/server.mjs';
 const idle = 3_600_000;
 const finalHold = 60_000;
 
-function snapshotDigest(snapshot, pitching) {
-  const json = JSON.stringify([snapshot, pitching ?? null], (_, value) => {
+function stableDigest(input) {
+  const json = JSON.stringify(input, (_, value) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
     return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
   });
   return createHash('sha256').update(json).digest('hex');
+}
+
+// Keep only the fixed source's three prior appearances. The standalone box
+// is never part of this feed, which carries its own limited pitching line.
+function compactSnapshot({ boxScore, ...snapshot }) {
+  return {
+    ...snapshot, notice: '', nextBatters: [],
+    entries: snapshot.entries.filter(entry => entry.kind === 'appearance' && entry.status === 'completed'
+      && entry.player?.id === snapshot.batter?.id).slice(-3).map(entry => ({ ...entry, details: [] }))
+  };
 }
 
 export class TeamBroadcasts {
@@ -27,7 +37,7 @@ export class TeamBroadcasts {
       CREATE TABLE IF NOT EXISTS team_broadcast_selection (
         team_id TEXT PRIMARY KEY REFERENCES teams(id), access_epoch INTEGER NOT NULL, game_id TEXT NOT NULL,
         writer_device TEXT NOT NULL, writer_epoch INTEGER, revision INTEGER NOT NULL, digest TEXT NOT NULL,
-        is_final INTEGER NOT NULL, expires_at INTEGER NOT NULL
+        is_final INTEGER NOT NULL, expires_at INTEGER NOT NULL, publication_receipt TEXT
       );
       CREATE TABLE IF NOT EXISTS team_broadcast_displaced (
         team_id TEXT NOT NULL REFERENCES teams(id), access_epoch INTEGER NOT NULL, game_id TEXT NOT NULL,
@@ -42,6 +52,9 @@ export class TeamBroadcasts {
       INSERT OR IGNORE INTO metadata VALUES ('teamBroadcastSelectionV1', '1');
       COMMIT;
     `);
+    if (!this.db.prepare('PRAGMA table_info(team_broadcast_selection)').all().some(c => c.name === 'publication_receipt')) {
+      this.db.exec('ALTER TABLE team_broadcast_selection ADD COLUMN publication_receipt TEXT');
+    }
     this.timer = setInterval(() => this.sweep(), 30_000).unref();
   }
 
@@ -117,12 +130,10 @@ export class TeamBroadcasts {
     } else {
       this.check(!Object.hasOwn(body, 'writerEpoch'), 409, 'broadcast_writer_changed', '共享比赛暂时无法核对。');
     }
-    snapshot = publicBattingSnapshot(snapshot);
-    snapshot = {
-      ...snapshot, gameID: shared?.source_id ?? gameID, notice: '', nextBatters: [],
-      entries: snapshot.entries.filter(entry => entry.kind === 'appearance' && entry.status === 'completed'
-        && entry.player?.id === snapshot.batter?.id).slice(-3).map(entry => ({ ...entry, details: [] }))
-    };
+    const publication = { ...snapshot, gameID: shared?.source_id ?? gameID };
+    const corrected = publicBattingSnapshot(publication);
+    const original = compactSnapshot(publication);
+    snapshot = corrected === publication ? original : compactSnapshot(corrected);
     const line = body.pitching;
     this.check(line == null || (snapshot.pitcher && line && Object.keys(line).every(k => ['strikes', 'strikeouts'].includes(k))
       && [line.strikes, line.strikeouts].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 100000)));
@@ -142,12 +153,22 @@ export class TeamBroadcasts {
     if (!switching && (displaced || needsSelection)) return blocked;
 
     const writerEpoch = shared?.epoch ?? null;
-    const digest = snapshotDigest(snapshot, line);
+    // Keep the original compact digest readable by the previous service on
+    // rollback. An older writer replaces that digest but leaves our extra
+    // column untouched. Only trust a receipt bound to this exact selection.
+    const digest = stableDigest([original, line ?? null]);
+    const binding = stableDigest([epoch, device, writerEpoch, digest]) + ':';
+    const receipt = binding + stableDigest([publication, line ?? null]);
     // Shared writer generations can resume from an earlier confirmed local revision.
     const sameWriter = sameGame && selection.writer_epoch === writerEpoch;
     if (sameWriter) {
       this.check(selection.writer_device === device, 409, 'broadcast_writer_changed', '此场转播已在另一设备记分。');
-      this.check(snapshot.revision > selection.revision || (snapshot.revision === selection.revision && digest === selection.digest),
+      // A legacy publisher had no standalone box field. Once a receipt is
+      // bound, even edits that collapse to the same compact feed must conflict.
+      const retry = snapshot.revision === selection.revision && digest === selection.digest &&
+        (selection.publication_receipt?.startsWith(binding)
+          ? receipt === selection.publication_receipt : !Object.hasOwn(publication, 'boxScore'));
+      this.check(snapshot.revision > selection.revision || retry,
         409, 'broadcast_revision', '转播已有更新版本。');
     }
     if (!sameGame && (snapshot.isFinal || (selection && !selection.is_final && !switching))) return blocked;
@@ -158,11 +179,12 @@ export class TeamBroadcasts {
       ? (selection.is_final ? selection.expires_at : now + finalHold)
       : now + idle;
     const saveSelection = () => this.db.prepare(`INSERT INTO team_broadcast_selection
-      (team_id, access_epoch, game_id, writer_device, writer_epoch, revision, digest, is_final, expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET access_epoch=excluded.access_epoch,
+      (team_id, access_epoch, game_id, writer_device, writer_epoch, revision, digest, is_final, expires_at, publication_receipt)
+      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(team_id) DO UPDATE SET access_epoch=excluded.access_epoch,
       game_id=excluded.game_id, writer_device=excluded.writer_device, writer_epoch=excluded.writer_epoch,
-      revision=excluded.revision, digest=excluded.digest, is_final=excluded.is_final, expires_at=excluded.expires_at`)
-      .run(team, epoch, snapshot.gameID, device, writerEpoch, snapshot.revision, digest, Number(snapshot.isFinal), expiresAt);
+      revision=excluded.revision, digest=excluded.digest, is_final=excluded.is_final, expires_at=excluded.expires_at,
+      publication_receipt=excluded.publication_receipt`)
+      .run(team, epoch, snapshot.gameID, device, writerEpoch, snapshot.revision, digest, Number(snapshot.isFinal), expiresAt, receipt);
     if (switching && !sameGame && (selection || displaced || needsSelection)) {
       this.store.transaction(() => {
         if (needsSelection) this.db.prepare('DELETE FROM team_broadcast_confirmation WHERE team_id=?').run(team);

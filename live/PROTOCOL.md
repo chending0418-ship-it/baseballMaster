@@ -50,3 +50,17 @@ App 先完成 Core Data 保存，才触发发布。Keychain 保存开播身份�
 ## 2.3 慢垒可选字段
 
 仍为 schema 1，新增 mode `slowPitch`；标准及教练旧快照继续接受。rules 可包含 competitionFormat（timed／innings）、inningsLimit、initialBalls（0–3）、initialStrikes（0–2）、twoStrikeFoulPolicy（outImmediately／oneExtraFoul）、fieldersCount、rulesVersion、extraFoulUsed。不提供字段时保持未知，网页不补造规则。当前 B/S、真实投球数、双方完整打序与自由人均来自同一保存修订。时间赛按实际局次显示，计时显示剩余时间。先部署兼容服务端与网页，再发布 2.3 App；当前改动尚未生产部署。
+
+## 单场观众页的本场技术统计
+
+新版单场记分端在同一修订的快照中附带可选的 `boxScore`。其中 `home`、`away` 各为上场球员列表，`isComplete` 指示是否有待确认统计。每行沿用公开球员身份，包含 `batting`、可选的 `pitching`、个人失误数 `errors` 和可核对的牺牲高飞数 `sacrificeFlies`。换下的球员及登板投手保留本场累计。教练投球模式省略个人投手统计。订阅、撤销、重连及终场读取均使用现有快照修订和有效期。
+
+| 视图 | 公开表头 |
+| --- | --- |
+| Batting | PA、H、AVG、OBP、SLG、OPS、BB、SO |
+| Pitching | BF、SO、PitchCount、TS、S%、BB、R、H、ER、ERA、WHIP |
+| Fielding | E |
+
+PitchCount 为总用球，TS 为好球，S% 为好球占全部投球的百分比。ERA 按产品现有 7 局口径，WHIP 和 ERA 都按投手实际取得的出局数折算。OBP 的分母含 AB、BB、HBP 和 SF；SH 不计入。旧比赛有牺牲打而无法区分 SF／SH 时，OBP 和 OPS 显示横线。各项比率以未舍入计数计算，缺分母显示横线。
+
+旧客户端可继续更新原链接。没有逐人快照时，网页仅使用该修订已有的当前投打数据，其余个人数字显示横线。独立直播发布端提供完整快照后，观众在原页面下一次轮询即可看到。球队固定源和归档仍使用原投影。

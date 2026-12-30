@@ -16,6 +16,10 @@ const dictionary = value => {
   }
   return value && typeof value === 'object' ? value : null;
 };
+// Shared projections have a separate, server-derived box. Never propagate
+// standalone statistics, even when reading a projection saved by an older build.
+function teamSnapshot({ boxScore, ...snapshot }) { return snapshot; }
+
 const statKeys = {
   batting: ['plateAppearances','atBats','hits','doubles','triples','homeRuns','runs','runsBattedIn','walks','hitByPitch','strikeouts','sacrifices','stolenBases','caughtStealing','reachedOnError','groundedIntoDoublePlay'],
   pitching: ['outsRecorded','battersFaced','hits','runs','earnedRuns','walks','hitByPitch','strikeouts','wildPitches','pitches','strikes'],
@@ -166,7 +170,7 @@ export class GameService {
       this.check(s['active' + (side === 'home' ? 'Home' : 'Away') + 'PitcherID'] == null || ids.has(id(s['active' + (side === 'home' ? 'Home' : 'Away') + 'PitcherID'])));
     }
     let clean;
-    try { clean = validateSnapshot(projection); } catch { this.check(false); }
+    try { clean = teamSnapshot(validateSnapshot(projection)); } catch { this.check(false); }
     this.check(id(clean.gameID) === id(p.id) && clean.mode === (p.rules.mode ?? 'standard') && clean.isFinal === s.isFinal && clean.inning === s.inning && clean.isTop === s.isTop
       && clean.balls === s.balls && clean.strikes === s.strikes && clean.outs === s.outs);
     for (const side of ['home','away']) this.check(clean[side].name === s[side + 'Team'].name && clean[side].runs === s[side + 'RunsByInning'].reduce((a,b) => a+b,0)
@@ -410,7 +414,7 @@ export class GameService {
       const row=this.db.prepare("SELECT * FROM shared_games WHERE live_code=? AND deleted=0 AND live_enabled=1 AND live_expires_at>?").get(code,this.store.now());
       this.check(row,404,"live_expired","直播已关闭或到期；历史档案由球队另行授权查看。");
       const projection = JSON.parse(row.projection);
-      return { ...projection, snapshot: publicBattingSnapshot(projection.snapshot), serverRevision:row.revision,
+      return { ...projection, snapshot: publicBattingSnapshot(teamSnapshot(projection.snapshot)), serverRevision:row.revision,
         updatedAt:row.updated_at, expiresAt:row.live_expires_at, isLiveLink:true };
     }
     const row=this.db.prepare('SELECT * FROM shared_games WHERE view_code=? AND deleted=0').get(code);
@@ -423,7 +427,7 @@ export class GameService {
       if(viewer.member_id) this.check(this.db.prepare(`SELECT 1 FROM viewer_members v JOIN members m ON m.id=v.member_id
         WHERE v.game_id=? AND m.id=? AND m.team_id=? AND m.active=1 AND EXISTS(SELECT 1 FROM member_devices md JOIN devices d ON d.id=md.device_id WHERE md.member_id=m.id AND md.active=1 AND d.revoked=0 AND md.device_id=?)`).get(row.id,viewer.member_id,row.team_id,viewer.device_id),403,'viewer_revoked','观看授权已撤销。');
     }
-    return { ...projection, serverRevision:row.revision, accessVersion:row.access_version, updatedAt:row.updated_at };
+    return { ...projection, snapshot:teamSnapshot(projection.snapshot), serverRevision:row.revision, accessVersion:row.access_version, updatedAt:row.updated_at };
   }
   heartbeat(team,game,device) {
     const row=this.row(team,game,device);this.writer(row,device);
