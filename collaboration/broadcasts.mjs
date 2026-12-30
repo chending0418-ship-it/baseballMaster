@@ -4,6 +4,13 @@ import { publicBattingSnapshot, validateSnapshot } from '../live/server.mjs';
 const idle = 3_600_000;
 const finalHold = 60_000;
 
+// Fixed selections use the source UUID. Also recognize older rows carrying
+// the server UUID, without confusing another game whose source is that UUID.
+const selectedGames = `
+  FROM team_broadcast_selection s
+  LEFT JOIN shared_games g ON g.team_id=s.team_id AND g.source_id=lower(s.game_id)
+  LEFT JOIN shared_games legacy ON g.id IS NULL AND legacy.team_id=s.team_id AND legacy.id=lower(s.game_id)`;
+
 function stableDigest(input) {
   const json = JSON.stringify(input, (_, value) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
@@ -50,10 +57,19 @@ export class TeamBroadcasts {
         SELECT team_id, access_epoch FROM team_broadcast_codes
         WHERE NOT EXISTS (SELECT 1 FROM metadata WHERE key='teamBroadcastSelectionV1');
       INSERT OR IGNORE INTO metadata VALUES ('teamBroadcastSelectionV1', '1');
-      COMMIT;
     `);
-    if (!this.db.prepare('PRAGMA table_info(team_broadcast_selection)').all().some(c => c.name === 'publication_receipt')) {
-      this.db.exec('ALTER TABLE team_broadcast_selection ADD COLUMN publication_receipt TEXT');
+    try {
+      if (!this.db.prepare('PRAGMA table_info(team_broadcast_selection)').all().some(c => c.name === 'publication_receipt')) {
+        this.db.exec('ALTER TABLE team_broadcast_selection ADD COLUMN publication_receipt TEXT');
+      }
+      // A previous service may have archived an on-air game without retiring its selection.
+      const archived = this.db.prepare(`SELECT s.team_id, coalesce(g.source_id,legacy.source_id) AS source_id
+        ${selectedGames} WHERE coalesce(g.deleted,legacy.deleted,0)=1`).all();
+      for (const row of archived) this.retireGame(row);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
     }
     this.timer = setInterval(() => this.sweep(), 30_000).unref();
   }
@@ -67,9 +83,24 @@ export class TeamBroadcasts {
     }
   }
 
+  // Run inside the game transaction. A restored game must be explicitly
+  // selected again, even after a restart or a rollback to an older service.
+  retireGame({ team_id: team, source_id: source }) {
+    const selected = this.db.prepare(`SELECT s.access_epoch ${selectedGames}
+      WHERE s.team_id=? AND coalesce(g.source_id,legacy.source_id)=?`).get(team, source);
+    if (!selected) return;
+    this.db.prepare(`INSERT INTO team_broadcast_displaced VALUES (?,?,?)
+      ON CONFLICT(team_id,game_id) DO UPDATE SET access_epoch=excluded.access_epoch`)
+      .run(team, selected.access_epoch, source);
+    this.db.prepare('DELETE FROM team_broadcast_selection WHERE team_id=?').run(team);
+    // Keep the last frame if the enclosing operation fails to commit.
+    return () => this.active.delete(team);
+  }
+
   selection(team, epoch, now) {
-    return this.db.prepare(`SELECT * FROM team_broadcast_selection
-      WHERE team_id=? AND access_epoch=? AND expires_at>?`).get(team, epoch, now);
+    return this.db.prepare(`SELECT s.* ${selectedGames}
+      WHERE s.team_id=? AND s.access_epoch=? AND s.expires_at>?
+        AND coalesce(g.deleted,legacy.deleted,0)=0`).get(team, epoch, now) ?? null;
   }
 
   actor(team, device, adminOnly = false) {
@@ -78,10 +109,13 @@ export class TeamBroadcasts {
     return this.db.prepare('SELECT access_epoch FROM teams WHERE id=?').get(team).access_epoch;
   }
 
-  session(team, epoch) {
+  session(team, epoch, selection) {
     const current = this.active.get(team);
     if (!current) return null;
-    if (current.epoch === epoch && current.expiresAt > this.store.now()) {
+    if (selection === undefined) selection = this.selection(team, epoch, this.store.now());
+    if (current.epoch === epoch && current.expiresAt > this.store.now()
+        && selection?.game_id === current.snapshot.gameID && selection.writer_device === current.device
+        && selection.writer_epoch === current.writerEpoch && selection.revision === current.snapshot.revision) {
       try { this.actor(team, current.device); return current; }
       catch { /* A revoked writer no longer holds this team's output. */ }
     }
@@ -95,8 +129,8 @@ export class TeamBroadcasts {
     this.db.prepare(`INSERT INTO team_broadcast_codes VALUES(?,?,?)
       ON CONFLICT(team_id) DO UPDATE SET code=excluded.code,access_epoch=excluded.access_epoch
       WHERE team_broadcast_codes.access_epoch<>excluded.access_epoch`).run(team, code, epoch);
-    const current = this.session(team, epoch);
     const selection = this.selection(team, epoch, this.store.now());
+    const current = this.session(team, epoch, selection);
     return {
       code: this.db.prepare('SELECT code FROM team_broadcast_codes WHERE team_id=?').get(team).code,
       activeGameID: selection?.game_id ?? null,
@@ -139,7 +173,7 @@ export class TeamBroadcasts {
       && [line.strikes, line.strikeouts].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 100000)));
     const now = this.store.now();
     const selection = this.selection(team, epoch, now);
-    const current = this.session(team, epoch);
+    const current = this.session(team, epoch, selection);
     const sameGame = selection?.game_id === snapshot.gameID;
     const match = current ? current.snapshot.away.name + ' vs ' + current.snapshot.home.name : null;
     const blocked = { selected: false, activeGameID: selection?.game_id ?? null, activeMatch: match };
@@ -198,7 +232,7 @@ export class TeamBroadcasts {
     } else {
       saveSelection();
     }
-    this.active.set(team, { epoch, device, snapshot, pitching: line ?? null, expiresAt,
+    this.active.set(team, { epoch, device, writerEpoch, snapshot, pitching: line ?? null, expiresAt,
       stream: current && sameWriter ? current.stream : randomUUID() });
     return { selected: true, activeGameID: snapshot.gameID, activeMatch: snapshot.away.name + ' vs ' + snapshot.home.name };
   }
