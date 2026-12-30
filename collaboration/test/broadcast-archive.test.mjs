@@ -10,6 +10,16 @@ import { fixture } from './match-fixture.mjs';
 
 const op = fields => ({ operationID: randomUUID(), ...fields });
 const change = (deleted, version) => op({ deleted, baseRevision: version, writerEpoch: version });
+function started(name, source = randomUUID()) {
+  const doc = fixture();
+  doc.payload.id = doc.projection.gameID = source;
+  doc.payload.state.awayTeam.name = doc.projection.away.name = name;
+  doc.payload.state.balls = doc.projection.balls = 1;
+  doc.projection.hasStarted = true;
+  doc.projection.revision = 9;
+  return doc;
+}
+
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'broadcast-archive-'));
   const options = { database: join(dir, 'team.sqlite'), now: () => 1800000000000 };
@@ -24,6 +34,20 @@ function setup(t) {
     const id = create(doc);
     const put = (gameID, writerEpoch, extra) => store.broadcasts.publish(teamID, deviceID,
       { snapshot: { ...uiSnapshot(), gameID }, writerEpoch, ...extra });
+    const upload = (game, client, extra = {}) => {
+      const { payload, projection, writerEpoch } = store.games.document(teamID, game, deviceID);
+      const snapshot = { ...projection.snapshot, entries: [] };
+      // SharedMatch.isolated installs the server ID on iOS. Android sends
+      // the original ID and also follows it with expectedGameID on refresh.
+      if (client === 'ios') snapshot.gameID = game.toUpperCase();
+      else {
+        snapshot.gameID = payload.id.toUpperCase();
+        snapshot.nextBatters = [];
+        snapshot.notice = '';
+        extra = { expectedGameID: snapshot.gameID, ...extra };
+      }
+      return store.broadcasts.publish(teamID, deviceID, { snapshot, writerEpoch, ...extra });
+    };
     const read = cursor => store.broadcasts.read(code, cursor);
     const update = (body, game = id, actor = deviceID) => store.games.deleteOrRestore(teamID, game, actor, body);
     const scorer = () => {
@@ -39,7 +63,7 @@ function setup(t) {
       }
       assert.deepEqual(sources(), { code, activeGameID: null, activeMatch: null });
     };
-    return { teamID, id, source: doc.payload.id, put, read, sources, create, update, scorer, idle };
+    return { teamID, id, source: doc.payload.id, put, upload, read, sources, create, update, scorer, idle };
   }
   return { team, onAir: id => store.broadcasts.active.has(id), get db() { return store.db; }, restart() { store.close(); store = new CollaborationStore(options); } };
 }
@@ -91,7 +115,7 @@ test('deleting another match keeps the selected game and identical source IDs on
   assert.deepEqual(b.read(), other);
 });
 
-test('a canonical source UUID takes precedence over an unrelated server UUID in the same team', t => {
+test('a verified source binding survives deletion of another game with an overlapping server UUID', t => {
   const app = setup(t);
   const a = app.team();
   const other = fixture();
@@ -106,6 +130,85 @@ test('a canonical source UUID takes precedence over an unrelated server UUID in 
   assert.equal(a.sources().activeGameID, a.id);
   a.update(change(true, 1), selected);
   a.idle(frame.revision);
+});
+
+test('fixed upload refuses both interpretations of a same-team UUID and preserves the verified selection', t => {
+  const app = setup(t);
+  const a = app.team(started('A'));
+  const b = a.create(started('B', a.id));
+  const other = app.team(started('other', a.id));
+  assert.equal(other.upload(other.id, 'android', { expectedGameID: null }).selected, true);
+  const unaffected = other.read();
+  const ambiguous = f => assert.throws(f, e => e.status === 409 && e.code === 'broadcast_game_ambiguous');
+  ambiguous(() => a.upload(a.id, 'ios'));
+  ambiguous(() => a.upload(b, 'android', { expectedGameID: null }));
+  a.idle();
+
+  assert.equal(a.upload(b, 'ios').activeGameID, a.id);
+  const frame = a.read();
+  assert.equal(frame.snapshot.away.name, 'B');
+  ambiguous(() => a.upload(b, 'android'));
+  ambiguous(() => a.upload(b, 'android', { expectedGameID: a.sources().activeGameID }));
+  ambiguous(() => a.upload(a.id, 'ios', { expectedGameID: a.id }));
+  assert.deepEqual(a.read(), frame);
+  a.update(change(true, 1), b);
+  a.idle(frame.revision);
+  ambiguous(() => a.upload(a.id, 'ios'));
+  assert.equal(a.upload(a.id, 'android', { expectedGameID: null }).selected, true);
+  assert.equal(a.upload(a.id, 'android').selected, true);
+  assert.equal(a.read().snapshot.away.name, 'A');
+  app.restart();
+  assert.equal(a.sources().activeGameID, a.source);
+  assert.equal(a.upload(a.id, 'android').selected, true);
+  const activeA = a.read();
+  a.update(change(false, 2), b);
+  a.update(change(true, 3), b);
+  assert.deepEqual(a.read(), activeA);
+  assert.equal(other.sources().activeGameID, unaffected.snapshot.gameID);
+  assert.equal(other.upload(other.id, 'android').selected, true);
+  assert.deepEqual(other.read().snapshot, unaffected.snapshot);
+});
+
+test('legacy selections cannot keep an ambiguous frame alive on read, deletion, or restart', t => {
+  const app = setup(t);
+  const a = app.team(started('A'));
+  const b = a.create(started('B', a.id));
+  const c = a.create(started('C'));
+  const other = app.team(started('other', a.id));
+  // The old resolver could save B's frame under A.source. Also exercise a
+  // legacy server UUID stored directly, and a rollback retaining stale columns.
+  const oldFrame = { ...started('B').projection, gameID: a.source };
+  assert.equal(a.put(a.source, 1, { snapshot: oldFrame }).selected, true);
+  const before = a.read();
+  assert.equal(before.snapshot.away.name, 'B');
+  app.db.prepare('UPDATE team_broadcast_selection SET shared_binding=NULL WHERE team_id=?').run(a.teamID);
+  a.idle(before.revision);
+  a.update(change(true, 1), b);
+  assert.equal(app.db.prepare('SELECT 1 FROM team_broadcast_selection WHERE team_id=?').get(a.teamID), undefined);
+  a.update(change(false, 2), b);
+  assert.equal(a.upload(b, 'ios').selected, false);
+  assert.equal(a.put(a.source, 1).selected, false);
+  assert.equal(a.upload(b, 'ios', { expectedGameID: null }).selected, true);
+  app.db.prepare('UPDATE team_broadcast_selection SET digest=? WHERE team_id=?').run('old-writer', a.teamID);
+  app.restart();
+  a.idle();
+  assert.equal(a.upload(b, 'ios').selected, false);
+
+  assert.equal(a.put(a.source, 1, { snapshot: oldFrame, expectedGameID: null }).selected, true);
+  assert.equal(other.upload(other.id, 'ios').selected, true);
+  app.db.exec('ALTER TABLE team_broadcast_selection DROP COLUMN shared_binding');
+  app.db.prepare('UPDATE shared_games SET deleted=1,revision=4,epoch=4 WHERE id=?').run(b);
+  app.restart();
+  a.idle();
+  assert.equal(other.sources().activeGameID, other.source);
+  assert.equal(other.upload(other.id, 'ios').selected, true);
+  assert.equal(a.put(a.source, 1).selected, false);
+  a.update(change(false, 4), b);
+  assert.equal(a.upload(b, 'ios').selected, false);
+  assert.equal(a.upload(c, 'ios').selected, true);
+  const current = a.read();
+  a.update(change(true, 5), b);
+  assert.deepEqual(a.read(), current);
 });
 
 test('failed archive transaction preserves both the on-air frame and the saved selection', t => {

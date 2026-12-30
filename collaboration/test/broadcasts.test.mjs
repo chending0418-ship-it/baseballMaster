@@ -230,3 +230,60 @@ test('fixed source verifies the pre-correction digest once, then binds retries t
   assert.equal(store.broadcasts.publish(teamID, deviceID, { snapshot: next, expectedGameID: snapshot.gameID }).selected, true);
   assert.equal(put({ ...snapshot, revision: 12 }).selected, false);
 });
+
+test('680fc711 retries use its exact batter correction before upgrading to a strict full receipt', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'broadcast-main-digest-'));
+  const options = { database: join(dir, 'team.sqlite') };
+  let store = new CollaborationStore(options);
+  t.after(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const restart = () => { store.close(); store = new CollaborationStore(options); };
+  const { deviceID } = store.register(randomBytes(32).toString('base64url'), { label: '记分设备' });
+  const pitching = { strikes: 17, strikeouts: 2 };
+  const conflict = f => assert.throws(f, e => e.status === 409 && e.code === 'broadcast_revision');
+  // Captured by publishing these synthetic inputs to 680fc711. Its fallback
+  // for an appearance without an explicit order differed from today's.
+  const full = '0c602f6884f73b0673f5280cf86e7f04de63fc356e354be43923a122e5cbbc5f';
+  const empty = 'c663b9877424f4b1a6e3607bac431ba9d32bf2b4a663332c0c896bbc3f9dc8b2';
+  const rollback = 'b50b02c1f4ab8eed11089e2fac327975f0aeecad12a441714f76d6a6ed54c51b';
+  for (const shape of ['full', 'compact', 'missing-order']) {
+    const { teamID } = store.createTeam(deviceID, { operationID: randomUUID(), name: shape, nickname: '记录员' });
+    const { code } = store.broadcasts.sources(teamID, deviceID);
+    const put = (snapshot, line = pitching) => store.broadcasts.publish(teamID, deviceID, { snapshot, pitching: line });
+    const snapshot = uiSnapshot(9);
+    delete snapshot.clock;
+    snapshot.gameID = '12345678-1234-4123-8123-123456789abc';
+    snapshot.batter = snapshot.home.lineup[0].player;
+    snapshot.batterOrder = 1;
+    if (shape === 'compact') { snapshot.entries = []; snapshot.nextBatters = []; }
+    if (shape === 'missing-order') delete snapshot.entries.at(-1).order;
+    assert.equal(put(snapshot).selected, true);
+    store.db.prepare('UPDATE team_broadcast_selection SET publication_receipt=NULL, digest=? WHERE team_id=?')
+      .run(shape === 'full' ? full : empty, teamID);
+    restart();
+    conflict(() => put({ ...snapshot, revision: 8 }));
+    conflict(() => put({ ...snapshot, strikes: 2 }));
+    conflict(() => put(snapshot, { ...pitching, strikes: 18 }));
+    conflict(() => put({ ...snapshot, boxScore: null }));
+    assert.equal(store.broadcasts.read(code).active, false);
+    assert.equal(put(snapshot).selected, true);
+    const result = store.broadcasts.read(code).snapshot;
+    assert.deepEqual(result.batter, shape === 'compact' ? null : snapshot.away.lineup[3].player);
+    restart();
+    conflict(() => put({ ...snapshot, notice: 'changed' }));
+    conflict(() => put({ ...snapshot, batter: snapshot.home.lineup[1].player }));
+    assert.equal(put(snapshot).selected, true);
+    if (shape !== 'full') continue;
+    // An intervening rollback leaves revision 9's receipt on revision 10.
+    store.db.prepare('UPDATE team_broadcast_selection SET revision=10, digest=? WHERE team_id=?').run(rollback, teamID);
+    restart();
+    conflict(() => put({ ...snapshot, revision: 10 }));
+    assert.equal(put({ ...snapshot, revision: 10, strikes: 2 }).selected, true);
+    // A changed input would collapse to the saved digest under 680fc711.
+    // A valid receipt must prevent falling back to that legacy comparison.
+    const correct = { ...snapshot, revision: 11, batter: snapshot.away.lineup[3].player, batterOrder: 4, batterStats: null };
+    assert.equal(put(correct).selected, true);
+    restart();
+    conflict(() => put({ ...snapshot, revision: 11 }));
+    assert.equal(put(correct).selected, true);
+  }
+});
