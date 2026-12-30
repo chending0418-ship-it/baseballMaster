@@ -1,5 +1,11 @@
 # 棒球比赛记录大师 · iOS 当前入口
 
+**下一次常规更新 · 2026-12-30 已排期**　[历史比赛完整同步与自动续传](<plans/下一版 发布功能计划.md#ios-next-history>) 为必带项。开工先核对本地分支 `codex/ios/history-recovery-20261230`，打包前核验候选版本。修复已独立验收，尚未合入或发布，版本号待定。
+
+目前正式版为 [3.3.0（5）](https://github.com/chending0418-ship-it/baseballMaster/pull/95)。[共享服务 #96](https://github.com/chending0418-ship-it/baseballMaster/pull/96) 已上线，[上线回执](https://github.com/chending0418-ship-it/baseballMaster/pull/97)单独记录。下方送审准备和服务验证记录保留当时状态。
+
+## 既有版本记录
+
 更新于 2026-12-21。本文件是 iOS 唯一现行状态入口。
 
 | 项目 | 当前依据 |
