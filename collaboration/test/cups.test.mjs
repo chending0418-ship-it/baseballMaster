@@ -271,7 +271,10 @@ test('soft deletion hides games, restoration preserves the cup until removed, an
   await request(admin, replacement);
   removeOrRestore(5);
   advance(31 * 86400000);
-  assert.equal(maintain(s).purgedGames, 1);
+  assert.equal(maintain(s).purgedGames, 0);
+  assert.equal(s.db.prepare('SELECT COUNT(*) AS n FROM team_cup_games WHERE game_id=?').get(id).n, 1);
+  assert.deepEqual((await request(admin)).cups[0].gameIDs, []);
+  assert.equal(maintain(s, [id]).purgedGames, 1);
   assert.equal(s.db.prepare('SELECT COUNT(*) AS n FROM team_cup_games').get().n, 0);
   assert.deepEqual((await request(admin)).cups[0].gameIDs, []);
   await request(admin, replacement, 410, 'operation_expired');

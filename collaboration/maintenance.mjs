@@ -2,10 +2,16 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
-export function maintain(store) {
+export function maintain(store, testGameIDs = process.env.BM_TEAM_PURGE_TEST_GAME_IDS?.split(',') ?? []) {
   const db=store.db,cutoff=store.now()-30*86400000;
+  // A bad list must never broaden the scope or interrupt normal maintenance.
+  const ids = Array.isArray(testGameIDs) ? testGameIDs.map(v => typeof v === 'string' ? v.trim() : '') : [];
+  const validIDs = ids.length > 0 && ids.every(id => /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id));
   const result=store.transaction(()=>{
-    const games=db.prepare('SELECT id,team_id FROM shared_games WHERE deleted=1 AND purged=0 AND updated_at<=?').all(cutoff);
+    // Deleted official games remain archived even after self-service recovery expires.
+    const games = validIDs ? db.prepare(`SELECT id,team_id FROM shared_games
+      WHERE id IN (SELECT value FROM json_each(?)) AND deleted=1 AND purged=0 AND updated_at<=?`)
+      .all(JSON.stringify(ids),cutoff) : [];
     for(const g of games) {
       db.prepare("UPDATE operations SET result='{}',retired=1 WHERE json_extract(result,'$.id')=?").run(g.id);
       db.prepare("UPDATE shared_games SET payload='{}',projection='{}',digest=?,purged=1,revision=revision+1 WHERE id=?").run(createHash('sha256').update('{}').digest('hex'),g.id);
@@ -21,6 +27,11 @@ export function maintain(store) {
       db.prepare("UPDATE teams SET name='已清除球队' WHERE id=?").run(team);
       db.prepare("UPDATE team_profiles SET profile=? WHERE team_id=?").run(JSON.stringify({shortName:'已清除球队',city:'',players:[]}),team);
       db.prepare("UPDATE members SET nickname='已清除成员' WHERE team_id=?").run(team);
+      // Submitted conflict drafts contain their own display-label copies.
+      // Preserve the evidence, notes, durable IDs and all other teams' drafts.
+      db.prepare(`UPDATE conflict_drafts SET nickname='已清除成员',device_name='已清除设备'
+        WHERE game_id IN (SELECT id FROM shared_games WHERE team_id=?)
+          AND (nickname<>'已清除成员' OR device_name<>'已清除设备')`).run(team);
       db.prepare('UPDATE audit SET actor_nickname=NULL,actor_device_label=NULL WHERE team_id=?').run(team);
       db.prepare('DELETE FROM team_schedules WHERE team_id=?').run(team);
       db.prepare('DELETE FROM team_cups WHERE team_id=?').run(team);

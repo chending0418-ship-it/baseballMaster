@@ -16,6 +16,10 @@ const dictionary = value => {
   }
   return value && typeof value === 'object' ? value : null;
 };
+// Shared projections have a separate, server-derived box. Never propagate
+// standalone statistics, even when reading a projection saved by an older build.
+function teamSnapshot({ boxScore, ...snapshot }) { return snapshot; }
+
 const statKeys = {
   batting: ['plateAppearances','atBats','hits','doubles','triples','homeRuns','runs','runsBattedIn','walks','hitByPitch','strikeouts','sacrifices','stolenBases','caughtStealing','reachedOnError','groundedIntoDoublePlay'],
   pitching: ['outsRecorded','battersFaced','hits','runs','earnedRuns','walks','hitByPitch','strikeouts','wildPitches','pitches','strikes'],
@@ -34,8 +38,10 @@ export class GameService {
         live_enabled INTEGER NOT NULL DEFAULT 0,view_code TEXT NOT NULL UNIQUE,
         UNIQUE(team_id,origin_device,source_id));
       CREATE UNIQUE INDEX IF NOT EXISTS shared_source ON shared_games(team_id,source_id);
+      CREATE INDEX IF NOT EXISTS shared_copy_alias ON shared_games(team_id,lower(json_extract(payload,'$.id')));
       CREATE TABLE IF NOT EXISTS game_changes(sequence INTEGER PRIMARY KEY AUTOINCREMENT,team_id TEXT NOT NULL,game_id TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS changes_team ON game_changes(team_id,sequence);
+      CREATE INDEX IF NOT EXISTS changes_team_game_sequence ON game_changes(team_id,game_id,sequence);
       CREATE TABLE IF NOT EXISTS cursor_floors(team_id TEXT PRIMARY KEY,sequence INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS handoffs(game_id TEXT PRIMARY KEY REFERENCES shared_games(id),id TEXT NOT NULL,
         source_device TEXT NOT NULL,target_device TEXT NOT NULL,target_member TEXT NOT NULL,revision INTEGER NOT NULL,epoch INTEGER NOT NULL,digest TEXT NOT NULL);
@@ -79,16 +85,23 @@ export class GameService {
   }
   deleteOrRestore(team, game, device, body) {
     this.check(typeof body.deleted === 'boolean');
-    return this.store.operation(device,body,`deleteGame:${team}:${game}`,()=>this.store.membership(team,device,'deleteGame'),()=>{
+    let stopBroadcast;
+    const result = this.store.operation(device,body,`deleteGame:${team}:${game}`,()=>this.store.membership(team,device,'deleteGame'),()=>{
       const row=this.row(team,game,device);
       this.check(body.baseRevision===row.revision && body.writerEpoch===row.epoch,409,'revision_conflict','比赛已有变化，请刷新核对。');
       this.check(!row.purged,410,'restore_expired','比赛已超过保留期限，无法恢复。');
+      // A second restore cannot rotate the revision or silently revoke a live/public game.
+      if (!body.deleted && !row.deleted) return this.metadata(row,device);
       this.check(body.deleted || this.store.now()-row.updated_at <= 30*86400000,410,'restore_expired','已超过恢复期限。');
+      if (body.deleted || row.deleted) stopBroadcast = this.store.broadcasts.retireGame(row);
+      if (body.deleted && row.deleted) return this.metadata(row,device);
       this.db.prepare("UPDATE shared_games SET deleted=?,revision=revision+1,epoch=epoch+1,access_mode='closed',access_version=access_version+1,live_enabled=0,updated_at=? WHERE id=?")
         .run(body.deleted?1:0,this.store.now(),game);
       this.db.prepare('DELETE FROM handoffs WHERE game_id=?').run(game);this.revokeAll(game);
       const next=this.row(team,game,device);this.changed(next,device,body.deleted?'gameDeleted':'gameRestored');return this.metadata(next,device);
     });
+    stopBroadcast?.();
+    return result;
   }
   changed(row, device, action) {
     this.db.prepare('INSERT INTO game_changes(team_id,game_id) VALUES(?,?)').run(row.team_id, row.id);
@@ -100,10 +113,15 @@ export class GameService {
     this.check(row, 404, 'not_found', '比赛不存在或无权查看。'); return row;
   }
   broadcastMatch(team, game) {
-    return this.db.prepare(`SELECT g.team_id, g.source_id, g.writer_device, g.responsible_member, g.epoch, g.deleted,
+    // A historical import also has a distinct copy UUID. Neither
+    // the writer nor expectedGameID identifies which namespace was used.
+    const matches = this.db.prepare(`SELECT g.id, g.team_id, g.source_id, g.writer_device, g.responsible_member, g.epoch, g.deleted,
       EXISTS(SELECT 1 FROM handoffs h WHERE h.game_id=g.id) AS handoff_pending
-      FROM shared_games g WHERE g.team_id=? AND (g.id=? OR g.source_id=?)
-      ORDER BY (g.id=?) DESC LIMIT 1`).get(team, game, game, game);
+      FROM shared_games g WHERE (g.team_id=? AND g.id=?) OR (g.team_id=? AND g.source_id=?)
+        OR (g.team_id=? AND lower(json_extract(g.payload,'$.id'))=?) LIMIT 2`)
+      .all(team, game, team, game, team, game);
+    this.check(matches.length < 2, 409, 'broadcast_game_ambiguous', '同队有两场比赛编号重合，无法确认转播场次。');
+    return matches[0];
   }
   writer(row, device) {
     const m = this.store.membership(row.team_id, device);
@@ -121,7 +139,9 @@ export class GameService {
     this.check(['admin','scorer'].includes(m.role), 409, 'invalid_target', '接手设备必须属于有效记录员或管理员。'); return m;
   }
   metadata(row, device) {
-    const member = this.store.membership(row.team_id, device);
+    return this.#metadataForMember(row, device, this.store.membership(row.team_id, device));
+  }
+  #metadataForMember(row, device, member) {
     const h = this.db.prepare('SELECT * FROM handoffs WHERE game_id=?').get(row.id);
     const writer = this.db.prepare(`SELECT m.role,m.active,d.active AS linked FROM members m JOIN member_devices d ON d.member_id=m.id
       WHERE m.id=? AND d.device_id=?`).get(row.responsible_member, row.writer_device);
@@ -165,7 +185,7 @@ export class GameService {
       this.check(s['active' + (side === 'home' ? 'Home' : 'Away') + 'PitcherID'] == null || ids.has(id(s['active' + (side === 'home' ? 'Home' : 'Away') + 'PitcherID'])));
     }
     let clean;
-    try { clean = validateSnapshot(projection); } catch { this.check(false); }
+    try { clean = teamSnapshot(validateSnapshot(projection)); } catch { this.check(false); }
     this.check(id(clean.gameID) === id(p.id) && clean.mode === (p.rules.mode ?? 'standard') && clean.isFinal === s.isFinal && clean.inning === s.inning && clean.isTop === s.isTop
       && clean.balls === s.balls && clean.strikes === s.strikes && clean.outs === s.outs);
     for (const side of ['home','away']) this.check(clean[side].name === s[side + 'Team'].name && clean[side].runs === s[side + 'RunsByInning'].reduce((a,b) => a+b,0)
@@ -265,13 +285,39 @@ export class GameService {
     });
   }
   list(team,device,cursor = 0) {
-    this.store.membership(team,device); this.check(int(cursor));
-    const floor = this.db.prepare('SELECT sequence FROM cursor_floors WHERE team_id=?').get(team)?.sequence ?? 0;
-    this.check(cursor === 0 || cursor >= floor,410,'cursor_expired','同步记录已整理，请重新核对完整球队资料。本机草稿会保留。');
-    const rows = this.db.prepare(`SELECT g.*,MAX(c.sequence) AS sequence FROM shared_games g JOIN game_changes c ON c.game_id=g.id
-      WHERE g.team_id=? GROUP BY g.id HAVING MAX(c.sequence)>? ORDER BY sequence LIMIT 40`).all(team,cursor);
-    return { games: rows.map(r => ({ ...this.metadata(r,device), title: r.deleted ? '' : (() => { const s=JSON.parse(r.projection).snapshot; return s.away.name+' vs '+s.home.name; })(),
-      status: r.deleted ? 'deleted' : ['ongoing','completed','scheduled'][JSON.parse(r.payload).status] })), cursor: rows.at(-1)?.sequence ?? cursor, hasMore: rows.length === 40,
+    // This synchronous query covers exactly one team. Never carry authorization
+    // across requests: a member can lose access between two consecutive pages.
+    const member = this.store.membership(team,device);
+    this.check(Number.isSafeInteger(cursor) && cursor >= 0);
+    // Compaction removes a change only when a later change for the same game
+    // survives, including tombstones. Every earlier position can still catch up,
+    // even when its own row was compacted between two page requests.
+    const latest = this.db.prepare('SELECT MAX(sequence) AS last FROM game_changes WHERE team_id=?').get(team).last ?? 0;
+    this.check(cursor <= latest,410,'cursor_expired','同步位置无效，请重新核对完整球队资料。本机草稿会保留。');
+    // Seek in team sequence order; do not group or materialize the whole team's
+    // scoring documents for each page. Fetch one extra row to detect the end.
+    const rows = this.db.prepare(`SELECT c.sequence,g.id,g.team_id,g.revision,g.epoch,g.writer_device,
+      g.responsible_member,g.updated_at,g.deleted,g.digest,g.access_mode,g.access_version,
+      g.view_code,g.live_enabled,g.live_code,g.live_expires_at,
+      CASE WHEN NOT g.deleted THEN
+        coalesce(json_extract(g.projection,'$.snapshot.away.name'), json_extract(g.payload,'$.state.awayTeam.name')) ||
+        ' vs ' || coalesce(json_extract(g.projection,'$.snapshot.home.name'), json_extract(g.payload,'$.state.homeTeam.name'))
+        ELSE '' END AS title,
+      CASE WHEN NOT g.deleted THEN coalesce(json_extract(g.projection,'$.playedAt'),
+        coalesce(json_extract(g.payload,'$.playedAt'),json_extract(g.payload,'$.startedAt'),
+          json_extract(g.payload,'$.scheduledAt'),json_extract(g.payload,'$.createdAt')) * 1000 + 978307200000) END AS playedAt,
+      CASE WHEN NOT g.deleted THEN coalesce(json_extract(g.projection,'$.timeZone'),
+        json_extract(g.payload,'$.playedTimeZoneID')) END AS timeZone,
+      CASE WHEN NOT g.deleted THEN json_extract(g.payload,'$.status') END AS status
+      FROM game_changes c JOIN shared_games g ON g.id=c.game_id AND g.team_id=c.team_id
+      WHERE c.team_id=? AND c.sequence>? AND NOT EXISTS (
+        SELECT 1 FROM game_changes later WHERE later.team_id=c.team_id
+          AND later.game_id=c.game_id AND later.sequence>c.sequence)
+      ORDER BY c.sequence LIMIT 41`).all(team,cursor);
+    const hasMore = rows.length > 40;
+    if (hasMore) rows.pop();
+    return { games: rows.map(r => ({ ...this.#metadataForMember(r,device,member), title:r.title, playedAt:r.playedAt, timeZone:r.timeZone,
+      status: r.deleted ? 'deleted' : ['ongoing','completed','scheduled'][r.status] })), cursor: rows.at(-1)?.sequence ?? cursor, hasMore, historyMetadataVersion: 1,
       recoveryEpoch: this.db.prepare("SELECT value FROM metadata WHERE key='recoveryEpoch'").get().value };
   }
   compactChanges(team) {
@@ -409,7 +455,7 @@ export class GameService {
       const row=this.db.prepare("SELECT * FROM shared_games WHERE live_code=? AND deleted=0 AND live_enabled=1 AND live_expires_at>?").get(code,this.store.now());
       this.check(row,404,"live_expired","直播已关闭或到期；历史档案由球队另行授权查看。");
       const projection = JSON.parse(row.projection);
-      return { ...projection, snapshot: publicBattingSnapshot(projection.snapshot), serverRevision:row.revision,
+      return { ...projection, snapshot: publicBattingSnapshot(teamSnapshot(projection.snapshot)), serverRevision:row.revision,
         updatedAt:row.updated_at, expiresAt:row.live_expires_at, isLiveLink:true };
     }
     const row=this.db.prepare('SELECT * FROM shared_games WHERE view_code=? AND deleted=0').get(code);
@@ -422,7 +468,7 @@ export class GameService {
       if(viewer.member_id) this.check(this.db.prepare(`SELECT 1 FROM viewer_members v JOIN members m ON m.id=v.member_id
         WHERE v.game_id=? AND m.id=? AND m.team_id=? AND m.active=1 AND EXISTS(SELECT 1 FROM member_devices md JOIN devices d ON d.id=md.device_id WHERE md.member_id=m.id AND md.active=1 AND d.revoked=0 AND md.device_id=?)`).get(row.id,viewer.member_id,row.team_id,viewer.device_id),403,'viewer_revoked','观看授权已撤销。');
     }
-    return { ...projection, serverRevision:row.revision, accessVersion:row.access_version, updatedAt:row.updated_at };
+    return { ...projection, snapshot:teamSnapshot(projection.snapshot), serverRevision:row.revision, accessVersion:row.access_version, updatedAt:row.updated_at };
   }
   heartbeat(team,game,device) {
     const row=this.row(team,game,device);this.writer(row,device);

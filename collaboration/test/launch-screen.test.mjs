@@ -95,3 +95,103 @@ test('encrypted whole-database backup preserves launch configuration and exact i
   assert.throws(()=>recovered.upload(jpeg,'image/jpeg'),e=>e.status===503);
  }finally{restored.close();}
 });
+
+const buddyQuery='?app=drill-buddy';
+const buddyPath='/api/v3/app/drill-buddy/launch-screen';
+const postImage=data=>({method:'POST',headers:{'Content-Type':'image/jpeg'},body:data});
+const publish=body=>({method:'PUT',body:JSON.stringify(body)});
+
+test('Drill Buddy defaults and public paths are independent, with no fallback for unknown admin targets',async t=>{
+ const a=await setup(t);
+ const response=await fetch(a.origin+buddyPath);
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await response.json(),{...defaultLaunchConfig(),message:''});
+ assert.equal((await a.request('api/launch-screen'+buddyQuery)).status,401);
+ assert.equal((await a.request('api/launch-screen/image'+buddyQuery,postImage(jpeg))).status,401);
+ for(const query of ['?app=','?app=unknown','?app=drill-buddy&app=other']){
+  assert.equal((await a.owner(query)).status,400);
+  assert.equal((await a.owner(query,publish(editable(defaultLaunchConfig())))).status,400);
+  assert.equal((await a.owner('/image'+query,postImage(jpeg))).status,400);
+ }
+ const upload=postImage(jpeg);upload.headers.Origin='https://other.example';
+ assert.equal((await a.owner('/image'+buddyQuery,upload)).status,403);
+ a.advance(3600001);
+ assert.equal((await a.owner(buddyQuery,publish(editable(defaultLaunchConfig())))).status,401);
+ assert.equal(a.store.launchScreen.get().revision,0);
+ assert.equal(a.store.drillBuddyLaunchScreen.get().revision,0);
+});
+
+test('identical uploads have product-specific URLs, independent revisions and immutable image caching',async t=>{
+ const a=await setup(t),defaults=editable(defaultLaunchConfig());
+ const image=await a.owner('/image'+buddyQuery,postImage(jpeg)).then(r=>r.json());
+ assert.match(image.path,/^\/api\/v3\/app\/drill-buddy\/launch-assets\/[a-f0-9]{64}\.jpg$/);
+ const otherPath=image.path.replace('/drill-buddy/','/');
+ assert.equal((await fetch(a.origin+otherPath)).status,404);
+ assert.equal((await a.owner('',publish({...defaults,backgroundImage:image}))).status,400);
+ const saved={...defaults,message:'训练助手',backgroundImage:image};
+ const result=await a.owner(buddyQuery,publish(saved));
+ assert.equal(result.status,200);
+ const config=await result.json();
+ assert.equal((await a.owner(buddyQuery,publish(saved))).status,409);
+ assert.equal((await a.owner(buddyQuery,publish({...saved,revision:1,startsAt:1,endsAt:1}))).status,400);
+ assert.deepEqual(a.store.launchScreen.get(),defaultLaunchConfig());
+ const scoreImage=await a.owner('/image',postImage(jpeg)).then(r=>r.json());
+ assert.equal(scoreImage.path,otherPath);
+ assert.equal((await a.owner('',publish({...defaults,backgroundImage:scoreImage}))).status,200);
+ assert.deepEqual(await fetch(a.origin+buddyPath).then(r=>r.json()),config);
+ const asset=await fetch(a.origin+image.path);
+ assert.match(asset.headers.get('cache-control'),/immutable/);
+ assert.deepEqual(Buffer.from(await asset.arrayBuffer()),jpeg);
+ assert.equal((await fetch(a.origin+image.path,{headers:{'If-None-Match':asset.headers.get('etag')}})).status,304);
+ const reopened=new CollaborationStore({database:a.store.databasePath});
+ try{
+  const buddy=new LaunchScreenService(reopened,{drillBuddy:true});
+  assert.deepEqual(buddy.get(),config);
+  assert.equal(new LaunchScreenService(reopened).get().backgroundImage.path,otherPath);
+ }finally{reopened.close();}
+});
+
+// Insert legal JPEG comment segments ahead of the original frame.
+function jpegWithSize(size){
+ const comments=[];
+ for(let bytes=size-jpeg.length;bytes>0;){
+  const length=Math.min(65536,bytes);
+  assert.ok(length>=4);
+  const segment=Buffer.alloc(length);
+  segment.writeUInt16BE(0xfffe);segment.writeUInt16BE(length-2,2);
+  comments.push(segment);bytes-=length;
+ }
+ return Buffer.concat([jpeg.subarray(0,2),...comments,jpeg.subarray(2)]);
+}
+
+test('both launch image routes accept the exact limit, reject larger images and respect recovery quarantine',async t=>{
+ const a=await setup(t);
+ for(const query of ['',buddyQuery]){
+  for(const size of [4097,MAX_IMAGE_BYTES]){
+   const result=await a.owner('/image'+query,postImage(jpegWithSize(size)));
+   assert.equal(result.status,201);
+   assert.equal((await result.json()).byteCount,size);
+  }
+  assert.equal((await a.owner('/image'+query,postImage(jpegWithSize(MAX_IMAGE_BYTES+1)))).status,413);
+ }
+ a.store.db.prepare("INSERT INTO metadata VALUES('restoreQuarantine','1')").run();
+ assert.equal((await a.owner(buddyQuery,publish(editable(defaultLaunchConfig())))).status,503);
+ assert.equal((await a.owner('/image'+buddyQuery,postImage(jpeg))).status,503);
+ assert.equal((await fetch(a.origin+buddyPath)).status,503);
+});
+
+test('the three fixed Drill Buddy preview assets survive a clean checkout and use exact static paths',async t=>{
+ const a=await setup(t);
+ for(const [file,sha] of [
+  ['background.svg','a7aac3c9dc55a3a280b84fb31af185e1b728843e21fa6f2529780df33072fe6b'],
+  ['identity.png','5c7511742300adb6ab0abebe6cdb5c6cbefa1a3cf588830c41e47d16d149953f'],
+  ['identity-reverse.png','ef9bba2b017ed5dab7da6b9595ab9c3b1115bd580466f667e7fa5efe7d0d7503'],
+ ]){
+  const response=await a.request('drill-buddy-launch-'+file);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type').split(';')[0],file.endsWith('svg')?'image/svg+xml':'image/png');
+  assert.equal(createHash('sha256').update(Buffer.from(await response.arrayBuffer())).digest('hex'),sha);
+ }
+ assert.notEqual((await a.request('appXjs')).status,200);
+});

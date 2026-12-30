@@ -55,11 +55,14 @@ test('wrong confirmation, stale team, failed disk write, changed replay and expi
  a.later(30);assert.equal(a.s.lifecycle.list(a.admin).teams.length,0);rejected(()=>a.s.lifecycle.restore(a.team,a.admin,a.restore),'not_found');
 });
 
-test('daily maintenance purges expired contents while retaining deletion and operation fences; old imports cannot resurrect a match',async t=>{
+test('maintenance purges only listed expired test matches while retaining deletion and operation fences; old imports cannot resurrect a match',async t=>{
  const {maintain}=await import('../maintenance.mjs'),a=setup(t);
  const body=op(fixture(true)),created=a.s.games.create(a.team,a.admin,body);
  a.s.games.deleteOrRestore(a.team,created.id,a.admin,op({deleted:true,baseRevision:1,writerEpoch:1}));
- a.later(30);assert.equal(maintain(a.s).purgedGames,1);
+ assert.equal(maintain(a.s,[created.id]).purgedGames,0);
+ a.later(30);assert.equal(maintain(a.s,[created.id,a.g.id]).purgedGames,1);
+ assert.equal(maintain(a.s,[created.id]).purgedGames,0);
+ assert.equal(a.s.db.prepare('SELECT purged FROM shared_games WHERE id=?').get(a.g.id).purged,0);
  const tombstone=a.s.db.prepare('SELECT * FROM shared_games WHERE id=?').get(created.id);
  assert.equal(tombstone.payload,'{}');assert.equal(tombstone.projection,'{}');assert.equal(tombstone.purged,1);
  rejected(()=>a.s.games.create(a.team,a.admin,body),'operation_expired');
@@ -74,4 +77,47 @@ test('daily maintenance purges expired contents while retaining deletion and ope
  assert.equal(a.s.db.prepare('SELECT name FROM teams WHERE id=?').get(a.team).name,'已清除球队');
  assert.ok(a.s.db.prepare('SELECT nickname FROM members WHERE team_id=?').all(a.team).every(m=>m.nickname==='已清除成员'));
  assert.equal(a.s.lifecycle.list(a.admin).teams.length,0);
+});
+
+test('restore of an active game is an authorized no-op, even for a long-finished public match', t=>{
+ const a=setup(t);
+ const restore=()=>op({deleted:false,baseRevision:1,writerEpoch:1});
+ const read=()=>a.s.games.document(a.team,a.g.id,a.admin);
+ const before=read(), cursor=a.s.games.list(a.team,a.admin).cursor;
+ const active=a.s.games.create(a.team,a.admin,op(fixture()));
+ a.s.games.live(a.team,active.id,a.admin,op({enabled:true}));
+ const streaming=a.s.games.document(a.team,active.id,a.admin);
+ a.s.games.deleteOrRestore(a.team,active.id,a.admin,restore());
+ assert.deepEqual(a.s.games.document(a.team,active.id,a.admin),streaming);
+ assert.equal(streaming.liveEnabled,true);
+ const after=a.s.games.list(a.team,a.admin,cursor).cursor;
+ for (const delay of [0,31]) {
+   a.later(delay);
+   rejected(()=>a.s.games.deleteOrRestore(a.team,a.g.id,a.member,restore()),'forbidden');
+   rejected(()=>a.s.games.deleteOrRestore(a.team,a.g.id,a.admin,{...restore(),baseRevision:0}),'revision_conflict');
+   assert.equal(a.s.games.deleteOrRestore(a.team,a.g.id,a.admin,restore()).deleted,false);
+   assert.deepEqual(read(),before);
+   assert.ok(a.s.games.publicRead(a.g.viewCode));
+   assert.equal(a.s.games.list(a.team,a.admin,after).games.length,0);
+ }
+});
+
+test('expiry removes draft display names only for the dissolved team, preserving correction evidence and formal matches',async t=>{
+ const {maintain}=await import('../maintenance.mjs');
+ const a=setup(t),s=a.s;
+ const other=s.createTeam(a.admin,op({name:'飞鹰',nickname:'教练'})).teamID;
+ function draft(team){
+   const body=fixture(true), game=s.games.create(team,a.admin,op(body));
+   const {draftID}=s.drafts.submit(team,game.id,a.admin,op({...body,conflictID:randomUUID(),reason:'比分待复核'}));
+   return ()=>({...s.db.prepare('SELECT nickname,device_name,reason,payload,digest FROM conflict_drafts WHERE id=?').get(draftID)});
+ }
+ const read=draft(a.team), before=read(),readOther=draft(other),otherBefore=readOther();
+ s.lifecycle.dissolve(a.team,a.admin,a.dissolve);
+ a.later(29);maintain(s,[]);assert.deepEqual(read(),before);
+ a.later(1);maintain(s,[]);
+ const expected={...before,nickname:'已清除成员',device_name:'已清除设备'};
+ assert.deepEqual(read(),expected);
+ a.later(1);maintain(s,[]);
+ assert.deepEqual(read(),expected);assert.deepEqual(readOther(),otherBefore);
+ assert.equal(s.db.prepare('SELECT count(*) AS n FROM shared_games WHERE team_id=? AND purged=0 AND length(payload)>2').get(a.team).n,2);
 });

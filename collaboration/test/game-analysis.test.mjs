@@ -197,7 +197,10 @@ test('one official report across team members, workers, restarts, later edits an
   assert.equal(deletion.status,200);
   assert.equal((await restarted.request('GET',path,null,admin)).status,404);
   now += 30 * 86400_000 + 1;
-  assert.equal(maintain(a.store).purgedGames,1);
+  assert.equal(maintain(a.store).purgedGames,0);
+  assert.equal(a.store.db.prepare('SELECT count(*) AS n FROM postgame_reports WHERE game_id=?').get(match.id).n,1);
+  assert.equal((await restarted.request('GET',path,null,admin)).status,404);
+  assert.equal(maintain(a.store,[match.id]).purgedGames,1);
   assert.equal(a.store.db.prepare('SELECT count(*) AS n FROM postgame_reports WHERE game_id=?').get(match.id).n,0);
 });
 

@@ -4,9 +4,10 @@ import { randomUUID,randomBytes } from 'node:crypto';
 import { CollaborationStore,createCollaborationServer,BASE } from '../server.mjs';
 import { fixture } from './match-fixture.mjs';
 import { importFingerprint } from '../imports.mjs';
+import { maintain } from '../maintenance.mjs';
 const secret=()=>randomBytes(32).toString('base64url'),op=body=>({operationID:randomUUID(),...body});
-function setup(t) {
- const store=new CollaborationStore();t.after(()=>store.close());
+function setup(t,options) {
+ const store=new CollaborationStore(options);t.after(()=>store.close());
  const admin=store.register(secret(),{label:'管理员 iPhone'}).deviceID;
  const target=randomUUID();
  const team=store.createTeam(admin,op({name:'海浪',nickname:'教练',profile:{shortName:'海浪',city:'',players:[{sourceID:target,chineseName:'陈昊',englishName:'',numbers:['00']}]}})).teamID;
@@ -124,4 +125,21 @@ test('history preview and commit routes enforce protocol and deliver saved docum
  const p=await req(`/teams/${team.teamID}/history-imports/preview`,b);
  const result=await req(`/teams/${team.teamID}/history-imports/commit`,op({...b,previewToken:p.token}));
  assert.equal(result.historySourceID,b.sourceID);assert.equal(result.accessMode,'closed');
+});
+
+test('archived imports keep their verified player links until explicit synthetic cleanup', t => {
+  let now = Date.now();
+  const a = setup(t, {now: () => now}), b = document();
+  b.playerLinks = [{sourceID:b.payload.state.homeTeam.players[0].id, targetID:a.target}];
+  const {id} = commit(a,b);
+  a.store.games.deleteOrRestore(a.team,id,a.admin,op({deleted:true,baseRevision:1,writerEpoch:1}));
+  now += 31 * 86400000;
+  assert.equal(maintain(a.store).purgedGames,0);
+  const {snapshot} = a.store.archives.manifest(a.team,a.admin);
+  const archived = a.store.archives.item(a.team,id,a.admin,snapshot);
+  assert.deepEqual(archived.playerLinks,b.playerLinks);
+  assert.equal(archived.historySourceID,b.sourceID);
+  assert.equal(maintain(a.store,[id]).purgedGames,1);
+  assert.deepEqual(a.store.playerLinks.links(id),[]);
+  assert.equal(a.store.db.prepare('SELECT count(*) n FROM history_imports WHERE game_id=?').get(id).n,0);
 });

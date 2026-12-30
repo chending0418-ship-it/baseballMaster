@@ -52,15 +52,15 @@ test('stale review, deleted match, current role, source ID, quota and failed tra
  reject(()=>a.submit(),'deleted');reject(()=>a.resolve(d.draftID),'deleted');
  reject(()=>a.s.drafts.read(a.team,a.g.id,d.draftID,a.admin),'not_found');
 });
-test('change log compaction expires old cursors while retaining latest objects and deletion tombstones for rebuild',t=>{
+test('change log compaction preserves incremental catch-up while retaining latest objects and deletion tombstones for rebuild',t=>{
  const a=setup(t),initial=a.s.games.list(a.team,a.admin).cursor;
  for(let revision=1;revision<6;revision++)a.s.games.update(a.team,a.g.id,a.admin,op({...a.b,baseRevision:revision,writerEpoch:1}));
  const another=a.s.games.create(a.team,a.admin,op(fixture()));
  a.s.games.deleteOrRestore(a.team,another.id,a.admin,op({deleted:true,baseRevision:1,writerEpoch:1}));
  const latest=a.s.games.list(a.team,a.admin).cursor;
  assert.ok(a.s.games.compactChanges(a.team)>0);
- reject(()=>a.s.games.list(a.team,a.admin,initial),'cursor_expired');
- const rebuilt=a.s.games.list(a.team,a.admin,0);assert.equal(rebuilt.games.length,2);assert.equal(rebuilt.games.find(g=>g.id===another.id).deleted,true);
+ const caughtUp=a.s.games.list(a.team,a.admin,initial);assert.equal(caughtUp.cursor,latest);
+ const rebuilt=a.s.games.list(a.team,a.admin,0);assert.deepEqual(caughtUp,rebuilt);assert.equal(rebuilt.games.length,2);assert.equal(rebuilt.games.find(g=>g.id===another.id).deleted,true);
  assert.equal(a.s.games.list(a.team,a.admin,latest).games.length,0);assert.equal(a.s.games.compactChanges(a.team),0);
 });
 test('audit uses captured source labels, scoped pagination and filters without credentials or request payloads',t=>{

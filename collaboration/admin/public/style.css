@@ -6,3 +6,15 @@
 
 .watch-link{display:inline-flex;align-items:center;min-height:38px;padding:7px 11px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--ink);font-size:12px;font-weight:600;white-space:nowrap}
 .watch-link:hover{border-color:var(--green)}
+
+/* Mirror the two Drill Buddy launch layouts without changing Scorekeeper. */
+.launch-preview.drill-buddy{background:#f4e5d5}
+.launch-preview.drill-buddy .launch-fixed-brand{top:72%;width:70%;transform:translate(-50%,-50%)}
+.launch-preview.drill-buddy .launch-preview-footer{bottom:6cqw;height:auto;color:#772331}
+.launch-preview.drill-buddy .launch-preview-footer p{position:static;font-size:3.25cqw;letter-spacing:normal}
+.launch-preview.drill-buddy.custom .launch-fixed-brand{top:50%}
+.launch-preview.drill-buddy.custom .launch-preview-footer{color:white}
+.launch-form,.launch-field,.launch-field input{min-width:0}
+.launch-form[aria-busy=true]{cursor:progress}
+@media(max-width:700px){nav{flex-wrap:wrap}nav a{white-space:nowrap}}
+@media(max-width:960px){.launch-layout{grid-template-columns:minmax(0,1fr)}.launch-preview-panel{order:-1}}
